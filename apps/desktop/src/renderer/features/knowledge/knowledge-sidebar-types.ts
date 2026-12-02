@@ -74,3 +74,15 @@ export function knowledgeSectionForKind(kind: KnowledgeBaseKind): KnowledgeSideb
   if (kind === 'local_files') return 'local-files'
   return 'local'
 }
+
+/** Reverse of {@link knowledgeSectionForKind}; `file-tools` has no KB kind. */
+export function knowledgeKindForSection(
+  section: KnowledgeSidebarSection,
+): KnowledgeBaseKind | null {
+  if (section === 'shared') return 'shared'
+  if (section === 'network') return 'network'
+  if (section === 'sync') return 'sync'
+  if (section === 'local-files') return 'local_files'
+  if (section === 'local') return 'local'
+  return null
+}

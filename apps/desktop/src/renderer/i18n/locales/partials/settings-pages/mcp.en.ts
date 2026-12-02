@@ -47,9 +47,9 @@ export const settingsPagesMcpEn = {
         python: 'Official Python execution MCP (uvx)',
         'brave-search': 'Official Brave Search MCP — configure BRAVE_API_KEY',
         'docx-mcp-server':
-          'Word (.docx/.doc/.wps) read/write, comments, highlights, revisions, and layout via bundled stdio MCP (docx-mcp-server + Rust format bridge)',
+          'Word prefers .docx; .doc/.wps/.wpsx convert via format bridge for read/write, comments, and revisions (bundled stdio; not bit-exact lossless)',
         'excel-mcp-server':
-          'Excel (.xlsx/.xls) lossless review, cell edits, and highlight annotations via built-in excel-mcp-server (Node.js 20+)',
+          'Excel prefers .xlsx; .xls converts to xlsx for review/cell edits/highlights (style-preserving at cell level; full workbook rewrite is not bit-exact; Node.js 20+)',
         dify: 'Search Dify knowledge bases (built-in)',
         hub: 'Unified gateway that aggregates all MCP tools (built-in)',
         'local-db': 'Access local PostgreSQL database',

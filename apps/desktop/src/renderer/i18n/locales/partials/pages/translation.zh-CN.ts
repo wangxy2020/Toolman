@@ -15,6 +15,8 @@ export const translationPageZhCN = {
     untitledContrast: '未命名对照',
     closeMenu: '关闭菜单',
     rename: '重命名',
+    moveTo: '移动到',
+    moveToEmpty: '暂无其他文件夹',
     addToKnowledge: '添加到知识库',
     delete: '删除',
     deleteContrastTitle: '删除对照',

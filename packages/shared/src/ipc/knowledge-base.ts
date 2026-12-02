@@ -100,6 +100,8 @@ export const KnowledgeBaseUpdateInputSchema = z.object({
   workspaceId: UuidSchema,
   name: z.string().min(1).max(128).optional(),
   description: z.string().max(512).nullable().optional(),
+  /** Move the folder between top-level knowledge sections (local / sync / shared / …). */
+  kind: KnowledgeBaseKindSchema.optional(),
   embedConfig: KnowledgeEmbedConfigSchema.partial().optional(),
   chunkConfig: KnowledgeChunkConfigSchema.partial().optional(),
   watchConfig: KnowledgeWatchConfigSchema.partial().optional(),

@@ -22,13 +22,14 @@ describe('resolveTranslationSourceText', () => {
     expect(toPlainTranslationSource(html)).not.toContain('<')
   })
 
-  it('keeps real HTML data tables for structure-preserving translate', () => {
+  it('converts real HTML data tables to GFM pipes for structure-preserving translate', () => {
     const html =
       '<table><tr><th>Item</th><th>Amount</th></tr><tr><td>Fee</td><td>100</td></tr></table>'
     const source = resolveTranslationSourceText('', html)
-    expect(source).toContain('<table')
-    expect(source).toContain('Fee')
-    expect(toPlainTranslationSource(html)).toContain('<table')
+    expect(source).toContain('|Item|Amount|')
+    expect(source).toContain('|Fee|100|')
+    expect(source).not.toContain('<table')
+    expect(toPlainTranslationSource(html)).toContain('|Fee|100|')
   })
 })
 

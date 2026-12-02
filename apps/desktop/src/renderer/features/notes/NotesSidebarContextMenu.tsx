@@ -1,5 +1,9 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  ContextMenuMoveSubmenu,
+  type ContextMenuMoveTarget,
+} from '../../components/ContextMenuMoveSubmenu'
 import { useI18n } from '../../i18n/useI18n'
 
 interface Props {
@@ -9,10 +13,12 @@ interface Props {
   canIngest: boolean
   canRename?: boolean
   deleteLabel: string
+  moveTargets?: ContextMenuMoveTarget[]
   onClose: () => void
   onDelete: () => void
   onIngest: () => void
   onRename?: () => void
+  onMoveTo?: (notebookId: string) => void
 }
 
 export function NotesSidebarContextMenu({
@@ -22,10 +28,12 @@ export function NotesSidebarContextMenu({
   canIngest,
   canRename = true,
   deleteLabel,
+  moveTargets = [],
   onClose,
   onDelete,
   onIngest,
   onRename,
+  onMoveTo,
 }: Props) {
   const { t } = useI18n()
 
@@ -37,7 +45,8 @@ export function NotesSidebarContextMenu({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [onClose])
 
-  if (!canDelete && !canIngest && !canRename) return null
+  const canMove = Boolean(onMoveTo)
+  if (!canDelete && !canIngest && !canRename && !canMove) return null
 
   return createPortal(
     <>
@@ -60,6 +69,15 @@ export function NotesSidebarContextMenu({
           >
             {t('sidebar.notes.rename')}
           </button>
+        ) : null}
+        {canMove && onMoveTo ? (
+          <ContextMenuMoveSubmenu
+            label={t('sidebar.notes.moveTo')}
+            emptyLabel={t('sidebar.notes.moveToEmpty')}
+            targets={moveTargets}
+            onSelect={onMoveTo}
+            onRequestClose={onClose}
+          />
         ) : null}
         {canIngest ? (
           <button

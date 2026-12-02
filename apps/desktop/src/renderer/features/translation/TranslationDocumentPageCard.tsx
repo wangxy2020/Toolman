@@ -71,7 +71,7 @@ const DocumentPageCard = memo(function DocumentPageCard({
     (fit: DocumentPageFitRecord) => onFitPersist?.(page.pageNumber, fit),
     [onFitPersist, page.pageNumber],
   )
-  const fitBoxRef = useFitDocumentPageContent(
+  const { boxRef: fitBoxRef, fitStyle } = useFitDocumentPageContent(
     // Fit only after scroll settles on the focused page — never mid-fling.
     fitToPage && heavyContent && !deferFit && Boolean(displayText),
     `${page.pageNumber}:${displayText.length}:${showRich ? 'rich' : 'plain'}:${fitTable ? 'table' : 'prose'}:${isTranslated ? 'zh' : 'src'}`,
@@ -127,6 +127,7 @@ const DocumentPageCard = memo(function DocumentPageCard({
       </header>
       <div
         ref={fitBoxRef}
+        style={pageClip ? fitStyle : undefined}
         className={[
           'tm-translation-doc-page-card-body',
           pageClip ? 'tm-translation-doc-page-card-body--fit' : '',

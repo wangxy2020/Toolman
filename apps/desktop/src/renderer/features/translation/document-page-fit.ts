@@ -230,13 +230,23 @@ export function writeDocumentPageFitMarkdown(body: string, fit: DocumentPageFitR
  */
 export type DocumentPageFitWidthBucket = 'default' | 'maximized'
 
-/** Page-pane widths at/above this are treated as the maximized layout. */
+/** Page-pane widths at/above this enter the maximized layout. */
 export const DOCUMENT_FIT_MAXIMIZED_WIDTH = 640
+/**
+ * Leave maximized only below this — hysteresis so scrollbar / layout jitter
+ * around the threshold does not flip 字号 while scrolling.
+ */
+export const DOCUMENT_FIT_MAXIMIZED_EXIT_WIDTH = 600
 
 export function resolveDocumentPageFitWidthBucket(
   boxWidth: number,
+  previousBucket?: DocumentPageFitWidthBucket | null,
 ): DocumentPageFitWidthBucket {
-  return (boxWidth || 0) >= DOCUMENT_FIT_MAXIMIZED_WIDTH ? 'maximized' : 'default'
+  const width = boxWidth || 0
+  if (previousBucket === 'maximized') {
+    return width >= DOCUMENT_FIT_MAXIMIZED_EXIT_WIDTH ? 'maximized' : 'default'
+  }
+  return width >= DOCUMENT_FIT_MAXIMIZED_WIDTH ? 'maximized' : 'default'
 }
 
 /**
@@ -246,8 +256,9 @@ export function resolveDocumentPageFitWidthBucket(
 export function resolveDocumentPageFitCapsForWidth(
   boxWidth: number,
   base: DocumentPageFitCaps = DOCUMENT_PAGE_FIT_PROSE_CAPS,
+  previousBucket?: DocumentPageFitWidthBucket | null,
 ): DocumentPageFitCaps {
-  const bucket = resolveDocumentPageFitWidthBucket(boxWidth)
+  const bucket = resolveDocumentPageFitWidthBucket(boxWidth, previousBucket)
   if (bucket === 'default') {
     return { ...base }
   }
@@ -261,16 +272,15 @@ export function resolveDocumentPageFitCapsForWidth(
   }
 }
 
-/** Remeasure 字号 only when crossing default ↔ maximized. */
+/** Remeasure 字号 only when crossing default ↔ maximized (with hysteresis). */
 export function shouldRemeasureDocumentPageFitForWidth(
   previousWidth: number,
   nextWidth: number,
 ): boolean {
   if (previousWidth < 1 || nextWidth < 1) return true
-  return (
-    resolveDocumentPageFitWidthBucket(previousWidth) !==
-    resolveDocumentPageFitWidthBucket(nextWidth)
-  )
+  const previousBucket = resolveDocumentPageFitWidthBucket(previousWidth)
+  const nextBucket = resolveDocumentPageFitWidthBucket(nextWidth, previousBucket)
+  return previousBucket !== nextBucket
 }
 
 /**
@@ -283,7 +293,8 @@ export function scaleDocumentPageFitForBox(
   _boxHeight: number,
   caps: DocumentPageFitCaps = DOCUMENT_PAGE_FIT_PROSE_CAPS,
 ): DocumentPageFitStyle {
-  const widthCaps = resolveDocumentPageFitCapsForWidth(boxWidth, caps)
+  const previousBucket = resolveDocumentPageFitWidthBucket(saved.boxWidth)
+  const widthCaps = resolveDocumentPageFitCapsForWidth(boxWidth, caps, previousBucket)
   const scale =
     saved.scale >= DOCUMENT_FIT_SCALE_MIN ? Math.min(1, saved.scale) : 1
   if (!shouldRemeasureDocumentPageFitForWidth(saved.boxWidth, boxWidth)) {

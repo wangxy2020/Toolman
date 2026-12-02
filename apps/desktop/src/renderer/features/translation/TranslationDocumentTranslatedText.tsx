@@ -3,6 +3,7 @@ import {
   buildTranslationDisplayBlocks,
   isNumericDisplayCell,
   isTotalDisplayRow,
+  resolveTranslationTableLayoutClass,
 } from './translation-display-blocks'
 import { TranslationDocumentMarkdown } from './TranslationDocumentMarkdown'
 import { hasHtmlMarkup } from './translation-page-source-quality'
@@ -35,9 +36,18 @@ export const TranslationDocumentTranslatedText = memo(function TranslationDocume
     <div className="tm-translation-doc-page-card-text">
       {blocks.map((block, index) => {
         if (block.type === 'table') {
+          const layoutClass = resolveTranslationTableLayoutClass(block.headers, block.rows)
           return (
             <div key={index} className="tm-translation-doc-table-wrap">
-              <table className="tm-translation-doc-table tm-translation-doc-table--flow">
+              <table
+                className={[
+                  'tm-translation-doc-table',
+                  'tm-translation-doc-table--flow',
+                  layoutClass,
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
                 <thead>
                   <tr>
                     {block.headers.map((cell, cellIndex) => (

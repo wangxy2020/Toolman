@@ -178,9 +178,16 @@ export function useDocumentPageTranslation({
     [filePath, refs, updatePage],
   )
 
+  const queueOcrBackfillRef = useRef<(pageNumber: number, priority?: boolean) => boolean>(() => false)
+  const onPagesNeedOcr = useCallback((pageNumbers: number[]) => {
+    for (const pageNumber of pageNumbers) {
+      queueOcrBackfillRef.current(pageNumber, pageNumber === pageNumbers[0])
+    }
+  }, [])
+
   const { applyParseResults, startParse, stopParse, clearPageContents } = useDocumentPageParsePipeline({
     filePath, documentId, workspaceId, modelId, languages, autoDetectSource,
-    savedPageSnapshots, refs, setters, ensurePageSlots, commitTotalPages,
+    savedPageSnapshots, refs, setters, ensurePageSlots, commitTotalPages, onPagesNeedOcr,
   })
   const { prefetchPageSources, scheduleSourcePrefetch, loadPageSource } = useDocumentPageSourcePrefetch({
     filePath, workspaceId, pdfParserBackend, enabled, refs, updatePage, applyParsedSourcePage, commitTotalPages,
@@ -188,6 +195,7 @@ export function useDocumentPageTranslation({
   const { queueOcrBackfill } = useDocumentPageOcr({
     filePath, workspaceId, enabled, refs, updatePage, commitTotalPages, applyParseResults,
   })
+  queueOcrBackfillRef.current = queueOcrBackfill
   const { translatePage, startTranslation, stopTranslation } = useDocumentPageTranslateQueue({
     filePath, documentId, modelId, languages, autoDetectSource, enabled, refs, setters, updatePage,
     loadPageSource, scheduleSourcePrefetch, prefetchPageSources, translate,

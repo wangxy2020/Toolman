@@ -49,10 +49,10 @@ export function KnowledgePage(props: KnowledgePageProps) {
     sectionLabel, breadcrumbItemName, settingsEnabled, settingsKb, statusFallback,
     statusPriority, statusMeta,
     importReady, showFileToolbar, isNetworkKbView, panelLoading, importTarget,
-    syncMoveTargets, showDefaultSyncTarget,
+    moveTargets, defaultMoveTargets,
     handleChatWithFiles, handleTranslateWithFiles, handleSortFieldChange, handleSelectAll, handleClearSelection,
     handleDeleteSelected, handleImportFiles, handleAddUrl, handleAddSitemap,
-    handleReindexAll, handleReindexSelected, handleMoveToSync, handleOpenSettings, handleSelectDedupFolder, handleDedupRefresh,
+    handleReindexAll, handleReindexSelected, handleMoveTo, handleOpenSettings, handleSelectDedupFolder, handleDedupRefresh,
     handleDedupGoParent, handleContextMenu, handleToggleSelect, handleDeleteDocument,
     confirmDeleteDocuments, confirmReindexDocuments, handleCloseSettings, handleSettingsSaved, onKbChanged,
   } = page
@@ -215,13 +215,13 @@ export function KnowledgePage(props: KnowledgePageProps) {
             selectedCount={selectedIds.size}
             documentCount={panelDocuments.length}
             reindexAllDisabled={documents.ingesting}
-            syncMoveTargets={syncMoveTargets}
-            showDefaultSyncTarget={showDefaultSyncTarget}
+            moveTargets={moveTargets}
+            defaultMoveTargets={defaultMoveTargets}
             onClose={() => setContextMenu(null)}
             onSelectAll={handleSelectAll}
             onClearSelection={handleClearSelection}
             onDeleteSelected={handleDeleteSelected}
-            onMoveToSync={(target) => void handleMoveToSync(target)}
+            onMoveTo={(target) => void handleMoveTo(target)}
             onReindexSelected={() => handleReindexSelected()}
             onReindexAll={() => handleReindexAll()}
           />

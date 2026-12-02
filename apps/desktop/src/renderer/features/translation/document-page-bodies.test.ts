@@ -29,6 +29,33 @@ describe('document-page-bodies', () => {
     expect(body?.fit?.boxWidth).toBe(520)
   })
 
+  it('prefers the live session fit over a stale Markdown fit comment', async () => {
+    const { setCachedPageFit, clearCachedPageFitsForDocument } = await import(
+      './document-page-fit-cache'
+    )
+    clearCachedPageFitsForDocument('doc-fit')
+    setCachedPageFit('doc-fit', 1, {
+      fontSize: 15,
+      lineHeight: 1.5,
+      padding: 14,
+      scale: 1,
+      boxWidth: 720,
+      boxHeight: 900,
+    })
+    const markdown = [
+      '<!-- tm-doc-fit fontSize="11" lineHeight="1.4" padding="10" scale="1" boxWidth="400" boxHeight="600" -->',
+      '',
+      'Hello',
+    ].join('\n')
+    const body = toDocumentPageBody('Hello', markdown, {
+      documentId: 'doc-fit',
+      pageNumber: 1,
+    })
+    expect(body?.fit?.fontSize).toBe(15)
+    expect(body?.fit?.boxWidth).toBe(720)
+    clearCachedPageFitsForDocument('doc-fit')
+  })
+
   it('builds a map from snapshots without requiring live page bodies', () => {
     const pages: DocumentPageState[] = [
       { pageNumber: 1, sourceText: '', translatedText: '', status: 'parsed' },

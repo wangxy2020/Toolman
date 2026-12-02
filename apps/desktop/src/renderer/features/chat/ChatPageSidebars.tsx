@@ -222,6 +222,7 @@ export function ChatPageSidebars(props: ChatPageSidebarsProps) {
         onRenameNote={notes.renameNote}
         onDeleteNotebook={notes.deleteNotebook}
         onDeleteNote={notes.deleteNote}
+        onMoveNote={notes.moveNote}
         onIngestNotebook={(notebookId, notebookName) =>
           props.setNotesIngestTarget({ notebookId, notebookName })
         }
@@ -255,6 +256,7 @@ export function ChatPageSidebars(props: ChatPageSidebarsProps) {
         onRenameDocument={translation.renameDocument}
         onCancelRenameDocument={translation.cancelRenameDocument}
         onDeleteDocument={handleDeleteDocument}
+        onMoveDocument={translation.moveDocument}
         onAddDocumentToKnowledge={handleAddDocumentToKnowledge}
         onCreateFolder={handleCreateFolder}
         onRenameFolder={translation.renameFolder}

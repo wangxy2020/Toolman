@@ -43,6 +43,7 @@ export function filterDocxMcpToolDefinitions(tools: ToolDefinition[]): ToolDefin
     'edit_paragraphs',
     'add_comment',
     'add_comments',
+    'accept_all_changes',
     'create_document',
   ])
 }
@@ -65,6 +66,7 @@ export function isDocxMcpToolName(toolName: string): boolean {
       'edit_paragraphs',
       'add_comment',
       'add_comments',
+      'accept_all_changes',
       'create_document',
     ].includes(resolveDocxMcpShortToolName(toolName))
   )

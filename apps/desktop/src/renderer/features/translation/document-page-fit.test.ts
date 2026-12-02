@@ -14,7 +14,9 @@ import {
   resolveDocumentPageFit,
   resolveDocumentPageFitCapsForWidth,
   resolveDocumentPageFitScale,
+  resolveDocumentPageFitWidthBucket,
   scaleDocumentPageFitForBox,
+  shouldRemeasureDocumentPageFitForWidth,
   splitDocumentPageFitMarkdown,
   tightenDocumentPageFit,
   writeDocumentPageFitMarkdown,
@@ -61,6 +63,15 @@ describe('document page fit', () => {
     expect(maximized.fontMax).toBe(DOCUMENT_FIT_FONT_MAX + 2)
     expect(maximized.fontMin).toBe(DOCUMENT_FIT_FONT_MIN + 1)
     expect(maximized.fontMax).toBeGreaterThan(defaultA.fontMax)
+  })
+
+  it('keeps maximized bucket through scrollbar-width jitter (hysteresis)', () => {
+    expect(resolveDocumentPageFitWidthBucket(650)).toBe('maximized')
+    expect(resolveDocumentPageFitWidthBucket(620, 'maximized')).toBe('maximized')
+    expect(resolveDocumentPageFitWidthBucket(590, 'maximized')).toBe('default')
+    expect(shouldRemeasureDocumentPageFitForWidth(700, 620)).toBe(false)
+    expect(shouldRemeasureDocumentPageFitForWidth(700, 580)).toBe(true)
+    expect(shouldRemeasureDocumentPageFitForWidth(500, 650)).toBe(true)
   })
 
   it('caps parsed tables at 12px so a full grid can still fit the page', () => {

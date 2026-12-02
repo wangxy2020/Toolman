@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import type { KnowledgeBase } from '@toolman/shared'
+import {
+  ContextMenuMoveSubmenu,
+  type ContextMenuMoveTarget,
+} from '../../components/ContextMenuMoveSubmenu'
 import { useI18n } from '../../i18n/useI18n'
-import type { SyncMoveTarget } from './knowledge-move-to-sync'
+import {
+  encodeKnowledgeMoveTargetId,
+  type KnowledgeMoveDefaultKind,
+  type KnowledgeMoveTarget,
+} from './knowledge-move-documents'
 
 interface Props {
   x: number
@@ -10,15 +18,15 @@ interface Props {
   selectedCount: number
   documentCount: number
   reindexAllDisabled?: boolean
-  syncMoveTargets: KnowledgeBase[]
-  showDefaultSyncTarget?: boolean
+  moveTargets: KnowledgeBase[]
+  defaultMoveTargets?: Array<{ kind: KnowledgeMoveDefaultKind; label: string }>
   onClose: () => void
   onSelectAll: () => void
   onClearSelection: () => void
   onDeleteSelected: () => void
   onReindexSelected?: () => void
   onReindexAll?: () => void
-  onMoveToSync?: (target: SyncMoveTarget) => void
+  onMoveTo?: (target: KnowledgeMoveTarget) => void
 }
 
 export function KnowledgeFileContextMenu({
@@ -27,18 +35,17 @@ export function KnowledgeFileContextMenu({
   selectedCount,
   documentCount,
   reindexAllDisabled = false,
-  syncMoveTargets,
-  showDefaultSyncTarget = true,
+  moveTargets,
+  defaultMoveTargets = [],
   onClose,
   onSelectAll,
   onClearSelection,
   onDeleteSelected,
   onReindexSelected,
   onReindexAll,
-  onMoveToSync,
+  onMoveTo,
 }: Props) {
   const { t } = useI18n()
-  const [syncMenuOpen, setSyncMenuOpen] = useState(false)
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -48,27 +55,35 @@ export function KnowledgeFileContextMenu({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [onClose])
 
-  const hasSyncTargets = showDefaultSyncTarget || syncMoveTargets.length > 0
-  const moveDisabled = selectedCount === 0 || !onMoveToSync
-
-  const syncTargetButtons = useMemo(() => {
-    const items: Array<{ key: string; label: string; target: SyncMoveTarget }> = []
-    if (showDefaultSyncTarget) {
+  const submenuTargets = useMemo(() => {
+    const items: ContextMenuMoveTarget[] = []
+    for (const entry of defaultMoveTargets) {
       items.push({
-        key: 'default',
-        label: t('knowledgePage.contextMenu.moveToSyncDefault'),
-        target: { type: 'default' },
+        id: encodeKnowledgeMoveTargetId({ type: 'default', kind: entry.kind }),
+        label: entry.label,
       })
     }
-    for (const kb of syncMoveTargets) {
+    for (const kb of moveTargets) {
       items.push({
-        key: kb.id,
+        id: encodeKnowledgeMoveTargetId({ type: 'kb', kb }),
         label: kb.name,
-        target: { type: 'kb', kb },
       })
     }
     return items
-  }, [showDefaultSyncTarget, syncMoveTargets, t])
+  }, [defaultMoveTargets, moveTargets])
+
+  const targetById = useMemo(() => {
+    const map = new Map<string, KnowledgeMoveTarget>()
+    for (const entry of defaultMoveTargets) {
+      const target: KnowledgeMoveTarget = { type: 'default', kind: entry.kind }
+      map.set(encodeKnowledgeMoveTargetId(target), target)
+    }
+    for (const kb of moveTargets) {
+      const target: KnowledgeMoveTarget = { type: 'kb', kb }
+      map.set(encodeKnowledgeMoveTargetId(target), target)
+    }
+    return map
+  }, [defaultMoveTargets, moveTargets])
 
   if (documentCount === 0) return null
 
@@ -151,54 +166,18 @@ export function KnowledgeFileContextMenu({
             {selectedCount > 0 ? ` (${selectedCount})` : ''}
           </button>
         ) : null}
-        {onMoveToSync ? (
-          <div className="tm-group-context-menu-flyout">
-            <button
-              type="button"
-              className={[
-                'tm-group-context-menu-item',
-                'tm-group-context-menu-item--submenu',
-                moveDisabled ? 'tm-group-context-menu-item--disabled' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              role="menuitem"
-              aria-haspopup="menu"
-              aria-expanded={syncMenuOpen}
-              disabled={moveDisabled}
-              onClick={() => {
-                if (moveDisabled) return
-                setSyncMenuOpen((open) => !open)
-              }}
-            >
-              {t('knowledgePage.contextMenu.moveToSync')}
-              <span aria-hidden="true">›</span>
-            </button>
-            {syncMenuOpen ? (
-              <div className="tm-group-context-menu tm-group-context-menu--submenu" role="menu">
-                {!hasSyncTargets ? (
-                  <div className="tm-group-context-menu-empty">
-                    {t('knowledgePage.contextMenu.moveToSyncEmpty')}
-                  </div>
-                ) : (
-                  syncTargetButtons.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className="tm-group-context-menu-item"
-                      role="menuitem"
-                      onClick={() => {
-                        onMoveToSync(item.target)
-                        onClose()
-                      }}
-                    >
-                      {item.label}
-                    </button>
-                  ))
-                )}
-              </div>
-            ) : null}
-          </div>
+        {onMoveTo ? (
+          <ContextMenuMoveSubmenu
+            label={t('knowledgePage.contextMenu.moveTo')}
+            emptyLabel={t('knowledgePage.contextMenu.moveToEmpty')}
+            targets={submenuTargets}
+            disabled={selectedCount === 0}
+            onSelect={(targetId) => {
+              const target = targetById.get(targetId)
+              if (target) onMoveTo(target)
+            }}
+            onRequestClose={onClose}
+          />
         ) : null}
         {onReindexAll ? (
           <button

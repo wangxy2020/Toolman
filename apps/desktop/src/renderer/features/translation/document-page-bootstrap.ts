@@ -108,11 +108,8 @@ export function useDocumentPageBootstrap({
       refs.pagesRef.current = initialPages
       setPages(initialPages)
       commitTotalPages(restoredCount)
-      for (const page of initialPages) {
-        if (page.status === 'empty') {
-          refs.ocrExhaustedRef.current.add(page.pageNumber)
-        }
-      }
+      // Keep empty pages eligible for glm-ocr when 解析 is armed — do not
+      // permanently exhaust them from a prior failed Hybrid pass.
       setBootstrapping(false)
     } else {
       setBootstrapping(true)
@@ -188,11 +185,6 @@ export function useDocumentPageBootstrap({
         )
         setPages(initialPages)
         refs.pagesRef.current = initialPages
-        for (const page of initialPages) {
-          if (page.status === 'empty') {
-            refs.ocrExhaustedRef.current.add(page.pageNumber)
-          }
-        }
       } catch (error) {
         if (cancelled || generation !== refs.generationRef.current) return
         if (restoredCount < 1) {
@@ -250,11 +242,8 @@ export function useDocumentPageBootstrap({
         true,
       )
       refs.pagesRef.current = next
-      for (const page of next) {
-        if (page.status === 'empty') {
-          refs.ocrExhaustedRef.current.add(page.pageNumber)
-        }
-      }
+      // Leave empty pages eligible for glm-ocr; ocrExhausted is set only after
+      // OCR itself fails (see document-page-ocr).
       return next
     })
   }, [

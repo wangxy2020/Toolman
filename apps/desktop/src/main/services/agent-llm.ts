@@ -10,6 +10,7 @@ import {
   isCloudProviderWithoutUserKey,
   recordDesktopTrialLlmUsage,
 } from './trial-llm.service'
+import { toSimplifiedChinese } from './simplified-chinese'
 import {
   forceSplitTranslationSegment,
   splitTranslationSegments,
@@ -18,7 +19,7 @@ import {
 const gateway = createModelGateway()
 
 const TRANSLATION_LANGUAGE_LABELS = {
-  zh: 'Simplified Chinese',
+  zh: 'Simplified Chinese (简体中文)',
   en: 'English',
 } as const
 
@@ -30,15 +31,22 @@ const TRANSLATE_MAX_OUTPUT_TOKENS = 8192
 /** Max concurrent segment requests per translate call. */
 const SEGMENT_CONCURRENCY = 3
 
-function buildTranslatePrompt(text: string, targetLabel: string): string {
-  const hasTable = /<table\b/i.test(text) || /^\s*\|.+\|\s*$/m.test(text)
+export function buildTranslatePrompt(
+  text: string,
+  targetLabel: string,
+  targetLanguage: 'zh' | 'en' = 'zh',
+): string {
+  const hasTable = /<table\b/i.test(text) || (text.includes('|') && /\|[-: ]{3,}\|/.test(text))
   const rules = [
     `Translate the following document excerpt into ${targetLabel}.`,
     'Output only the translation.',
     'Preserve paragraph breaks. Merge single-word wrapped lines into normal sentences.',
+    targetLanguage === 'zh'
+      ? 'Use Mainland Simplified Chinese (简体中文) only. Do not use Traditional Chinese (繁體字), Taiwan, or Hong Kong wording.'
+      : null,
     hasTable
       ? 'The source contains a table (HTML <table> or Markdown pipe table). Keep the same table markup and cell structure; translate only cell text. Do not flatten the table into prose.'
-      : null,
+      : 'The source is prose, not a table. Keep paragraphs and headings. Do not invent Markdown pipe tables, HTML <table>, or fake grids.',
     'No explanations, notes, or markdown fences.',
     '',
     text,
@@ -79,9 +87,10 @@ async function translateSegment(options: {
   model: string
   providerConfig: NonNullable<ReturnType<typeof getProviderConfig>>
   targetLabel: string
+  targetLanguage: 'zh' | 'en'
   depth?: number
 }): Promise<string> {
-  const { text, model, providerConfig, targetLabel, depth = 0 } = options
+  const { text, model, providerConfig, targetLabel, targetLanguage, depth = 0 } = options
 
   const maxTokens = resolveTranslateMaxTokens(text.length)
   const controller = new AbortController()
@@ -96,7 +105,7 @@ async function translateSegment(options: {
         messages: [
           {
             role: 'user',
-            content: buildTranslatePrompt(text, targetLabel),
+            content: buildTranslatePrompt(text, targetLabel, targetLanguage),
           },
         ],
         temperature: 0.1,
@@ -111,7 +120,7 @@ async function translateSegment(options: {
     clearTimeout(abortTimer)
   }
 
-  const output = result.content.trim()
+  let output = result.content.trim()
   if (!output) {
     throw new ProviderError('翻译结果为空，请重试或更换模型')
   }
@@ -125,12 +134,16 @@ async function translateSegment(options: {
           model,
           providerConfig,
           targetLabel,
+          targetLanguage,
           depth: depth + 1,
         })
         return parts.join(detectJoinSeparator(text))
       }
     }
     throw new ProviderError('翻译输出被截断，请缩短原文后重试，或更换上下文更长的模型')
+  }
+  if (targetLanguage === 'zh') {
+    output = toSimplifiedChinese(output)
   }
   return output
 }
@@ -140,9 +153,10 @@ async function translateSegmentsParallel(options: {
   model: string
   providerConfig: NonNullable<ReturnType<typeof getProviderConfig>>
   targetLabel: string
+  targetLanguage: 'zh' | 'en'
   depth?: number
 }): Promise<string[]> {
-  const { segments, model, providerConfig, targetLabel, depth = 0 } = options
+  const { segments, model, providerConfig, targetLabel, targetLanguage, depth = 0 } = options
   const results = new Array<string>(segments.length)
   let nextIndex = 0
 
@@ -155,6 +169,7 @@ async function translateSegmentsParallel(options: {
         model,
         providerConfig,
         targetLabel,
+        targetLanguage,
         depth,
       })
     }
@@ -210,6 +225,7 @@ export async function translateText(input: unknown) {
     model,
     providerConfig,
     targetLabel,
+    targetLanguage: data.targetLanguage,
   })
 
   if (usedTrialLlm) {
@@ -218,8 +234,10 @@ export async function translateText(input: unknown) {
     )
   }
 
+  const joined = translatedParts.join(detectJoinSeparator(sourceText))
   return {
-    text: translatedParts.join(detectJoinSeparator(sourceText)),
+    // Final pass in case segment joins reintroduced mixed script.
+    text: data.targetLanguage === 'zh' ? toSimplifiedChinese(joined) : joined,
     sourceLanguage: data.sourceLanguage,
     targetLanguage: data.targetLanguage,
   }

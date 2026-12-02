@@ -15,6 +15,8 @@ export const translationPageEn = {
     untitledContrast: 'Untitled session',
     closeMenu: 'Close menu',
     rename: 'Rename',
+    moveTo: 'Move to',
+    moveToEmpty: 'No other folders',
     addToKnowledge: 'Add to knowledge base',
     delete: 'Delete',
     deleteContrastTitle: 'Delete session',

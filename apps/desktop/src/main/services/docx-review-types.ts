@@ -8,6 +8,7 @@ import {
 export const DOCX_FILE_LINK_SCHEME = 'toolman-local://'
 
 export const ADD_COMMENTS_BATCH_SIZE = 20
+export const REPLACE_TEXTS_BATCH_SIZE = 20
 /** 单条批注最多尝试的锚点候选数，避免模型锚点偏差时刷屏式重试 */
 export const MAX_COMMENT_ANCHOR_ATTEMPTS = 10
 /** search_text 反查锚点时使用的 seed 上限（按长度优先） */

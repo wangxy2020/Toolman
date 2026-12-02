@@ -83,6 +83,23 @@ export function useTranslationRecordsDocuments(options: Options) {
     [setData],
   )
 
+  const moveDocument = useCallback(
+    (documentId: string, folderId: string) => {
+      setData((prev) => {
+        if (!prev.folders.some((folder) => folder.id === folderId)) return prev
+        return normalizeTranslationData({
+          ...prev,
+          documents: prev.documents.map((item) =>
+            item.id === documentId
+              ? { ...item, folderId, updatedAt: Date.now() }
+              : item,
+          ),
+        })
+      })
+    },
+    [setData],
+  )
+
   const deleteFolder = useCallback(
     (folderId: string) => {
       if (folderId === DEFAULT_TRANSLATION_FOLDER_ID) return
@@ -400,6 +417,7 @@ export function useTranslationRecordsDocuments(options: Options) {
     createFolder,
     renameFolder,
     deleteFolder,
+    moveDocument,
     openDocument,
     selectDocument,
     clearActiveDocument,

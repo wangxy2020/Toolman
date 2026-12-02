@@ -136,7 +136,7 @@ describe('resolveParseDisplayContent — claim letter pages', () => {
     }
   })
 
-  it('keeps an HTML claim table intact when re-sanitizing a cached preview', () => {
+  it('converts an HTML claim table to pipes when re-sanitizing a cached preview', () => {
     const html =
       `<p>${PROSE.split('\n')[0]}</p><h2>1. Breakdown of the Claim</h2>` +
       '<table><tr><th>Claim Item</th><th>Original Invoice Amount (TZS)</th><th>Basis of Claim</th><th>Amount Claimed (TZS)</th></tr>' +
@@ -147,6 +147,10 @@ describe('resolveParseDisplayContent — claim letter pages', () => {
     const { displayMarkdown } = resolveParseDisplayContent(sanitized.text, sanitized.markdown, html, html)
     expect(displayMarkdown).toContain('Bukoba')
     expect(displayMarkdown).toContain('1. Breakdown of the Claim')
-    expect(displayMarkdown.match(/<th>/g)).toHaveLength(4)
+    expect(displayMarkdown).toContain('|Claim Item|Original Invoice Amount (TZS)|Basis of Claim|Amount Claimed (TZS)|')
+    expect(displayMarkdown).toContain('|Vehicle Detention|')
+    expect(displayMarkdown).not.toContain('<table')
+    const { table } = expectParseLikeTranslate(displayMarkdown)
+    expect(table?.type === 'table' && table.headers).toHaveLength(4)
   })
 })

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { reconstructTranslationTable } from './translation-display-table'
-import { buildTranslationDisplayBlocks } from './translation-display-blocks'
+import {
+  buildTranslationDisplayBlocks,
+  resolveTranslationTableLayoutClass,
+} from './translation-display-blocks'
 import {
   reflowTranslationDisplayLines,
   splitTranslationDisplayParagraphs,
@@ -102,6 +105,67 @@ describe('translation display layout', () => {
         (block) => block.type === 'paragraph' && block.text.includes('All amounts below'),
       ),
     ).toBe(true)
+  })
+
+  it('does not invent a schedule table from ordinary letter prose with amounts', () => {
+    const letter =
+      '我方提及上述项目以及合同的相关条款。根据 GCC 条款 10.1，工程应在 730 天内完成。索赔金额为 21,509,090.91，其中包括增值税。因此我们请求贵方审核。'
+    expect(reconstructTranslationTable(letter)).toBeNull()
+    expect(buildTranslationDisplayBlocks(letter).some((block) => block.type === 'table')).toBe(false)
+  })
+
+  it('marks Extensions/Sub-limits grids as desc-limit for column widths', () => {
+    expect(
+      resolveTranslationTableLayoutClass(
+        ['Item', 'Limit'],
+        [
+          ['Strike, Riots and Civil Commotion', '2,725,000,000'],
+          ['Cross Liability Clause', 'Included'],
+          ['Loss minimisation expenses', '500,000,000 any one occurrence and in aggregate'],
+        ],
+      ),
+    ).toBe('tm-translation-doc-table--desc-limit')
+  })
+
+  it('rebuilds a glued Extensions/Sub-limits prose wall into a 2-column table', () => {
+    const text =
+      '扩展和分项限额 - TZS骚乱、暴动和民事混乱 2,725,000,000拆除和清理残骸成本 2,725,000,000专业费用 2,725,000,000重建期间的费用上涨 不承保场外储存（坦桑尼亚境内） 2,725,000,000内陆运输 2,725,000,000索赔准备费用 2,725,000,000桩基、基础和挡土墙工程 包括72小时事故 包括交叉责任条款 包括第三方责任 1,000,000,000'
+    const table = reconstructTranslationTable(text)
+    expect(table).not.toBeNull()
+    expect(table?.intro).toMatch(/扩展和分项限额/)
+    expect(table?.headers).toEqual(['项目', '限额'])
+    expect(table?.rows.length).toBeGreaterThanOrEqual(6)
+    expect(table?.rows[0]?.[0]).toContain('骚乱')
+    expect(table?.rows[0]?.[1]).toBe('2,725,000,000')
+    const blocks = buildTranslationDisplayBlocks(text)
+    expect(blocks.some((block) => block.type === 'table')).toBe(true)
+    expect(blocks.some((block) => block.type === 'paragraph' && block.text.includes('2,725,000,000拆除'))).toBe(
+      false,
+    )
+  })
+
+  it('rebuilds a jammed one-line insurance schedule with spacer columns', () => {
+    const text =
+      '|风险| |赔偿限额* (TZS)| |自付额 (TZS)| |---|---|---|---|---|地震、火山、海啸、风暴、气旋、洪水、滑坡| |80,456,310,052.59| |AOG风险：索赔的10%，最低10,000,000塔希尔| |*每个和所有因任何一次事件引起的或与之相关的损失或损害的赔偿限额| | | | |第二部分-第三方责任保险| | | | | |被保险项目|赔偿限额 (TZS)|自付额 (TZS)| | | |公司第三方责任险，单次事故无限次数>财产损失>人身伤害或死亡|8,045,631,005| |•零|第二部分|- 周边财产| | | | |归被保险人拥有、保管、看管的，由第一部分承保引起的或与之相关的|2,725,000,000|2,725,000,000 索赔金额的5%，或最低2,000,000塔希尔。|'
+    const table = reconstructTranslationTable(text)
+    expect(table).not.toBeNull()
+    expect(table?.headers).toEqual(['风险', '赔偿限额* (TZS)', '自付额 (TZS)'])
+    expect(table?.rows[0]?.[0]).toContain('地震')
+    expect(table?.rows[0]?.[1]).toBe('80,456,310,052.59')
+    const blocks = buildTranslationDisplayBlocks(text)
+    const tables = blocks.filter((block) => block.type === 'table')
+    expect(tables.length).toBeGreaterThanOrEqual(2)
+    expect(tables[0]).toMatchObject({
+      type: 'table',
+      headers: ['风险', '赔偿限额* (TZS)', '自付额 (TZS)'],
+    })
+    expect(tables[1]).toMatchObject({
+      type: 'table',
+      headers: ['被保险项目', '赔偿限额 (TZS)', '自付额 (TZS)'],
+    })
+    expect(blocks.some((block) => block.type === 'paragraph' && block.text.includes('|风险|'))).toBe(
+      false,
+    )
   })
 
   it('keeps 4 columns when ODL soft-wraps header cells with <br> or newlines', () => {

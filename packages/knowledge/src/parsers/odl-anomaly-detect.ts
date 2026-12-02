@@ -144,7 +144,14 @@ export function detectOdlPageAnomaly(
     }
   }
 
-  if (uniqueCharRatio < resolved.minUniqueCharRatio && lines.length >= resolved.consecutiveDuplicateLines) {
+  // Same guard as shared detectOcrCollapsedContent: long English prose drives
+  // uniqueCharRatio down without being OCR collapse noise.
+  const uniqueChars = new Set(odlContentToPlainText(text).replace(/\s+/g, '')).size
+  if (
+    uniqueCharRatio < resolved.minUniqueCharRatio &&
+    lines.length >= resolved.consecutiveDuplicateLines &&
+    uniqueChars <= resolved.maxShortLineLength
+  ) {
     reasons.push('low_unique_char_ratio')
   }
 

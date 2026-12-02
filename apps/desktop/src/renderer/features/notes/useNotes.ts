@@ -75,5 +75,6 @@ export function useNotes() {
     setSyncFolder: dataMutations.setSyncFolder,
     deleteNote: selection.deleteNote,
     deleteNotebook: selection.deleteNotebook,
+    moveNote: selection.moveNote,
   }
 }

@@ -1,7 +1,10 @@
 const MONEY_CELL_RE = /^[\d,]+(?:\.\d+)?(?:\s*(?:TZS|USD|EUR|CNY|RMB|元))?$/i
 const HEADER_HINT_RE =
-  /项目|金额|索赔|依据|数量|单价|合计|名称|Item|Amount|Claim|Basis|Description|Qty|Unit|Total/i
+  /项目|金额|索赔|依据|数量|单价|合计|名称|风险|限额|自付|免赔|保额|保险|责任|损失|损害|Item|Amount|Claim|Basis|Description|Qty|Unit|Total|Risk|Limit|Deductible|Excess|Insured|Liability|Property/i
 const TABLE_OUTRO_RE = /(?:因此|为此|故此|据此|综上|我方提及|我们请求|We refer|Accordingly)/
+// No \\b — CJK is not a JS "word" char, so \\b after 部分 never matches.
+const SECTION_CELL_RE = /^第[一二三四五六七八九十百零\d]+部分/
+const SEP_CELL_RE = /^:?-{3,}:?$/
 
 export function looksLikeMoneyCell(cell: string): boolean {
   return MONEY_CELL_RE.test(cell.trim().replace(/[()（）]/g, ''))
@@ -73,14 +76,58 @@ function findPipeParenGroup(
   return null
 }
 
+function isSeparatorCell(cell: string): boolean {
+  return SEP_CELL_RE.test(cell.trim())
+}
+
 function looksLikeHeaderCells(cells: string[]): boolean {
-  if (cells.length < 2) return false
-  const joined = cells.join(' ')
+  const filled = cells.map((cell) => cell.trim()).filter(Boolean)
+  if (filled.length < 2) return false
+  const joined = filled.join(' ')
   if (!HEADER_HINT_RE.test(joined)) return false
   // Data rows often say "Claimed in full" — require short label-like cells, no money.
-  if (cells.some((cell) => looksLikeMoneyCell(cell))) return false
-  const longCells = cells.filter((cell) => Array.from(cell.trim()).length > 48).length
-  return longCells === 0
+  if (filled.some((cell) => looksLikeMoneyCell(cell))) return false
+  // Schedule data cells (长风险描述) must not win over real headers when trying width=4/5.
+  if (filled.some((cell) => Array.from(cell).length > 40)) return false
+  if (filled.some((cell) => /[，。；;]/.test(cell))) return false
+  return true
+}
+
+/** Drop empty spacer columns the model inserts between real headers (`|风险| |限额|`). */
+function keepIndicesForHeader(header: string[]): number[] {
+  const keep = header
+    .map((cell, index) => (cell.trim() ? index : -1))
+    .filter((index) => index >= 0)
+  return keep.length >= 2 && keep.length < header.length ? keep : header.map((_, index) => index)
+}
+
+function applyColumnKeep(row: string[], keep: number[], width: number): string[] {
+  const padded = [...row, ...Array.from({ length: Math.max(0, width - row.length) }, () => '')]
+  return keep.map((index) => padded[index] ?? '')
+}
+
+/**
+ * Model often dumps a whole GFM table on one line:
+ * `|风险| |限额| |---|---| |row|…|`. Split at the `|---` run so header/data align.
+ */
+function splitCellsAtGfmSeparator(cells: string[]): { before: string[]; after: string[] } | null {
+  let sepStart = -1
+  let sepEnd = -1
+  for (let index = 0; index < cells.length; index += 1) {
+    if (isSeparatorCell(cells[index]!)) {
+      if (sepStart < 0) sepStart = index
+      sepEnd = index + 1
+      continue
+    }
+    if (sepStart >= 0) break
+  }
+  if (sepStart < 0 || sepEnd - sepStart < 2) return null
+  const before = cells.slice(0, sepStart)
+  while (before.length > 0 && !before[before.length - 1]!.trim()) before.pop()
+  const after = cells.slice(sepEnd)
+  while (after.length > 0 && !after[0]!.trim()) after.shift()
+  if (before.length < 2 || after.length < 2) return null
+  return { before, after }
 }
 
 function peelTrailingProse(cell: string): { cell: string; outro: string } {
@@ -125,12 +172,24 @@ function looksLikeProseTableCell(cell: string): boolean {
 function takeTableRows(
   cells: string[],
   columns: number,
+  options?: { keep?: number[]; stopOnNewHeader?: boolean },
 ): { rows: string[][]; leftover: string } {
+  const keep = options?.keep ?? columnsRange(columns)
   const rows: string[][] = []
   let index = 0
   while (index + columns <= cells.length) {
-    const row = cells.slice(index, index + columns)
-    const first = (row[0] ?? '').replace(/\s+/g, ' ').trim()
+    const raw = cells.slice(index, index + columns)
+    const row = applyColumnKeep(raw, keep, columns)
+    const filled = row.map((cell) => cell.trim()).filter(Boolean)
+    const first = (filled[0] ?? '').replace(/\s+/g, ' ').trim()
+    // Next schedule / section — leave remainder for a second table or prose.
+    if (
+      options?.stopOnNewHeader &&
+      rows.length > 0 &&
+      (SECTION_CELL_RE.test(first) || looksLikeHeaderCells(row))
+    ) {
+      break
+    }
     // Letter openers glued into the pipe stream are paragraphs, not claim rows —
     // drop the whole misaligned slice so following Item/Amount rows stay aligned.
     if (PROSE_CELL_START_RE.test(first) && looksLikeProseTableCell(first)) {
@@ -138,6 +197,10 @@ function takeTableRows(
       continue
     }
     if (looksLikeProseTableCell(first) && row.slice(1).every((cell) => !String(cell).trim())) {
+      index += columns
+      continue
+    }
+    if (filled.length === 0) {
       index += columns
       continue
     }
@@ -154,13 +217,27 @@ function takeTableRows(
   if (tail.length === 0) return { rows, leftover }
   const peeledTail = peelRowOutro(tail)
   leftover = [leftover, peeledTail.outro].filter(Boolean).join('\n')
-  const nextTail = peeledTail.row.filter((cell) => cell.trim())
-  if (nextTail.length >= 1 && nextTail.length < columns) {
-    const padded = padShortRow(nextTail, columns)
+  const nextTail = peeledTail.row
+  if (
+    nextTail.length >= 1 &&
+    nextTail.length < columns &&
+    !(options?.stopOnNewHeader && looksLikeHeaderCells(applyColumnKeep(nextTail, keep, columns)))
+  ) {
+    const padded = applyColumnKeep(padShortRow(nextTail, columns), keep, columns)
     if (padded.some((cell) => cell.trim())) rows.push(padded)
     return { rows, leftover }
   }
-  return { rows, leftover: [leftover, ...nextTail].filter(Boolean).join('\n') }
+  const leftoverCells = nextTail.filter((cell) => cell.trim() && !isSeparatorCell(cell))
+  return {
+    rows,
+    leftover: [leftover, leftoverCells.length > 0 ? `|${leftoverCells.join('|')}|` : '']
+      .filter(Boolean)
+      .join('\n'),
+  }
+}
+
+function columnsRange(columns: number): number[] {
+  return Array.from({ length: columns }, (_, index) => index)
 }
 
 function isPlausibleTable(headers: string[], rows: string[][]): boolean {
@@ -195,9 +272,169 @@ function tableFromHeaderAndRest(
   }
 }
 
+function reconstructFromSeparatedCells(
+  before: string[],
+  after: string[],
+  intro = '',
+): ReconstructedTable | null {
+  const columns = before.length
+  const keep = keepIndicesForHeader(before)
+  const headers = applyColumnKeep(before, keep, columns)
+  if (!looksLikeHeaderCells(headers)) return null
+  const { rows, leftover } = takeTableRows(after, columns, {
+    keep,
+    stopOnNewHeader: true,
+  })
+  const usable = rows.filter((row) => row.some((cell) => cell.trim()))
+  if (!isPlausibleTable(headers, usable)) return null
+  return {
+    intro: intro.trim(),
+    headers,
+    rows: usable,
+    outro: leftover.trim(),
+  }
+}
+
+const SCHEDULE_TITLE_RE =
+  /^(扩展和分项限额\s*[-–—]?\s*TZS|Extensions and Sub\s*limits?\s*[-–—]?\s*TZS)\s*/i
+const SCHEDULE_VALUE_RE = new RegExp(
+  [
+    String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:\s*(?:任意一次事故及累计|any one occurrence and in aggregate))?`,
+    String.raw`按[^，,]{2,40}包括`,
+    String.raw`Included\s+as\s+per[^.，,]{0,48}`,
+    String.raw`索赔的\d+%`,
+    String.raw`\d+%\s*of\s+claim`,
+    String.raw`不承保`,
+    String.raw`Not\s+Insured`,
+    String.raw`Included`,
+    String.raw`包括`,
+  ].join('|'),
+  'gi',
+)
+
+function scheduleHeadersFor(sample: string): string[] {
+  return /[\u4e00-\u9fff]/.test(sample) ? ['项目', '限额'] : ['Item', 'Limit']
+}
+
+function looksLikeScheduleLabel(label: string): boolean {
+  const text = label.trim()
+  if (!text) return false
+  // Letter sentences must not become schedule rows.
+  if (/^(Dear|We\s+refer|Subject|我方提及|因此|为此|敬启者)/i.test(text)) return false
+  if (/[。！？]$/.test(text)) return false
+  const len = Array.from(text).length
+  return len >= 2 && len <= 96
+}
+
+/**
+ * Rebuild 2-column extension/sub-limit schedules from tab rows or glued prose
+ * (models often drop `|` / `<table>` and emit「标签 金额标签 金额」).
+ * Only runs for clear schedule pages — never ordinary letters with a few amounts.
+ */
+export function reconstructTwoColumnSchedule(text: string): ReconstructedTable | null {
+  const trimmed = text.trim()
+  if (!trimmed) return null
+  // Pipe / GFM dumps use the pipe reconstructor — never steal claim grids that
+  // merely contain money amounts (parenthetical `|col|col|` headers, etc.).
+  if (trimmed.includes('|')) return null
+
+  const compact = trimmed.replace(/\s+/g, ' ').trim()
+  const hasScheduleTitle = SCHEDULE_TITLE_RE.test(compact)
+  const lineRows: string[][] = []
+  let intro = ''
+  const lines = trimmed.split(/\n/).map((line) => line.trim()).filter(Boolean)
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!
+    if (lineRows.length === 0 && SCHEDULE_TITLE_RE.test(line) && !line.includes('\t')) {
+      intro = line.match(SCHEDULE_TITLE_RE)?.[1]?.trim() ?? line
+      const rest = line.replace(SCHEDULE_TITLE_RE, '').trim()
+      if (rest) {
+        // Title glued to first label — use prose splitter on the whole page.
+        lineRows.length = 0
+        break
+      }
+      continue
+    }
+    if (line.includes('\t')) {
+      const cells = line.split('\t').map((cell) => cell.trim()).filter(Boolean)
+      if (cells.length >= 2 && looksLikeScheduleLabel(cells[0]!)) {
+        lineRows.push([cells[0]!, cells.slice(1).join(' ')])
+        continue
+      }
+    }
+    // Alternating label / value only when this is already a titled schedule page.
+    const next = lines[index + 1]
+    if (
+      hasScheduleTitle &&
+      next &&
+      !line.includes('\t') &&
+      looksLikeScheduleLabel(line) &&
+      (looksLikeMoneyCell(next) ||
+        /^(不承保|包括|Included|Not\s+Insured|索赔的\d+%|\d+%\s*of\s+claim|按)/i.test(next))
+    ) {
+      lineRows.push([line, next])
+      index += 1
+      continue
+    }
+    if (lineRows.length > 0) break
+  }
+
+  if (
+    lineRows.length >= 4 &&
+    lineRows.filter((row) => looksLikeMoneyCell(row[1] ?? '')).length >= 3 &&
+    lineRows.every((row) => looksLikeScheduleLabel(row[0] ?? ''))
+  ) {
+    return {
+      intro,
+      headers: scheduleHeadersFor(lineRows[0]?.[0] ?? ''),
+      rows: lineRows,
+      outro: '',
+    }
+  }
+
+  // Glued prose walls — only with an explicit Extensions / 分项限额 title.
+  if (!hasScheduleTitle) return null
+  let work = compact
+  const title = work.match(SCHEDULE_TITLE_RE)
+  if (title) {
+    intro = title[1]!.trim()
+    work = work.slice(title[0].length).trim()
+  }
+  const rows: string[][] = []
+  let cursor = 0
+  for (const match of work.matchAll(SCHEDULE_VALUE_RE)) {
+    const index = match.index ?? 0
+    const label = work.slice(cursor, index).trim()
+    const value = match[0]!.trim()
+    if (label && looksLikeScheduleLabel(label)) rows.push([label, value])
+    cursor = index + match[0]!.length
+  }
+  if (rows.length < 4) return null
+  const moneyOrStatus = rows.filter((row) => {
+    const value = row[1] ?? ''
+    return (
+      looksLikeMoneyCell(value) ||
+      /^\d{1,3}(?:,\d{3})+/.test(value) ||
+      /^(不承保|包括|Included|Not\s+Insured|索赔的\d+%|\d+%\s*of\s+claim|按)/i.test(value)
+    )
+  }).length
+  if (moneyOrStatus < 3) return null
+  return {
+    intro,
+    headers: scheduleHeadersFor(rows[0]?.[0] ?? ''),
+    rows,
+    outro: work.slice(cursor).trim(),
+  }
+}
+
 /** Rebuild a claim-style table from model prose that used `|` as cell separators. */
 export function reconstructTranslationTable(text: string): ReconstructedTable | null {
   const trimmed = coalescePipeTableLines(text.trim().replace(/｜/g, '|'))
+  if (!trimmed) return null
+
+  const schedule = reconstructTwoColumnSchedule(trimmed)
+  if (schedule) return schedule
+
   if (!trimmed.includes('|')) return null
 
   const grouped =
@@ -212,11 +449,26 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
   }
 
   const lines = trimmed.split('\n').map((line) => line.trim()).filter(Boolean)
+  // One-line / jammed GFM with a mid-line `|---` run (insurance schedules).
+  // Skip when `|---|` already sits on its own row — multiline path handles that.
+  const separatorOwnsLine = lines.some((line) => {
+    if (!line.includes('|')) return false
+    const cells = splitPipeCells(line)
+    return cells.length > 0 && cells.every((cell) => !cell || isSeparatorCell(cell))
+  })
+  if (!separatorOwnsLine) {
+    const separated = splitCellsAtGfmSeparator(splitPipeCells(trimmed))
+    if (separated) {
+      const table = reconstructFromSeparatedCells(separated.before, separated.after)
+      if (table) return table
+    }
+  }
+
   const isSepCells = (cells: string[]) =>
-    cells.length > 0 && cells.every((cell) => !cell || /^:?-{3,}:?$/.test(cell))
+    cells.length > 0 && cells.every((cell) => !cell || isSeparatorCell(cell))
   const stripPipeLine = (line: string) =>
     splitPipeCells(line)
-      .filter((cell) => cell && !/^:?-{3,}:?$/.test(cell))
+      .filter((cell) => cell && !isSeparatorCell(cell))
       .join(' ')
       .trim()
 
@@ -238,14 +490,18 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
     let headerAt = -1
     for (let index = 0; index < pipeRows.length; index += 1) {
       const row = pipeRows[index]!
-      if (!looksLikeHeaderCells(row.cells)) continue
-      if (headerAt < 0 || row.cells.length > pipeRows[headerAt]!.cells.length) {
+      const keep = keepIndicesForHeader(row.cells)
+      const headers = applyColumnKeep(row.cells, keep, row.cells.length)
+      if (!looksLikeHeaderCells(headers)) continue
+      if (headerAt < 0 || headers.length > keepIndicesForHeader(pipeRows[headerAt]!.cells).length) {
         headerAt = index
       }
     }
     if (headerAt >= 0) {
       const header = pipeRows[headerAt]!
+      const keep = keepIndicesForHeader(header.cells)
       const columns = header.cells.length
+      const headers = applyColumnKeep(header.cells, keep, columns)
       const body: string[][] = []
       let firstDataIndex = -1
       let lastDataIndex = header.index
@@ -255,10 +511,12 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
           if (body.length === 0) continue
           break
         }
+        const squeezed = applyColumnKeep(row.cells, keep, columns)
         // Stop before another header-like row (rare mid-page grids).
-        if (looksLikeHeaderCells(row.cells) && body.length > 0) break
+        if (looksLikeHeaderCells(squeezed) && body.length > 0) break
+        if (SECTION_CELL_RE.test((squeezed[0] ?? '').trim()) && body.length > 0) break
         // Letter paragraphs padded into the column width stay out of the grid.
-        const filled = row.cells.map((cell) => cell.trim()).filter(Boolean)
+        const filled = squeezed.map((cell) => cell.trim()).filter(Boolean)
         if (
           filled.length === 1 &&
           Array.from(filled[0]!).length >= 48 &&
@@ -267,11 +525,11 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
           if (body.length === 0) continue
           break
         }
+        if (filled.length === 0) continue
         if (firstDataIndex < 0) firstDataIndex = row.index
-        body.push(row.cells)
+        body.push(squeezed)
         lastDataIndex = row.index
       }
-      const headers = header.cells
       if (isPlausibleTable(headers, body)) {
         const collectProse = (from: number, to: number) => {
           const parts: string[] = []
@@ -305,13 +563,48 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
     }
   }
 
-  const cells = splitPipeCells(trimmed)
-  for (const columns of [4, 5, 3]) {
+  const cells = splitPipeCells(trimmed).filter((cell) => !isSeparatorCell(cell))
+  for (const columns of [5, 4, 3]) {
     if (cells.length < columns * 2) continue
-    const headers = cells.slice(0, columns)
+    const rawHeaders = cells.slice(0, columns)
+    const keep = keepIndicesForHeader(rawHeaders)
+    const headers = applyColumnKeep(rawHeaders, keep, columns)
     if (!looksLikeHeaderCells(headers)) continue
-    const table = tableFromHeaderAndRest('', headers, cells.slice(columns).join('|'))
-    if (table) return table
+    const { rows, leftover } = takeTableRows(cells.slice(columns), columns, {
+      keep,
+      stopOnNewHeader: true,
+    })
+    if (!isPlausibleTable(headers, rows)) continue
+    return { intro: '', headers, rows, outro: leftover.trim() }
+  }
+
+  // Follow-on schedule section without a repeated header row:
+  // `|第二部分|- 周边财产|归被保险人…|2,725,000,000|…|`
+  if (SECTION_CELL_RE.test(cells[0] ?? '')) {
+    let cursor = 1
+    let intro = cells[0]!
+    if (
+      cells[1] &&
+      Array.from(cells[1]).length <= 24 &&
+      !looksLikeMoneyCell(cells[1]) &&
+      !SECTION_CELL_RE.test(cells[1])
+    ) {
+      intro = `${cells[0]} ${cells[1]}`.replace(/\s+/g, ' ').trim()
+      cursor = 2
+    }
+    const rest = cells.slice(cursor)
+    for (const columns of [3, 2]) {
+      if (rest.length < columns) continue
+      const { rows, leftover } = takeTableRows(rest, columns, { stopOnNewHeader: true })
+      const usable = rows.filter((row) => row.some((cell) => cell.trim()))
+      if (usable.length === 0) continue
+      if (!usable.flat().some((cell) => looksLikeMoneyCell(cell))) continue
+      const headers =
+        columns === 3
+          ? ['被保险项目', '赔偿限额 (TZS)', '自付额 (TZS)']
+          : ['项目', '金额']
+      return { intro, headers, rows: usable, outro: leftover.trim() }
+    }
   }
   return null
 }

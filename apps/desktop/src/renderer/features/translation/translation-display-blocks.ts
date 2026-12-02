@@ -86,10 +86,12 @@ export function buildTranslationDisplayBlocks(text: string): TranslationDisplayB
 
   const table = reconstructTranslationTable(trimmed)
   if (table) {
+    const outro = table.outro.trim()
     return [
       ...blocksFromProse(table.intro),
       { type: 'table', headers: table.headers, rows: table.rows },
-      ...blocksFromProse(table.outro),
+      // Schedule pages often pack several grids into one pipe dump — rebuild each.
+      ...(outro && outro !== trimmed ? buildTranslationDisplayBlocks(outro) : blocksFromProse(outro)),
     ]
   }
 
@@ -102,4 +104,52 @@ export function isNumericDisplayCell(cell: string): boolean {
 
 export function isTotalDisplayRow(row: string[]): boolean {
   return /合计|总计|Total/i.test(row[0] ?? '')
+}
+
+function averageCellLength(cells: string[]): number {
+  if (cells.length === 0) return 0
+  return cells.reduce((sum, cell) => sum + Array.from(cell.trim()).length, 0) / cells.length
+}
+
+function looksLikeShortLimitCell(cell: string): boolean {
+  const text = cell.trim()
+  if (!text) return true
+  if (looksLikeMoneyCell(text)) return true
+  if (/^\d{1,3}(?:,\d{3})+/.test(text)) return true
+  if (/^(Included|不承保|包括|Not\s+Insured|索赔的\d+%|\d+%\s*of\s+claim)/i.test(text)) {
+    return true
+  }
+  return Array.from(text).length <= 36
+}
+
+/** Long description + short limit/status (Extensions / Sub-limits). */
+export function looksLikeDescLimitTable(headers: string[], rows: string[][]): boolean {
+  if (headers.length !== 2 || rows.length < 2) return false
+  const col1 = rows.map((row) => row[0] ?? '')
+  const col2 = rows.map((row) => row[1] ?? '')
+  const shortLimits = col2.filter((cell) => looksLikeShortLimitCell(cell)).length
+  if (shortLimits >= Math.ceil(rows.length * 0.45)) return true
+  return averageCellLength(col1) >= averageCellLength(col2) * 1.2
+}
+
+/** Risk / limit / deductible style grids. */
+export function looksLikeScheduleThreeColTable(headers: string[], rows: string[][]): boolean {
+  if (headers.length !== 3 || rows.length < 1) return false
+  const joined = `${headers.join(' ')} ${rows.map((row) => row.join(' ')).join(' ')}`
+  if (/风险|限额|自付|免赔|Risk|Limit|Deductible|Excess|Insured/i.test(joined)) return true
+  const col2 = rows.map((row) => row[1] ?? '')
+  const col3 = rows.map((row) => row[2] ?? '')
+  const moneyish =
+    [...col2, ...col3].filter((cell) => looksLikeShortLimitCell(cell)).length
+  return moneyish >= Math.max(2, rows.length)
+}
+
+/** Extra layout class so column % match content (desc vs limit, not label vs prose). */
+export function resolveTranslationTableLayoutClass(
+  headers: string[],
+  rows: string[][],
+): string {
+  if (looksLikeDescLimitTable(headers, rows)) return 'tm-translation-doc-table--desc-limit'
+  if (looksLikeScheduleThreeColTable(headers, rows)) return 'tm-translation-doc-table--schedule-3'
+  return ''
 }

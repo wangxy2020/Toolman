@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { resolveFileKind, type SupportedFileKind } from '@toolman/knowledge'
 import type { OfficeConversionCapabilities, OfficeToDocxMethod } from './types'
 
-const LEGACY_WORD_EXTENSIONS = new Set(['.doc', '.wps'])
+const LEGACY_WORD_EXTENSIONS = new Set(['.doc', '.wps', '.wpsx'])
 
 export function isNativeDocxPath(filePath: string, fileName?: string): boolean {
   const kind = resolveFileKind({ path: filePath, fileName })

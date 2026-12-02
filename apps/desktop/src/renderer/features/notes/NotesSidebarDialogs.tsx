@@ -45,14 +45,18 @@ export function useNotesSidebarState() {
 
 export function NotesSidebarDialogs({
   state,
+  notebooks,
   onDeleteNote,
   onDeleteNotebook,
+  onMoveNote,
   onIngestNotebook,
   onIngestNote,
 }: {
   state: ReturnType<typeof useNotesSidebarState>
+  notebooks: NotebookItem[]
   onDeleteNote: (noteId: string) => void
   onDeleteNotebook: (notebookId: string) => void
+  onMoveNote?: (noteId: string, notebookId: string) => void
   onIngestNotebook?: (notebookId: string, notebookName: string) => void
   onIngestNote?: (noteId: string, noteTitle: string) => void
 }) {
@@ -97,8 +101,16 @@ export function NotesSidebarDialogs({
           canDelete
           canIngest={Boolean(onIngestNote)}
           deleteLabel={t('sidebar.notes.deleteNote')}
+          moveTargets={notebooks
+            .filter((item) => item.id !== noteContextMenu.note.notebookId)
+            .map((item) => ({ id: item.id, label: item.name }))}
           onClose={() => setNoteContextMenu(null)}
           onRename={() => state.setRenameTarget({ kind: 'note', id: noteContextMenu.note.id })}
+          onMoveTo={
+            onMoveNote
+              ? (notebookId) => onMoveNote(noteContextMenu.note.id, notebookId)
+              : undefined
+          }
           onIngest={() => onIngestNote?.(noteContextMenu.note.id, noteContextMenu.note.title)}
           onDelete={() => setDeleteNoteTarget(noteContextMenu.note)}
         />

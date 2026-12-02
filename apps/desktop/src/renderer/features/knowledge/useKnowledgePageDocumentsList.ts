@@ -2,18 +2,21 @@ import { useMemo } from 'react'
 import { knowledgeDocumentToPanelItem } from './KnowledgeBaseFilePanel'
 import { formatKnowledgeIngestStatusBarMessage } from './knowledge-file-display'
 import { sortKnowledgeFilePanelItems } from './knowledge-file-sort'
-import { useKnowledgeDocuments } from './useKnowledgeDocuments'
 import {
-  SYSTEM_DEFAULT_FOLDER_KB_NAMES,
-} from './knowledge-sidebar-types'
+  listKnowledgeMoveKbTargets,
+  type KnowledgeMoveDefaultKind,
+} from './knowledge-move-documents'
+import { knowledgeKindForSection } from './knowledge-sidebar-types'
+import { useKnowledgeDocuments } from './useKnowledgeDocuments'
 import type { KnowledgePageProps } from './knowledge-page-types'
 import type { UseKnowledgePageStateResult } from './useKnowledgePageState'
 
 export function useKnowledgePageDocumentsList(
   {
     workspaceId,
+    section,
     knowledgeItems,
-  }: Pick<KnowledgePageProps, 'workspaceId' | 'knowledgeItems'>,
+  }: Pick<KnowledgePageProps, 'workspaceId' | 'section' | 'knowledgeItems'>,
   state: Pick<
     UseKnowledgePageStateResult,
     | 't'
@@ -21,8 +24,12 @@ export function useKnowledgePageDocumentsList(
     | 'sortAscending'
     | 'dedupScanState'
     | 'isFileDedupView'
+    | 'showingDefaultFolder'
     | 'showingDefaultSyncFolder'
+    | 'showingDefaultLocalFilesFolder'
+    | 'localDefaultKb'
     | 'syncDefaultKb'
+    | 'localFilesDefaultKb'
     | 'importTarget'
     | 'defaultFolderInitializing'
   >,
@@ -33,29 +40,71 @@ export function useKnowledgePageDocumentsList(
     sortAscending,
     dedupScanState,
     isFileDedupView,
+    showingDefaultFolder,
     showingDefaultSyncFolder,
+    showingDefaultLocalFilesFolder,
+    localDefaultKb,
     syncDefaultKb,
+    localFilesDefaultKb,
     importTarget,
     defaultFolderInitializing,
   } = state
 
   const documents = useKnowledgeDocuments(workspaceId, importTarget.kbId)
+  const sameLevelKind = knowledgeKindForSection(section)
 
-  const syncMoveTargets = useMemo(
-    () =>
-      (knowledgeItems ?? []).filter(
-        (item) =>
-          item.kind === 'sync' &&
-          !SYSTEM_DEFAULT_FOLDER_KB_NAMES.has(item.name) &&
-          item.id !== importTarget.kbId,
-      ),
-    [knowledgeItems, importTarget.kbId],
-  )
+  const moveTargets = useMemo(() => {
+    if (!sameLevelKind) return []
+    return listKnowledgeMoveKbTargets({
+      items: knowledgeItems ?? [],
+      excludeKbId: importTarget.kbId,
+      kinds: [sameLevelKind],
+    })
+  }, [knowledgeItems, importTarget.kbId, sameLevelKind])
 
-  const showDefaultSyncTarget = !(
-    showingDefaultSyncFolder ||
-    (syncDefaultKb.kbId != null && syncDefaultKb.kbId === importTarget.kbId)
-  )
+  const defaultMoveTargets = useMemo(() => {
+    const entries: Array<{ kind: KnowledgeMoveDefaultKind; label: string }> = []
+    if (sameLevelKind === 'local' && !showingDefaultFolder) {
+      if (localDefaultKb.kbId == null || localDefaultKb.kbId !== importTarget.kbId) {
+        entries.push({
+          kind: 'local',
+          label: t('knowledgePage.contextMenu.moveToDefault'),
+        })
+      }
+    } else if (sameLevelKind === 'sync' && !showingDefaultSyncFolder) {
+      if (syncDefaultKb.kbId == null || syncDefaultKb.kbId !== importTarget.kbId) {
+        entries.push({
+          kind: 'sync',
+          label: t('knowledgePage.contextMenu.moveToDefault'),
+        })
+      }
+    } else if (sameLevelKind === 'local_files' && !showingDefaultLocalFilesFolder) {
+      if (
+        localFilesDefaultKb.kbId == null ||
+        localFilesDefaultKb.kbId !== importTarget.kbId
+      ) {
+        entries.push({
+          kind: 'local_files',
+          label: t('knowledgePage.contextMenu.moveToDefault'),
+        })
+      }
+    }
+    return entries
+  }, [
+    importTarget.kbId,
+    localDefaultKb.kbId,
+    localFilesDefaultKb.kbId,
+    sameLevelKind,
+    showingDefaultFolder,
+    showingDefaultLocalFilesFolder,
+    showingDefaultSyncFolder,
+    syncDefaultKb.kbId,
+    t,
+  ])
+
+  /** @deprecated Prefer moveTargets */
+  const syncMoveTargets = moveTargets.filter((item) => item.kind === 'sync')
+  const showDefaultSyncTarget = defaultMoveTargets.some((entry) => entry.kind === 'sync')
 
   const panelDocuments = useMemo(() => {
     const items = documents.items.map((doc) => ({
@@ -138,6 +187,8 @@ export function useKnowledgePageDocumentsList(
     statusFallback: statusBar.fallback,
     statusPriority: statusBar.priority,
     statusMeta: statusBar.meta,
+    moveTargets,
+    defaultMoveTargets,
     syncMoveTargets,
     showDefaultSyncTarget,
   }

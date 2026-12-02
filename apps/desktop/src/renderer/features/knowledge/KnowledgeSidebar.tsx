@@ -1,13 +1,15 @@
-import type { KnowledgeBase } from '@toolman/shared'
+import type { KnowledgeBase, KnowledgeBaseKind } from '@toolman/shared'
 import { IpcChannel } from '@toolman/shared'
+import { useMemo, useState } from 'react'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { IconChevronRight, IconPlus } from '../../components/icons'
 import { getModulePageConfig } from '../modules/module-config'
 import { useI18n } from '../../i18n/useI18n'
 import { getKnowledgeSidebarSectionLabel } from '../../i18n/knowledge-sidebar-labels'
-import { useState } from 'react'
+import { SIDEBAR_FOLDER_MOVE_KINDS } from './knowledge-move-documents'
 import {
   KNOWLEDGE_SIDEBAR_SECTIONS,
+  knowledgeSectionForKind,
   type KnowledgeSidebarSection,
   isDeletableKnowledgeBase,
   isDeletableSavedSharedKnowledgeBase,
@@ -70,6 +72,8 @@ export function KnowledgeSidebar({
   const { expanded, toggleExpanded, expandSection } = useKnowledgeSidebarExpansion(activeId, activeSection)
   const [deleteTarget, setDeleteTarget] = useState<KnowledgeBase | null>(null)
   const [renameKbId, setRenameKbId] = useState<string | null>(null)
+  const [moveError, setMoveError] = useState<string | null>(null)
+  const [moving, setMoving] = useState(false)
   const [contextMenu, setContextMenu] = useState<{
     item: KnowledgeBase
     x: number
@@ -82,9 +86,51 @@ export function KnowledgeSidebar({
 
   const defaultFolderLabel = t('sidebar.knowledge.defaultFolder')
 
+  /** Top-level section targets only (本地 / 同步 / 共享), not child folder names. */
+  const sidebarMoveTargets = useMemo(() => {
+    if (!contextMenu) return []
+    return SIDEBAR_FOLDER_MOVE_KINDS.filter((kind) => kind !== contextMenu.item.kind).map(
+      (kind) => ({
+        id: kind,
+        label: getKnowledgeSidebarSectionLabel(knowledgeSectionForKind(kind), t),
+      }),
+    )
+  }, [contextMenu, t])
+
   const handleSectionClick = (section: KnowledgeSidebarSection) => {
     onSelectSection(section)
     expandSection(section)
+  }
+
+  const handleMoveTo = async (destKindId: string) => {
+    if (!contextMenu || moving) return
+    const sourceKb = contextMenu.item
+    if (
+      destKindId !== 'local' &&
+      destKindId !== 'sync' &&
+      destKindId !== 'shared'
+    ) {
+      return
+    }
+    const destKind: KnowledgeBaseKind = destKindId
+    if (destKind === sourceKb.kind) return
+
+    setMoving(true)
+    setContextMenu(null)
+    const result = await window.api.invoke(IpcChannel.KnowledgeBaseUpdate, {
+      id: sourceKb.id,
+      workspaceId: sourceKb.workspaceId,
+      kind: destKind,
+    })
+    setMoving(false)
+    if (!result.ok) {
+      setMoveError(result.error.message)
+      return
+    }
+
+    onRenamed?.()
+    onSelectSection(knowledgeSectionForKind(destKind))
+    onSelect(sourceKb.id)
   }
 
   const handleRename = async (kbId: string, name: string) => {
@@ -205,12 +251,25 @@ export function KnowledgeSidebar({
           y={contextMenu.y}
           canRename={canRenameKnowledgeBase(contextMenu.item)}
           canDelete={canDeleteKnowledgeBase(contextMenu.item)}
+          moveTargets={sidebarMoveTargets}
           onClose={() => setContextMenu(null)}
           onRename={() => setRenameKbId(contextMenu.item.id)}
+          onMoveTo={(kbId) => void handleMoveTo(kbId)}
           onDelete={() => {
             setDeleteTarget(contextMenu.item)
             setContextMenu(null)
           }}
+        />
+      ) : null}
+
+      {moveError ? (
+        <ConfirmDialog
+          title={t('sidebar.knowledge.moveFailedTitle')}
+          message={moveError}
+          confirmLabel={t('common.confirm')}
+          cancelLabel={t('common.cancel')}
+          onCancel={() => setMoveError(null)}
+          onConfirm={() => setMoveError(null)}
         />
       ) : null}
 

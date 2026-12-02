@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from 'react'
 import {
   DOCUMENT_PAGE_FIT_PROSE_CAPS,
   applyDocumentPageFitVars,
@@ -9,19 +9,28 @@ import {
   resolveDocumentPageFit,
   resolveDocumentPageFitCapsForWidth,
   resolveDocumentPageFitScale,
+  resolveDocumentPageFitWidthBucket,
   scaleDocumentPageFitForBox,
   shouldRemeasureDocumentPageFitForWidth,
   tightenDocumentPageFit,
   type DocumentPageFitCaps,
   type DocumentPageFitRecord,
 } from './document-page-fit'
+import { resolvePageFitSeed, setCachedPageFit } from './document-page-fit-cache'
 import {
   getSharedDocumentPageFit,
   reportDocumentPageNaturalFit,
-  resolvePageFitAgainstShared,
-  subscribeSharedDocumentPageFit,
   type DocumentFitKind,
 } from './document-page-fit-shared'
+
+function fitRecordToCssVars(fit: DocumentPageFitRecord): CSSProperties {
+  return {
+    ['--tm-doc-fit-font' as string]: `${fit.fontSize}px`,
+    ['--tm-doc-fit-lead' as string]: String(fit.lineHeight),
+    ['--tm-doc-fit-pad' as string]: `${fit.padding}px`,
+    ['--tm-doc-fit-scale' as string]: String(fit.scale),
+  }
+}
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10
@@ -61,14 +70,20 @@ export function useFitDocumentPageContent(
   documentId: string | null = null,
   pageNumber = 0,
   fitKind: DocumentFitKind = 'prose',
-): RefObject<HTMLDivElement | null> {
+): { boxRef: RefObject<HTMLDivElement | null>; fitStyle: CSSProperties | undefined } {
   const boxRef = useRef<HTMLDivElement | null>(null)
   const persistRef = useRef(onPersistFit)
   persistRef.current = onPersistFit
   const savedFitRef = useRef(savedFit)
   savedFitRef.current = savedFit
-  const measuredFitRef = useRef<DocumentPageFitRecord | null>(savedFit)
+  const seedFit =
+    resolvePageFitSeed(documentId, pageNumber, savedFit) ?? savedFit ?? null
+  const measuredFitRef = useRef<DocumentPageFitRecord | null>(seedFit)
   const measuringRef = useRef(false)
+  // First paint uses the session/Markdown seed so remounts do not flash the CSS default.
+  const fitStyleRef = useRef<CSSProperties | undefined>(
+    seedFit ? fitRecordToCssVars(seedFit) : undefined,
+  )
 
   useLayoutEffect(() => {
     const box = boxRef.current
@@ -78,57 +93,53 @@ export function useFitDocumentPageContent(
 
     const commit = (next: DocumentPageFitRecord, persist = true) => {
       applyDocumentPageFitVars(box, next)
+      fitStyleRef.current = fitRecordToCssVars(next)
       const previous = measuredFitRef.current
       measuredFitRef.current = next
+      if (documentId && pageNumber > 0) {
+        setCachedPageFit(documentId, pageNumber, next)
+      }
       if (persist && (!previous || !isSameDocumentPageFit(previous, next))) {
         persistRef.current?.(next)
       }
     }
 
-    const paintStable = () => {
-      // Neighbors / mid-scroll: shared may shrink toward the document median,
-      // but never enlarge past this page's last/saved fit (overflows the box).
-      const shared = documentId ? getSharedDocumentPageFit(documentId, fitKind) : null
-      const base = measuredFitRef.current ?? savedFitRef.current
+    const freezeAppliedFit = () => {
+      // Mid-scroll / neighbor rows: keep the last applied type frozen.
+      const base =
+        measuredFitRef.current ??
+        resolvePageFitSeed(documentId, pageNumber, savedFitRef.current)
       if (base) {
-        commit(
-          withBox(
-            resolvePageFitAgainstShared(base, shared),
-            base.boxWidth || box.clientWidth,
-            base.boxHeight || box.clientHeight,
-          ),
-          false,
-        )
-        return
-      }
-      if (shared) {
-        commit(withBox({ ...shared, scale: 1 }, box.clientWidth, box.clientHeight), false)
+        applyDocumentPageFitVars(box, base)
+        measuredFitRef.current = base
       }
     }
 
     if (!enabled) {
-      paintStable()
-      const unsubscribeShared = subscribeSharedDocumentPageFit(() => {
-        if (cancelled) return
-        paintStable()
-      })
+      freezeAppliedFit()
       return () => {
         cancelled = true
-        unsubscribeShared()
       }
     }
 
     let frame = 0
-    if (savedFitRef.current) measuredFitRef.current = savedFitRef.current
+    // Seed from session cache / disk only when we have no measurement yet.
+    if (!measuredFitRef.current) {
+      measuredFitRef.current = resolvePageFitSeed(
+        documentId,
+        pageNumber,
+        savedFitRef.current,
+      )
+    }
 
-    const applySharedOrNatural = (
+    const applyMeasured = (
       natural: { fontSize: number; lineHeight: number; padding: number; scale: number },
       boxWidth: number,
       boxHeight: number,
     ) => {
       if (documentId && pageNumber > 0) {
-        // Contribute to the document median for neighbors, but keep this page's
-        // measured type — median pull-up was leaving dense pages too large.
+        // Contribute to the document median for future first paints only —
+        // do not live-update this page when neighbors report denser fits.
         reportDocumentPageNaturalFit({
           documentId,
           pageNumber,
@@ -146,13 +157,16 @@ export function useFitDocumentPageContent(
       const boxWidth = box.clientWidth
       if (boxHeight < 1 || boxWidth < 1) return
 
+      const previousBucket = measuredFitRef.current
+        ? resolveDocumentPageFitWidthBucket(measuredFitRef.current.boxWidth)
+        : null
       // Two-bucket caps: default window vs maximized (no continuous width steps).
-      const widthCaps = resolveDocumentPageFitCapsForWidth(boxWidth, caps)
+      const widthCaps = resolveDocumentPageFitCapsForWidth(boxWidth, caps, previousBucket)
       measuringRef.current = true
       const inner = box.firstElementChild as HTMLElement | null
       const availableHeight = readAvailableHeight(box, boxHeight)
-      // Start from previous/shared size — resetting to fontMax every pass caused
-      // visible 字号 jitter (large → small → shared median).
+      // Start from previous size — resetting to fontMax every pass caused
+      // visible 字号 jitter (large → small).
       const previous = measuredFitRef.current
       const shared = documentId ? getSharedDocumentPageFit(documentId, fitKind) : null
       const start = previous
@@ -181,9 +195,14 @@ export function useFitDocumentPageContent(
       let nextType = { ...start }
       const height = readContentHeight(box, inner)
       if (height > availableHeight + 1) {
-        nextType = resolveDocumentPageFit(height, availableHeight, widthCaps)
-        applyDocumentPageFitVars(box, { ...nextType, scale: 1 })
-        for (let step = 0; step < 3; step += 1) {
+        // Cold start only may derive from fontMax. With a previous/shared size,
+        // only tighten downward — resolveDocumentPageFit restarts from fontMax
+        // and caused a visible up→down flash after maximize.
+        if (!previous) {
+          nextType = resolveDocumentPageFit(height, availableHeight, widthCaps)
+          applyDocumentPageFitVars(box, { ...nextType, scale: 1 })
+        }
+        for (let step = 0; step < 4; step += 1) {
           const fittedHeight = readContentHeight(box, inner)
           if (fittedHeight <= availableHeight + 1) break
           const tighter = tightenDocumentPageFit(
@@ -210,7 +229,7 @@ export function useFitDocumentPageContent(
         scale = resolveDocumentPageFitScale(overflowHeight, availableHeight)
       }
       measuringRef.current = false
-      applySharedOrNatural({ ...nextType, scale }, boxWidth, boxHeight)
+      applyMeasured({ ...nextType, scale }, boxWidth, boxHeight)
     }
 
     const start = () => {
@@ -220,22 +239,37 @@ export function useFitDocumentPageContent(
         frame = window.requestAnimationFrame(measure)
         return
       }
-      const saved = savedFitRef.current
-      if (saved && canReuseDocumentPageFit(saved, boxWidth, boxHeight, caps)) {
+      const reusable =
+        measuredFitRef.current ??
+        resolvePageFitSeed(documentId, pageNumber, savedFitRef.current)
+      if (reusable && canReuseDocumentPageFit(reusable, boxWidth, boxHeight, caps)) {
         if (documentId && pageNumber > 0) {
           reportDocumentPageNaturalFit({
             documentId,
             pageNumber,
             kind: fitKind,
-            fontSize: saved.fontSize,
+            fontSize: reusable.fontSize,
             caps,
           })
-          const shared = getSharedDocumentPageFit(documentId, fitKind)
-          commit(withBox(resolvePageFitAgainstShared(saved, shared), boxWidth, boxHeight))
-          return
         }
-        commit(saved)
+        // Reuse the page's own fit — do not pull toward a live shared median
+        // (that rewritten 字号 after every scroll settle).
+        commit(withBox(reusable, boxWidth, boxHeight), Boolean(measuredFitRef.current))
         return
+      }
+      // Cross default↔maximized: one-shot remap, then tighten only if still tall.
+      if (
+        reusable &&
+        shouldRemeasureDocumentPageFitForWidth(reusable.boxWidth, boxWidth)
+      ) {
+        const remapped = {
+          ...reusable,
+          ...scaleDocumentPageFitForBox(reusable, boxWidth, boxHeight, caps),
+          boxWidth,
+          boxHeight,
+        }
+        measuredFitRef.current = remapped
+        applyDocumentPageFitVars(box, remapped)
       }
       measure()
     }
@@ -257,8 +291,16 @@ export function useFitDocumentPageContent(
         return
       }
       if (isNegligibleDocumentFitBoxChange(measured, boxWidth, boxHeight)) return
-      // Only default ↔ maximized crosses remeasure 字号.
+      // Only default ↔ maximized crosses remapping 字号.
       if (shouldRemeasureDocumentPageFitForWidth(measured.boxWidth, boxWidth)) {
+        const remapped = {
+          ...measured,
+          ...scaleDocumentPageFitForBox(measured, boxWidth, boxHeight, caps),
+          boxWidth,
+          boxHeight,
+        }
+        measuredFitRef.current = remapped
+        applyDocumentPageFitVars(box, remapped)
         measure()
         return
       }
@@ -268,25 +310,12 @@ export function useFitDocumentPageContent(
     })
     observer.observe(box)
 
-    const unsubscribeShared = subscribeSharedDocumentPageFit(() => {
-      if (cancelled || measuringRef.current || !documentId) return
-      const shared = getSharedDocumentPageFit(documentId, fitKind)
-      const measured = measuredFitRef.current
-      if (!shared || !measured) return
-      const next = resolvePageFitAgainstShared(measured, shared)
-      if (Math.abs(next.fontSize - measured.fontSize) < 0.15) return
-      commit(
-        withBox(next, measured.boxWidth || box.clientWidth, measured.boxHeight || box.clientHeight),
-      )
-    })
-
     return () => {
       cancelled = true
       if (frame) window.cancelAnimationFrame(frame)
       observer.disconnect()
-      unsubscribeShared()
     }
   }, [caps, contentKey, deferMeasure, documentId, enabled, fitKind, pageNumber])
 
-  return boxRef
+  return { boxRef, fitStyle: fitStyleRef.current }
 }

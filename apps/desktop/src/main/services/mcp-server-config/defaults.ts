@@ -137,7 +137,7 @@ function defaultDocxMcpServerPreset(): McpServerConfig {
     id: 'docx-mcp-server',
     name: 'Toolman DOCX MCP',
     description:
-      'Word (.docx/.doc/.wps) 读写、批注、高亮、修订与排版；本地 stdio（内置 docx-mcp-server + Rust 格式桥）',
+      'Word 优先 .docx；.doc/.wps/.wpsx 经格式桥转为 docx 后读写、批注、修订与排版（内置 stdio，非位级无损）',
     type: 'stdio',
     enabled: isDefaultEnabledMcpServer('docx-mcp-server'),
     command: resolveMcpNodeCommand(),
@@ -155,7 +155,7 @@ function defaultExcelMcpServerPreset(): McpServerConfig {
     id: 'excel-mcp-server',
     name: 'Toolman Excel MCP',
     description:
-      'Excel (.xlsx/.xls) 无损审核、单元格修改与高亮批注；本地 stdio（内置 excel-mcp-server，需 Node.js 20+）',
+      'Excel 优先 .xlsx；.xls 会转为 xlsx 后审核/改格/高亮（单元格级尽量保样式，整簿重写非位级无损；需 Node.js 20+）',
     type: 'stdio',
     enabled: isDefaultEnabledMcpServer('excel-mcp-server'),
     command: resolveMcpNodeCommand(),

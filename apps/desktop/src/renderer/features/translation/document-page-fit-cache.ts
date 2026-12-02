@@ -22,3 +22,19 @@ export function setCachedPageFit(
   if (!documentId) return
   fitCache.set(pageFitCacheKey(documentId, pageNumber), fit)
 }
+
+export function clearCachedPageFitsForDocument(documentId: string): void {
+  const prefix = `${documentId}::fit::`
+  for (const key of [...fitCache.keys()]) {
+    if (key.startsWith(prefix)) fitCache.delete(key)
+  }
+}
+
+/** Prefer the live session fit over a stale Markdown comment after maximize/remeasure. */
+export function resolvePageFitSeed(
+  documentId: string | null | undefined,
+  pageNumber: number,
+  savedFit: DocumentPageFitRecord | null | undefined,
+): DocumentPageFitRecord | null {
+  return getCachedPageFit(documentId, pageNumber) ?? savedFit ?? null
+}

@@ -202,6 +202,24 @@ export function useNotesSelection({ data, setData, notes }: UseNotesSelectionPar
     [setData],
   )
 
+  const moveNote = useCallback(
+    (noteId: string, notebookId: string) => {
+      setData((prev) => {
+        if (!prev.notebooks.some((item) => item.id === notebookId)) return prev
+        return {
+          ...prev,
+          notes: prev.notes.map((item) =>
+            item.id === noteId
+              ? { ...item, notebookId, updatedAt: Date.now() }
+              : item,
+          ),
+        }
+      })
+      setExpanded(notebookId, true)
+    },
+    [setData, setExpanded],
+  )
+
   const deleteNotebook = useCallback(
     (notebookId: string) => {
       setData((prev) => {
@@ -257,5 +275,6 @@ export function useNotesSelection({ data, setData, notes }: UseNotesSelectionPar
     importNotesFromFiles,
     deleteNote,
     deleteNotebook,
+    moveNote,
   }
 }

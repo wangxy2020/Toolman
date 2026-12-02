@@ -5,6 +5,7 @@ import {
   hasDisplayableParsePreviewContent,
   hasGfmTableMarkup,
   hasHtmlMarkup,
+  htmlDataTableToPipeMarkdown,
   htmlPreviewToVisibleText,
   isLayoutGfmTable,
   isLayoutHtmlTable,
@@ -146,8 +147,9 @@ export function toPlainTranslationSource(text: string): string {
       return reflowTranslationDisplayLines(flattenLayoutHtmlTable(body)).trim()
     }
     if (/<table\b/i.test(body)) {
-      // Keep real data tables as HTML for structure-preserving translate.
-      return body
+      // Prefer GFM pipes — models flatten raw <table> into a prose wall more often.
+      const pipes = htmlDataTableToPipeMarkdown(body)
+      return pipes || body
     }
     return reflowTranslationDisplayLines(htmlPreviewToVisibleText(body)).trim()
   }

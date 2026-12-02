@@ -18,6 +18,7 @@ import {
   resolveDocumentPageDisplayText,
   resolveParsePreviewKind,
   sanitizeDocumentPreviewHtml,
+  stripInventedTranslationTables,
   usesDocumentPageTableFit,
   usesRichDocumentPagePreview,
 } from './translation-page-source-quality'
@@ -119,6 +120,34 @@ describe('isRichMarkdownPreview', () => {
     expect(plain).toContain('SECTION')
     expect(plain).toContain('CONTRACT AGREEMENT')
     expect(plain).not.toContain('<table')
+  })
+
+  it('flattens letter-like 2-column HTML scaffolds instead of promoting pipes', () => {
+    const html = [
+      '<table>',
+      '<tr><td>We refer to the above mentioned Project and the relevant provisions of the Contract including GCC Clause 10.1.</td>',
+      '<td>Please review the attached notice and confirm the remaining outage-dependent works as soon as practicable.</td></tr>',
+      '<tr><td>Accordingly, we request TANESCO to review and acknowledge this claim submission without delay.</td>',
+      '<td>Yours faithfully, for and on behalf of the Contractor under the EPC Contract.</td></tr>',
+      '</table>',
+    ].join('')
+    expect(isLayoutHtmlTable(html)).toBe(true)
+    expect(usesRichDocumentPagePreview(html)).toBe(false)
+  })
+
+  it('strips invented pipe tables when the source was prose', () => {
+    const invented = [
+      '我方提及上述项目。',
+      '|项目|内容|',
+      '|---|---|',
+      '|事由|验收证书申请|',
+      '|请求|请贵方确认|',
+    ].join('\n')
+    const plain = stripInventedTranslationTables(invented)
+    expect(plain).toContain('我方提及上述项目')
+    expect(plain).toContain('事由')
+    expect(plain).not.toContain('|---|')
+    expect(plain).not.toMatch(/^\|/m)
   })
 
   it('keeps prose above a data table on the rich parse path', () => {

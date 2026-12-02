@@ -10,7 +10,12 @@ import {
   toPlainTranslationSource,
 } from './document-page-parse-helpers'
 import type { DocumentPageRefs, DocumentPageSetters, DocumentPageState } from './document-page-types'
-import { isTranslationPageSourceInsufficient, NO_VALID_PAGE_TEXT } from './translation-page-source-quality'
+import {
+  isTranslationPageSourceInsufficient,
+  NO_VALID_PAGE_TEXT,
+  sourceLooksLikeStructuredTable,
+  stripInventedTranslationTables,
+} from './translation-page-source-quality'
 
 /** Wall-clock budget for one page translate (IPC + model). */
 export const PAGE_TRANSLATE_TIMEOUT_MS = 120_000
@@ -182,13 +187,17 @@ export function useDocumentPageTranslateQueue({
           '翻译超时，请检查模型服务后重试',
         )
         if (generation !== refs.generationRef.current) return
-        const translated = result.text.trim()
+        let translated = result.text.trim()
         if (!translated) {
           settle({
             status: 'error',
             error: '翻译结果为空，请重试或更换模型',
           }, true)
           return
+        }
+        // Model sometimes invents pipe/HTML tables for letter pages — undo that.
+        if (!sourceLooksLikeStructuredTable(sourceText)) {
+          translated = stripInventedTranslationTables(translated)
         }
         settle({
           status: 'done',

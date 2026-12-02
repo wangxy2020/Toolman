@@ -36,19 +36,27 @@ export function toDocumentPageBody(
   const bodyPlain = splitDocumentPageFitMarkdown(rawPlain).body || rawPlain
   if (!hasVisibleParsePreviewBody(bodyPlain, bodyMarkdown)) return null
   const kind = resolveParsePreviewKind(bodyPlain, bodyMarkdown)
-  const fit =
-    split.fit ??
-    (options?.pageNumber ? getCachedPageFit(options.documentId, options.pageNumber) : null)
-  if (fit && options?.documentId && options.pageNumber) {
-    setCachedPageFit(options.documentId, options.pageNumber, fit)
-    const table = usesDocumentPageTableFit(bodyMarkdown) || usesDocumentPageTableFit(bodyPlain)
-    seedDocumentPageNaturalFit({
-      documentId: options.documentId,
-      pageNumber: options.pageNumber,
-      kind: table ? 'table' : 'prose',
-      fontSize: fit.fontSize,
-      caps: table ? DOCUMENT_PAGE_FIT_TABLE_CAPS : DOCUMENT_PAGE_FIT_PROSE_CAPS,
-    })
+  // Session cache wins — Markdown comments lag behind maximize remesures and
+  // were overwriting the live fit, so flip-back remounts jumped 字号 once.
+  const cachedFit =
+    options?.pageNumber != null
+      ? getCachedPageFit(options.documentId, options.pageNumber)
+      : null
+  const fit = cachedFit ?? split.fit ?? null
+  if (options?.documentId && options.pageNumber) {
+    if (!cachedFit && split.fit) {
+      setCachedPageFit(options.documentId, options.pageNumber, split.fit)
+    }
+    if (fit) {
+      const table = usesDocumentPageTableFit(bodyMarkdown) || usesDocumentPageTableFit(bodyPlain)
+      seedDocumentPageNaturalFit({
+        documentId: options.documentId,
+        pageNumber: options.pageNumber,
+        kind: table ? 'table' : 'prose',
+        fontSize: fit.fontSize,
+        caps: table ? DOCUMENT_PAGE_FIT_TABLE_CAPS : DOCUMENT_PAGE_FIT_PROSE_CAPS,
+      })
+    }
   }
   if (kind === 'html') {
     return { kind, plain: '', markdown: bodyMarkdown, ...(fit ? { fit } : {}) }
@@ -108,24 +116,37 @@ export function createDocumentPageBodyLookup(
 
   return {
     get(pageNumber: number) {
-      if (cache.has(pageNumber)) return cache.get(pageNumber) ?? undefined
-      const live = pageByNumber.get(pageNumber)
-      if (live) {
-        const fromLive = pageStateToPageBody(live, documentId)
-        if (fromLive) {
-          cache.set(pageNumber, fromLive)
-          return fromLive
-        }
-        // 清空 leaves idle/parsing shells before snapshots flush — do not paint
-        // stale snapshot bodies (flattened claim tables) back into the right pane.
-        if (live.status === 'idle' || live.status === 'parsing') {
-          cache.set(pageNumber, null)
-          return undefined
+      if (!cache.has(pageNumber)) {
+        const live = pageByNumber.get(pageNumber)
+        if (live) {
+          const fromLive = pageStateToPageBody(live, documentId)
+          if (fromLive) {
+            cache.set(pageNumber, fromLive)
+          } else if (live.status === 'idle' || live.status === 'parsing') {
+            // 清空 leaves idle/parsing shells before snapshots flush — do not paint
+            // stale snapshot bodies (flattened claim tables) back into the right pane.
+            cache.set(pageNumber, null)
+          } else {
+            const body = snapshotToPageBody(snapshotByPage.get(pageNumber), documentId)
+            cache.set(pageNumber, body)
+          }
+        } else {
+          const body = snapshotToPageBody(snapshotByPage.get(pageNumber), documentId)
+          cache.set(pageNumber, body)
         }
       }
-      const body = snapshotToPageBody(snapshotByPage.get(pageNumber), documentId)
-      cache.set(pageNumber, body)
-      return body ?? undefined
+
+      const body = cache.get(pageNumber) ?? undefined
+      if (!body) return undefined
+      // Always surface the latest session fit (maximize remesure) even when the
+      // lookup row was memoized before the window grew.
+      const latestFit = getCachedPageFit(documentId, pageNumber)
+      if (latestFit && latestFit !== body.fit) {
+        const next = { ...body, fit: latestFit }
+        cache.set(pageNumber, next)
+        return next
+      }
+      return body
     },
   }
 }

@@ -4,6 +4,7 @@ import {
   flattenLayoutHtmlTable,
   hasGfmTableMarkup,
   hasHtmlMarkup,
+  htmlDataTableToPipeMarkdown,
   htmlPreviewToVisibleText,
   isLayoutGfmTable,
   isLayoutHtmlTable,
@@ -126,7 +127,9 @@ export function resolveParseDisplayContent(
 ): { displayPlain: string; displayMarkdown: string } {
   const layoutSource = rawMarkdown.trim() || rawPlain.trim() || markdown.trim() || plain.trim()
 
-  // Real ODL HTML data tables stay as HTML (Markdown renderer). Layout HTML → prose.
+  // Real ODL HTML data tables → GFM pipes for the shared block layout (same as
+  // translate). Layout HTML → prose. Keeping raw <table> here made parse look
+  // fine in theory, but translate flattened cells into a Chinese prose wall.
   if (hasHtmlMarkup(layoutSource) && /<table\b/i.test(layoutSource)) {
     if (isLayoutHtmlTable(layoutSource)) {
       const flattened = reflowTranslationDisplayLines(flattenLayoutHtmlTable(layoutSource))
@@ -144,6 +147,11 @@ export function resolveParseDisplayContent(
       }
     }
     const repaired = repairDocumentPreviewTables(layoutSource)
+    const pipes = htmlDataTableToPipeMarkdown(repaired)
+    if (pipes) {
+      const layoutPlain = prepareParseLayoutPlain(pipes)
+      return { displayPlain: layoutPlain, displayMarkdown: layoutPlain }
+    }
     return {
       displayPlain: htmlPreviewToVisibleText(repaired),
       displayMarkdown: repaired,

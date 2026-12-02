@@ -46,9 +46,9 @@ export const settingsPagesMcpZhCN = {
         python: '官方 Python 执行 MCP（uvx）',
         'brave-search': 'Brave Search 官方 MCP，需配置 BRAVE_API_KEY',
         'docx-mcp-server':
-          'Word (.docx/.doc/.wps) 读写、批注、高亮、修订与排版；本地 stdio（内置 docx-mcp-server + Rust 格式桥）',
+          'Word 优先 .docx；.doc/.wps/.wpsx 经格式桥转为 docx 后读写、批注、修订与排版（内置 stdio，非位级无损）',
         'excel-mcp-server':
-          'Excel (.xlsx/.xls) 无损审核、单元格修改与高亮批注；本地 stdio（内置 excel-mcp-server，需 Node.js 20+）',
+          'Excel 优先 .xlsx；.xls 会转为 xlsx 后审核/改格/高亮（单元格级尽量保样式，整簿重写非位级无损；需 Node.js 20+）',
         dify: '检索 Dify 知识库（内置）',
         hub: '聚合所有 MCP 工具的统一入口（内置）',
         'local-db': '访问本地 PostgreSQL 数据库',

@@ -31,6 +31,7 @@ interface ParsePipelineDeps {
   setters: DocumentPageSetters
   ensurePageSlots: (count: number) => void
   commitTotalPages: (incoming: number) => void
+  onPagesNeedOcr?: (pageNumbers: number[]) => void
 }
 
 export function useDocumentPageParsePipeline({
@@ -45,6 +46,7 @@ export function useDocumentPageParsePipeline({
   setters,
   ensurePageSlots,
   commitTotalPages,
+  onPagesNeedOcr,
 }: ParsePipelineDeps) {
   const { applyParseResults } = useDocumentPageParseApply({
     filePath,
@@ -238,7 +240,9 @@ export function useDocumentPageParsePipeline({
       if (page.status === 'done') {
         return !hasUsableParsePreviewContent('', page.parsedMarkdown ?? '')
       }
-      if (page.status === 'empty') return false
+      // Scanned pages Hybrid left blank must re-enter the pipeline so glm-ocr
+      // can run (previously skipped → 无有效文本 stuck forever).
+      if (page.status === 'empty') return true
       if (page.status === 'parsed') {
         const sanitized = sanitizeParsePreviewContent(page.translatedText, page.parsedMarkdown)
         if (!hasUsableParsePreviewContent(sanitized.text, sanitized.markdown)) return true
@@ -282,9 +286,8 @@ export function useDocumentPageParsePipeline({
 
     const generation = ++refs.generationRef.current
     refs.ocrQueueRef.current = []
-    refs.ocrExhaustedRef.current = new Set(
-      resetPages.filter((page) => page.status === 'empty').map((page) => page.pageNumber),
-    )
+    // Fresh parse may retry OCR — only ocrBackfill itself marks pages exhausted.
+    refs.ocrExhaustedRef.current = new Set()
     setters.setOdlWarmRunning(true)
 
     void runOdlProgressiveParse({
@@ -300,6 +303,7 @@ export function useDocumentPageParsePipeline({
       setters,
       commitTotalPages,
       applyParseResults,
+      onPagesNeedOcr,
     })
 
     return true
@@ -309,6 +313,7 @@ export function useDocumentPageParsePipeline({
     commitTotalPages,
     documentId,
     ensurePageSlots,
+    onPagesNeedOcr,
     savedPageSnapshots,
     filePath,
     languages,

@@ -2804,6 +2804,7 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
   word-break: break-word;
 }
 
+/* Default 2-col (label → long value). Desc/limit schedules override below. */
 .tm-translation-doc-markdown table:has(tr > :nth-child(2):last-child) :is(th, td):nth-child(1),
 .tm-translation-doc-table:has(tr > :nth-child(2):last-child) :is(th, td):nth-child(1) {
   width: 36%;
@@ -2812,6 +2813,48 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
 .tm-translation-doc-markdown table:has(tr > :nth-child(2):last-child) :is(th, td):nth-child(2),
 .tm-translation-doc-table:has(tr > :nth-child(2):last-child) :is(th, td):nth-child(2) {
   width: 64%;
+}
+
+/* Extensions / Sub-limits: long clause text + short amount/status. */
+.tm-translation-doc-table--desc-limit,
+.tm-translation-doc-markdown table.tm-translation-doc-table--desc-limit {
+  table-layout: fixed !important;
+}
+
+.tm-translation-doc-table--desc-limit :is(th, td):nth-child(1),
+.tm-translation-doc-markdown table.tm-translation-doc-table--desc-limit :is(th, td):nth-child(1) {
+  width: 64% !important;
+  max-width: none !important;
+}
+
+.tm-translation-doc-table--desc-limit :is(th, td):nth-child(2),
+.tm-translation-doc-markdown table.tm-translation-doc-table--desc-limit :is(th, td):nth-child(2) {
+  width: 36% !important;
+  max-width: none !important;
+}
+
+/* Risk / limit / deductible: description first, two value columns. */
+.tm-translation-doc-table--schedule-3,
+.tm-translation-doc-markdown table.tm-translation-doc-table--schedule-3 {
+  table-layout: fixed !important;
+}
+
+.tm-translation-doc-table--schedule-3 :is(th, td):nth-child(1),
+.tm-translation-doc-markdown table.tm-translation-doc-table--schedule-3 :is(th, td):nth-child(1) {
+  width: 44% !important;
+  max-width: none !important;
+}
+
+.tm-translation-doc-table--schedule-3 :is(th, td):nth-child(2),
+.tm-translation-doc-markdown table.tm-translation-doc-table--schedule-3 :is(th, td):nth-child(2) {
+  width: 28% !important;
+  max-width: none !important;
+}
+
+.tm-translation-doc-table--schedule-3 :is(th, td):nth-child(3),
+.tm-translation-doc-markdown table.tm-translation-doc-table--schedule-3 :is(th, td):nth-child(3) {
+  width: 28% !important;
+  max-width: none !important;
 }
 
 /* S/N · 序号 · No. — keep the index column narrow. */

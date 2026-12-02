@@ -102,6 +102,7 @@ export function useTranslationRecords(
     renameDocumentId,
     createFolder: documentApi.createFolder,
     renameFolder: documentApi.renameFolder,
+    moveDocument: documentApi.moveDocument,
     deleteFolder: documentApi.deleteFolder,
     openDocument: documentApi.openDocument,
     selectDocument: documentApi.selectDocument,

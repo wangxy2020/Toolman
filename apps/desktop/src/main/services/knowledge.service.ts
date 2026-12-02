@@ -184,11 +184,19 @@ export function updateKnowledgeBase(input: unknown): KnowledgeBase | null {
     DEFAULT_KNOWLEDGE_RETRIEVAL_CONFIG,
   )
 
+  const kindChanged = data.kind != null && data.kind !== existing.kind
+  const nameChanged = data.name != null && data.name !== existing.name
+
+  let nextWatchConfig = data.watchConfig
+    ? KnowledgeWatchConfigSchema.parse({ ...currentWatch, ...data.watchConfig })
+    : currentWatch
+
   const row = repo.update({
     id: data.id,
     workspaceId: data.workspaceId,
     name: data.name,
     description: data.description,
+    kind: data.kind,
     embedConfigJson: data.embedConfig
       ? JSON.stringify(KnowledgeEmbedConfigSchema.parse({ ...currentEmbed, ...data.embedConfig }))
       : undefined,
@@ -196,7 +204,7 @@ export function updateKnowledgeBase(input: unknown): KnowledgeBase | null {
       ? JSON.stringify(KnowledgeChunkConfigSchema.parse({ ...currentChunk, ...data.chunkConfig }))
       : undefined,
     watchConfigJson: data.watchConfig
-      ? JSON.stringify(KnowledgeWatchConfigSchema.parse({ ...currentWatch, ...data.watchConfig }))
+      ? JSON.stringify(nextWatchConfig)
       : undefined,
     retrievalConfigJson: data.retrievalConfig
       ? JSON.stringify(
@@ -205,23 +213,54 @@ export function updateKnowledgeBase(input: unknown): KnowledgeBase | null {
       : undefined,
   })
 
-  if (row && data.name && data.name !== existing.name) {
+  if (!row) return null
+
+  if (kindChanged || nameChanged) {
     const oldStoragePath = resolveKnowledgeBaseStoragePath(existing, { ensure: false })
-    const newStoragePath = resolveKnowledgeBaseStoragePath(row, { ensure: false })
+    const newStoragePath = resolveKnowledgeBaseStoragePath(row, { ensure: true })
     if (
       oldStoragePath &&
       newStoragePath &&
       normalizeFolderPath(oldStoragePath) !== normalizeFolderPath(newStoragePath)
     ) {
       renameKnowledgeStorageFolder(data.workspaceId, oldStoragePath, newStoragePath)
+      nextWatchConfig = KnowledgeWatchConfigSchema.parse({
+        ...nextWatchConfig,
+        paths: [newStoragePath],
+      })
+      const withWatch = repo.update({
+        id: data.id,
+        workspaceId: data.workspaceId,
+        watchConfigJson: JSON.stringify(nextWatchConfig),
+      })
+      if (withWatch) {
+        ensureKnowledgeBaseStorageSource(data.workspaceId, withWatch.id, newStoragePath)
+        restartKnowledgeWatchersForKb(data.workspaceId, withWatch.id)
+        return toKnowledgeBase(withWatch)
+      }
+    } else if (kindChanged && newStoragePath) {
+      nextWatchConfig = KnowledgeWatchConfigSchema.parse({
+        ...nextWatchConfig,
+        paths: [newStoragePath],
+      })
+      const withWatch = repo.update({
+        id: data.id,
+        workspaceId: data.workspaceId,
+        watchConfigJson: JSON.stringify(nextWatchConfig),
+      })
+      if (withWatch) {
+        ensureKnowledgeBaseStorageSource(data.workspaceId, withWatch.id, newStoragePath)
+        restartKnowledgeWatchersForKb(data.workspaceId, withWatch.id)
+        return toKnowledgeBase(withWatch)
+      }
     }
   }
 
-  if (row && data.watchConfig) {
+  if (data.watchConfig) {
     restartKnowledgeWatchersForKb(data.workspaceId, data.id)
   }
 
-  return row ? toKnowledgeBase(row) : null
+  return toKnowledgeBase(row)
 }
 
 export async function deleteKnowledgeBase(input: unknown): Promise<boolean> {

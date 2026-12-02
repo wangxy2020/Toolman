@@ -29,6 +29,7 @@ interface Props {
   onRenameDocument: (documentId: string, title: string) => void
   onCancelRenameDocument: () => void
   onDeleteDocument: (documentId: string) => void
+  onMoveDocument?: (documentId: string, folderId: string) => void
   onAddDocumentToKnowledge: (document: TranslationDocumentItem) => void
 }
 
@@ -48,6 +49,7 @@ export function TranslationSidebar({
   onRenameDocument,
   onCancelRenameDocument,
   onDeleteDocument,
+  onMoveDocument,
   onAddDocumentToKnowledge,
 }: Props) {
   const { t } = useI18n()
@@ -177,8 +179,14 @@ export function TranslationSidebar({
         <TranslationSidebarContextMenu
           x={documentContextMenu.x}
           y={documentContextMenu.y}
+          moveTargets={folders
+            .filter((folder) => folder.id !== documentContextMenu.document.folderId)
+            .map((folder) => ({ id: folder.id, label: folder.name }))}
           onClose={() => setDocumentContextMenu(null)}
           onRename={() => handleStartRenameDocument(documentContextMenu.document.id)}
+          onMoveTo={(folderId) =>
+            onMoveDocument?.(documentContextMenu.document.id, folderId)
+          }
           onAddToKnowledge={() => onAddDocumentToKnowledge(documentContextMenu.document)}
           onDelete={() => setDeleteDocumentTarget(documentContextMenu.document)}
         />

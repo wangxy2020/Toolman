@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 /**
- * Excel 无损审核高亮 MCP 服务端（Stdio）
+ * Excel 审核 / 改格 / 高亮 MCP 服务端（Stdio）
  *
  * 工具：
+ * - inspect_excel：单次读盘合并 read + review（审查 bootstrap 用）
  * - review_excel：只读扫描，输出结构化审核报告
- * - modify_excel_cells：仅改单元格 value/formula，保留原有样式
- * - highlight_excel_cells：设置填充色与批注，保留其他格式
+ * - modify_excel_cells：仅改单元格 value/formula，尽量保留原有样式
+ * - highlight_excel_cells：设置填充色与批注
+ * - apply_excel_changes：同一次读盘完成修改+高亮并保存（减少整簿 rewrite）
+ *
+ * 说明：持久化为 ExcelJS 整簿重写，非位级无损；写入前会展开 shared formula。
  */
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir } from 'node:fs/promises'
@@ -85,7 +89,29 @@ async function prepareWorkbookTarget(
   return { sourcePath, targetPath, workbook }
 }
 
+/** ExcelJS cannot reliably re-serialize shared formulas after edits. */
+function sanitiseWorkbookSharedFormulas(workbook: ExcelJS.Workbook): void {
+  for (const worksheet of workbook.worksheets) {
+    worksheet.eachRow({ includeEmpty: false }, (row) => {
+      row.eachCell({ includeEmpty: false }, (cell) => {
+        if (cell.formulaType === ExcelJS.FormulaType.None) return
+        const formula = cell.formula
+        if (!formula) {
+          if (cell.formulaType === ExcelJS.FormulaType.Shared) {
+            cell.value = cell.result ?? null
+          }
+          return
+        }
+        const result = cell.result
+        cell.value =
+          result !== undefined && result !== null ? { formula, result } : { formula }
+      })
+    })
+  }
+}
+
 async function saveWorkbook(workbook: ExcelJS.Workbook, targetPath: string): Promise<void> {
+  sanitiseWorkbookSharedFormulas(workbook)
   await mkdir(dirname(targetPath), { recursive: true })
   await workbook.xlsx.writeFile(targetPath)
 }
@@ -390,16 +416,11 @@ function applyCellHighlight(
 // Tool implementations
 // ---------------------------------------------------------------------------
 
-export async function readExcel(args: {
-  filePath: string
-  sheetName?: string
-  range?: string
-  maxCells?: number
-}) {
-  const sourcePath = resolveFilePath(args.filePath)
-  const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.readFile(sourcePath)
-
+function buildReadExcelPayload(
+  workbook: ExcelJS.Workbook,
+  sourcePath: string,
+  args: { sheetName?: string; range?: string; maxCells?: number },
+) {
   const maxCells = Math.max(1, Math.min(args.maxCells ?? 4000, 12000))
   const sheets: Array<{
     name: string
@@ -428,13 +449,11 @@ export async function readExcel(args: {
       if (cellCount >= maxCells) break
     }
 
-    const merges = getWorksheetMerges(worksheet)
-
     sheets.push({
       name: worksheet.name,
       cellCount,
       lines,
-      merges,
+      merges: getWorksheetMerges(worksheet),
     })
   }
 
@@ -446,16 +465,11 @@ export async function readExcel(args: {
   }
 }
 
-export async function reviewExcel(args: {
-  filePath: string
-  sheetName?: string
-  range?: string
-  checks?: ReviewCheck[]
-}) {
-  const sourcePath = resolveFilePath(args.filePath)
-  const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.readFile(sourcePath)
-
+function buildReviewExcelPayload(
+  workbook: ExcelJS.Workbook,
+  sourcePath: string,
+  args: { sheetName?: string; range?: string; checks?: ReviewCheck[] },
+) {
   const checks = args.checks?.length ? args.checks : REVIEW_CHECKS
   const issues: ReviewIssue[] = []
   const summary = {
@@ -571,26 +585,62 @@ export async function reviewExcel(args: {
   return { summary, issues }
 }
 
-async function modifyExcelCells(args: {
+export async function readExcel(args: {
   filePath: string
-  outputPath?: string
-  changes: Array<{
-    sheet: string
-    cell: string
-    value?: string | number | boolean | null
-    formula?: string
-    comment?: string
-  }>
+  sheetName?: string
+  range?: string
+  maxCells?: number
 }) {
-  if (!args.changes.length) {
-    throw new Error('changes 不能为空')
+  const sourcePath = resolveFilePath(args.filePath)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile(sourcePath)
+  return buildReadExcelPayload(workbook, sourcePath, args)
+}
+
+export async function reviewExcel(args: {
+  filePath: string
+  sheetName?: string
+  range?: string
+  checks?: ReviewCheck[]
+}) {
+  const sourcePath = resolveFilePath(args.filePath)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile(sourcePath)
+  return buildReviewExcelPayload(workbook, sourcePath, args)
+}
+
+export async function inspectExcel(args: {
+  filePath: string
+  sheetName?: string
+  range?: string
+  maxCells?: number
+  checks?: ReviewCheck[]
+}) {
+  const sourcePath = resolveFilePath(args.filePath)
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.readFile(sourcePath)
+  return {
+    read: buildReadExcelPayload(workbook, sourcePath, args),
+    review: buildReviewExcelPayload(workbook, sourcePath, args),
   }
+}
 
-  const { sourcePath, targetPath, workbook } = await prepareWorkbookTarget(
-    args.filePath,
-    args.outputPath,
-  )
+type ExcelCellChange = {
+  sheet: string
+  cell: string
+  value?: string | number | boolean | null
+  formula?: string
+  comment?: string
+}
 
+type ExcelCellHighlight = {
+  sheet: string
+  cell: string
+  color?: string
+  comment?: string
+}
+
+function applyChangesToWorkbook(workbook: ExcelJS.Workbook, changes: ExcelCellChange[]) {
   const applied: Array<{
     sheet: string
     cell: string
@@ -600,7 +650,7 @@ async function modifyExcelCells(args: {
     commented: boolean
   }> = []
 
-  for (const change of args.changes) {
+  for (const change of changes) {
     const sheetName = change.sheet.trim()
     const address = normalizeCellAddress(change.cell)
     const worksheet = resolveWorksheet(workbook, sheetName)
@@ -629,48 +679,24 @@ async function modifyExcelCells(args: {
     }
 
     const cell = resolveEditableCell(worksheet, address, change)
-    const resolvedAddress = cell.address
     applyCellModification(cell, change)
     applyCellComment(cell, change.comment)
     applied.push({
       sheet: worksheet.name,
       cell: address,
-      resolvedCell: resolvedAddress,
+      resolvedCell: cell.address,
       status: 'updated',
       commented: Boolean(change.comment?.trim()),
     })
   }
 
-  await saveWorkbook(workbook, targetPath)
-
-  return {
-    sourcePath,
-    targetPath,
-    modifiedInPlace: targetPath === sourcePath,
-    applied,
-    updatedCount: applied.filter((item) => item.status === 'updated').length,
-  }
+  return applied
 }
 
-async function highlightExcelCells(args: {
-  filePath: string
-  outputPath?: string
-  highlights: Array<{
-    sheet: string
-    cell: string
-    color?: string
-    comment?: string
-  }>
-}) {
-  if (!args.highlights.length) {
-    throw new Error('highlights 不能为空')
-  }
-
-  const { sourcePath, targetPath, workbook } = await prepareWorkbookTarget(
-    args.filePath,
-    args.outputPath,
-  )
-
+function applyHighlightsToWorkbook(
+  workbook: ExcelJS.Workbook,
+  highlights: ExcelCellHighlight[],
+) {
   const applied: Array<{
     sheet: string
     cell: string
@@ -681,7 +707,7 @@ async function highlightExcelCells(args: {
     reason?: string
   }> = []
 
-  for (const highlight of args.highlights) {
+  for (const highlight of highlights) {
     const sheetName = highlight.sheet.trim()
     const address = normalizeCellAddress(highlight.cell)
     const worksheet = resolveWorksheet(workbook, sheetName)
@@ -699,19 +725,60 @@ async function highlightExcelCells(args: {
     }
 
     const cell = resolveEditableCell(worksheet, address, { comment: highlight.comment })
-    const resolvedAddress = cell.address
     const color = toArgb(highlight.color)
     applyCellHighlight(cell, highlight)
     applied.push({
       sheet: worksheet.name,
       cell: address,
-      resolvedCell: resolvedAddress,
+      resolvedCell: cell.address,
       color,
       commented: Boolean(highlight.comment?.trim()),
       status: 'updated',
     })
   }
 
+  return applied
+}
+
+async function modifyExcelCells(args: {
+  filePath: string
+  outputPath?: string
+  changes: ExcelCellChange[]
+}) {
+  if (!args.changes.length) {
+    throw new Error('changes 不能为空')
+  }
+
+  const { sourcePath, targetPath, workbook } = await prepareWorkbookTarget(
+    args.filePath,
+    args.outputPath,
+  )
+  const applied = applyChangesToWorkbook(workbook, args.changes)
+  await saveWorkbook(workbook, targetPath)
+
+  return {
+    sourcePath,
+    targetPath,
+    modifiedInPlace: targetPath === sourcePath,
+    applied,
+    updatedCount: applied.filter((item) => item.status === 'updated').length,
+  }
+}
+
+async function highlightExcelCells(args: {
+  filePath: string
+  outputPath?: string
+  highlights: ExcelCellHighlight[]
+}) {
+  if (!args.highlights.length) {
+    throw new Error('highlights 不能为空')
+  }
+
+  const { sourcePath, targetPath, workbook } = await prepareWorkbookTarget(
+    args.filePath,
+    args.outputPath,
+  )
+  const applied = applyHighlightsToWorkbook(workbook, args.highlights)
   await saveWorkbook(workbook, targetPath)
 
   return {
@@ -720,6 +787,42 @@ async function highlightExcelCells(args: {
     modifiedInPlace: targetPath === sourcePath,
     applied,
     highlightedCount: applied.filter((item) => item.status === 'updated').length,
+  }
+}
+
+async function applyExcelChanges(args: {
+  filePath: string
+  outputPath?: string
+  changes?: ExcelCellChange[]
+  highlights?: ExcelCellHighlight[]
+}) {
+  const changes = args.changes ?? []
+  const highlights = args.highlights ?? []
+  if (changes.length === 0 && highlights.length === 0) {
+    throw new Error('changes 与 highlights 不能同时为空')
+  }
+
+  const { sourcePath, targetPath, workbook } = await prepareWorkbookTarget(
+    args.filePath,
+    args.outputPath,
+  )
+  const modifyApplied = changes.length > 0 ? applyChangesToWorkbook(workbook, changes) : []
+  const highlightApplied =
+    highlights.length > 0 ? applyHighlightsToWorkbook(workbook, highlights) : []
+  await saveWorkbook(workbook, targetPath)
+
+  return {
+    sourcePath,
+    targetPath,
+    modifiedInPlace: targetPath === sourcePath,
+    modify: {
+      applied: modifyApplied,
+      updatedCount: modifyApplied.filter((item) => item.status === 'updated').length,
+    },
+    highlight: {
+      applied: highlightApplied,
+      highlightedCount: highlightApplied.filter((item) => item.status === 'updated').length,
+    },
   }
 }
 
@@ -747,6 +850,10 @@ async function main() {
     },
   )
 
+  const excelPathSchema = z
+    .string()
+    .describe('Excel 文件绝对或相对路径（优先 .xlsx；遗留 .xls 请先由桌面端转为 xlsx）')
+
   server.registerTool(
     'read_excel',
     {
@@ -754,7 +861,7 @@ async function main() {
       description:
         '只读导出 Excel 非空单元格（地址与文本/数值），供审查金额、措辞与公式引用；不修改文件。',
       inputSchema: {
-        filePath: z.string().describe('Excel 文件绝对或相对路径 (.xlsx)'),
+        filePath: excelPathSchema,
         sheetName: z.string().optional().describe('仅读取指定工作表；省略则读取全部可见工作表'),
         range: z.string().optional().describe('可选范围，如 A1:Z200'),
         maxCells: z
@@ -773,9 +880,9 @@ async function main() {
     {
       title: 'Review Excel',
       description:
-        '无损只读审核 Excel：扫描空单元格、公式错误、重复值、文本型数字与合并单元格，返回结构化 issue 列表。',
+        '只读审核 Excel：扫描空单元格、公式错误、重复值、文本型数字与合并单元格，返回结构化 issue 列表。',
       inputSchema: {
-        filePath: z.string().describe('Excel 文件绝对或相对路径 (.xlsx)'),
+        filePath: excelPathSchema,
         sheetName: z.string().optional().describe('仅审核指定工作表；省略则扫描全部可见工作表'),
         range: z.string().optional().describe('可选范围，如 A1:Z200；省略则使用工作表已用区域'),
         checks: z
@@ -796,28 +903,60 @@ async function main() {
   )
 
   server.registerTool(
+    'inspect_excel',
+    {
+      title: 'Inspect Excel',
+      description:
+        '单次读盘合并 read_excel + review_excel，供审查流水线 bootstrap，避免双倍解析。',
+      inputSchema: {
+        filePath: excelPathSchema,
+        sheetName: z.string().optional(),
+        range: z.string().optional(),
+        maxCells: z.number().int().positive().optional(),
+        checks: z
+          .array(
+            z.enum([
+              'empty',
+              'formula_error',
+              'duplicate_values',
+              'numbers_as_text',
+              'merged_cells',
+            ]),
+          )
+          .optional(),
+      },
+    },
+    wrapTool(inspectExcel),
+  )
+
+  const changeItemSchema = z.object({
+    sheet: z.string().describe('工作表名称'),
+    cell: z.string().describe('单元格地址，如 B3'),
+    value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+    formula: z.string().optional().describe('公式内容，可带或不带前导 ='),
+    comment: z.string().optional().describe('可选批注，写入单元格 note'),
+  })
+
+  const highlightItemSchema = z.object({
+    sheet: z.string(),
+    cell: z.string(),
+    color: z.string().optional().describe('RRGGBB 或 AARRGGBB，如 FFFF00 / FFEB3B'),
+    comment: z.string().optional().describe('审核批注，写入单元格 note'),
+  })
+
+  server.registerTool(
     'modify_excel_cells',
     {
       title: 'Modify Excel Cells',
       description:
-        '无损修改单元格：仅更新 value 或 formula，不重置字体/边框/对齐等既有样式。可指定 outputPath 生成副本。',
+        '修改单元格 value/formula，尽量保留字体/边框/对齐；整簿重写保存。可指定 outputPath 生成副本。',
       inputSchema: {
         filePath: z.string().describe('源 Excel 文件路径'),
         outputPath: z
           .string()
           .optional()
           .describe('输出路径；省略则原地覆盖保存（建议审核场景使用副本路径）'),
-        changes: z
-          .array(
-            z.object({
-              sheet: z.string().describe('工作表名称'),
-              cell: z.string().describe('单元格地址，如 B3'),
-              value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
-              formula: z.string().optional().describe('公式内容，可带或不带前导 ='),
-              comment: z.string().optional().describe('可选批注，写入单元格 note'),
-            }),
-          )
-          .min(1),
+        changes: z.array(changeItemSchema).min(1),
       },
     },
     wrapTool(modifyExcelCells),
@@ -828,26 +967,30 @@ async function main() {
     {
       title: 'Highlight Excel Cells',
       description:
-        '无损高亮审核：为指定单元格设置填充色与可选批注，保留其他格式。默认高亮色为黄色 (FFFF00)。',
+        '为指定单元格设置填充色与可选批注（会覆盖该格 fill）。默认高亮色为黄色 (FFFF00)。',
       inputSchema: {
         filePath: z.string().describe('源 Excel 文件路径'),
         outputPath: z.string().optional().describe('输出路径；省略则原地覆盖保存'),
-        highlights: z
-          .array(
-            z.object({
-              sheet: z.string(),
-              cell: z.string(),
-              color: z
-                .string()
-                .optional()
-                .describe('RRGGBB 或 AARRGGBB，如 FFFF00 / FFEB3B'),
-              comment: z.string().optional().describe('审核批注，写入单元格 note'),
-            }),
-          )
-          .min(1),
+        highlights: z.array(highlightItemSchema).min(1),
       },
     },
     wrapTool(highlightExcelCells),
+  )
+
+  server.registerTool(
+    'apply_excel_changes',
+    {
+      title: 'Apply Excel Changes',
+      description:
+        '单次读盘完成修改与高亮并保存，供审查流水线减少整簿 rewrite 次数。changes/highlights 至少提供一项。',
+      inputSchema: {
+        filePath: z.string().describe('源 Excel 文件路径'),
+        outputPath: z.string().optional().describe('输出路径；省略则原地覆盖保存'),
+        changes: z.array(changeItemSchema).optional(),
+        highlights: z.array(highlightItemSchema).optional(),
+      },
+    },
+    wrapTool(applyExcelChanges),
   )
 
   const transport = new StdioServerTransport()

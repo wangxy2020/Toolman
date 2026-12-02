@@ -1,5 +1,9 @@
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  ContextMenuMoveSubmenu,
+  type ContextMenuMoveTarget,
+} from '../../components/ContextMenuMoveSubmenu'
 import { useI18n } from '../../i18n/useI18n'
 
 interface Props {
@@ -7,8 +11,10 @@ interface Props {
   y: number
   canRename?: boolean
   canDelete?: boolean
+  moveTargets?: ContextMenuMoveTarget[]
   onClose: () => void
   onRename?: () => void
+  onMoveTo?: (kbId: string) => void
   onDelete?: () => void
 }
 
@@ -17,8 +23,10 @@ export function KnowledgeSidebarContextMenu({
   y,
   canRename = false,
   canDelete = true,
+  moveTargets = [],
   onClose,
   onRename,
+  onMoveTo,
   onDelete,
 }: Props) {
   const { t } = useI18n()
@@ -31,7 +39,8 @@ export function KnowledgeSidebarContextMenu({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [onClose])
 
-  if (!canRename && !canDelete) return null
+  const canMove = Boolean(onMoveTo)
+  if (!canRename && !canDelete && !canMove) return null
 
   return createPortal(
     <>
@@ -54,6 +63,15 @@ export function KnowledgeSidebarContextMenu({
           >
             {t('sidebar.knowledge.rename')}
           </button>
+        ) : null}
+        {canMove && onMoveTo ? (
+          <ContextMenuMoveSubmenu
+            label={t('sidebar.knowledge.moveTo')}
+            emptyLabel={t('sidebar.knowledge.moveToEmpty')}
+            targets={moveTargets}
+            onSelect={onMoveTo}
+            onRequestClose={onClose}
+          />
         ) : null}
         {canDelete && onDelete ? (
           <button

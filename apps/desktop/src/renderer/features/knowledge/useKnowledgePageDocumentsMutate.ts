@@ -9,9 +9,9 @@ import {
   importKnowledgeFiles,
 } from './knowledge-page-operations'
 import {
-  moveKnowledgeFilesToSync,
-  type SyncMoveTarget,
-} from './knowledge-move-to-sync'
+  moveKnowledgeDocuments,
+  type KnowledgeMoveTarget,
+} from './knowledge-move-documents'
 import type { KnowledgePageProps } from './knowledge-page-types'
 import type { UseKnowledgePageStateResult } from './useKnowledgePageState'
 import type { useKnowledgePageDocumentsList } from './useKnowledgePageDocumentsList'
@@ -24,6 +24,7 @@ export function useKnowledgePageDocumentsMutate(
   {
     workspaceId,
     section,
+    knowledgeFolderPath,
     localFilesFolderPath,
     syncKnowledgeFolderPath,
     onKbChanged,
@@ -31,6 +32,7 @@ export function useKnowledgePageDocumentsMutate(
     KnowledgePageProps,
     | 'workspaceId'
     | 'section'
+    | 'knowledgeFolderPath'
     | 'localFilesFolderPath'
     | 'syncKnowledgeFolderPath'
     | 'onKbChanged'
@@ -194,27 +196,29 @@ export function useKnowledgePageDocumentsMutate(
     }
   }
 
-  const handleMoveToSync = async (target: SyncMoveTarget) => {
+  const handleMoveTo = async (target: KnowledgeMoveTarget) => {
     if (!workspaceId) return
     if (!importTarget.kbId) {
-      documents.setError(t('knowledgePage.contextMenu.moveToSyncNeedSelection'))
+      documents.setError(t('knowledgePage.contextMenu.moveToNeedSelection'))
       return
     }
     if (selectedIds.size === 0) {
-      documents.setError(t('knowledgePage.contextMenu.moveToSyncNeedSelection'))
+      documents.setError(t('knowledgePage.contextMenu.moveToNeedSelection'))
       return
     }
 
-    const result = await moveKnowledgeFilesToSync({
+    const result = await moveKnowledgeDocuments({
       workspaceId,
       sourceKbId: importTarget.kbId,
       documentIds: Array.from(selectedIds),
       panelDocuments,
       target,
+      localKnowledgeFolderPath: knowledgeFolderPath,
       syncKnowledgeFolderPath: syncKnowledgeFolderPath ?? syncDefaultKb.folderPath,
+      localFilesFolderPath,
       setError: (message) => {
         if (message === 'selected-files-need-path') {
-          documents.setError(t('knowledgePage.contextMenu.moveToSyncNeedPath'))
+          documents.setError(t('knowledgePage.contextMenu.moveToNeedPath'))
           return
         }
         documents.setError(message)
@@ -228,7 +232,7 @@ export function useKnowledgePageDocumentsMutate(
     setSelectedIds(new Set())
     if (result.failed > 0) {
       documents.setError(
-        t('knowledgePage.contextMenu.moveToSyncPartial', {
+        t('knowledgePage.contextMenu.moveToPartial', {
           moved: result.moved,
           failed: result.failed,
         }),
@@ -246,7 +250,8 @@ export function useKnowledgePageDocumentsMutate(
     handleAddSitemap,
     handleReindexAll,
     handleReindexSelected,
-    handleMoveToSync,
+    handleMoveTo,
+    handleMoveToSync: handleMoveTo,
     confirmDeleteDocuments,
     confirmReindexDocuments,
   }

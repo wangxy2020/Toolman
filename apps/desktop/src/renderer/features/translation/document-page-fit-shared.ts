@@ -4,6 +4,7 @@ import {
   type DocumentPageFitCaps,
   type DocumentPageFitStyle,
 } from './document-page-fit'
+import { clearCachedPageFitsForDocument } from './document-page-fit-cache'
 
 export type DocumentFitKind = 'prose' | 'table'
 
@@ -137,6 +138,7 @@ export function clearSharedDocumentPageFits(documentId: string): void {
   for (const kind of ['prose', 'table'] as const) {
     buckets.delete(bucketKey(documentId, kind))
   }
+  clearCachedPageFitsForDocument(documentId)
   notify()
 }
 

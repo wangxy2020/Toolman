@@ -28,6 +28,8 @@ export async function runOdlProgressiveParse(args: {
     pagesData: Array<{ pageNumber: number; text?: string; markdown?: string }>,
     options?: { emptyAsParsing?: boolean; previewLenient?: boolean },
   ) => number[]
+  /** Queue glm-ocr for pages ODL+Hybrid left empty — must not mark them exhausted first. */
+  onPagesNeedOcr?: (pageNumbers: number[]) => void
 }): Promise<void> {
   const {
     filePath,
@@ -42,14 +44,15 @@ export async function runOdlProgressiveParse(args: {
     setters,
     commitTotalPages,
     applyParseResults,
+    onPagesNeedOcr,
   } = args
 
+  const allEmptyPages: number[] = []
   try {
     const total = refs.totalPagesRef.current || refs.pagesRef.current.length
     setters.setHybridBackfillRunning(true)
     const batches = buildOdlProgressiveParseBatches(total)
     let skipLocalWarm = false
-    const allEmptyPages: number[] = []
 
     for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
       if (generation !== refs.generationRef.current) return
@@ -153,37 +156,39 @@ export async function runOdlProgressiveParse(args: {
 
     const uniqueEmpty = [...new Set(allEmptyPages)]
     if (uniqueEmpty.length > 0) {
-      setters.setPages((prev) => {
-        const next = prev.map((page) =>
-          uniqueEmpty.includes(page.pageNumber) && page.status === 'parsing'
-            ? {
-                ...page,
-                status: 'empty' as const,
-                error: NO_VALID_PAGE_TEXT,
-                translatedText: '',
-                parsedMarkdown: '',
-              }
-            : page,
-        )
-        refs.pagesRef.current = next
-        for (const pageNumber of uniqueEmpty) {
-          refs.ocrExhaustedRef.current.add(pageNumber)
-          if (documentId && filePath) {
-            const updated = next.find((page) => page.pageNumber === pageNumber)
-            if (updated) {
-              cachePageState(
-                documentId,
-                filePath,
-                modelId,
-                languages,
-                autoDetectSource,
-                updated,
-              )
+      // Update refs synchronously so finally can enqueue OCR before React commits.
+      const next = refs.pagesRef.current.map((page) =>
+        uniqueEmpty.includes(page.pageNumber) &&
+        (page.status === 'parsing' || page.status === 'empty')
+          ? {
+              ...page,
+              status: 'empty' as const,
+              error: NO_VALID_PAGE_TEXT,
+              translatedText: '',
+              parsedMarkdown: '',
             }
+          : page,
+      )
+      refs.pagesRef.current = next
+      for (const pageNumber of uniqueEmpty) {
+        // Do NOT mark ocrExhausted here — that blocked glm-ocr backfill for
+        // scanned pages Hybrid left blank (e.g. EAR policy pp. 21–22).
+        refs.ocrExhaustedRef.current.delete(pageNumber)
+        if (documentId && filePath) {
+          const updated = next.find((page) => page.pageNumber === pageNumber)
+          if (updated) {
+            cachePageState(
+              documentId,
+              filePath,
+              modelId,
+              languages,
+              autoDetectSource,
+              updated,
+            )
           }
         }
-        return next
-      })
+      }
+      setters.setPages(next)
     }
   } catch (error) {
     if (generation !== refs.generationRef.current) return
@@ -199,8 +204,17 @@ export async function runOdlProgressiveParse(args: {
     })
   } finally {
     if (generation === refs.generationRef.current) {
+      // Clear refs before React state so queueOcrBackfill is not blocked by
+      // hybridBackfillRunningRef still being true until the next effect tick.
+      refs.odlWarmRunningRef.current = false
+      refs.hybridBackfillRunningRef.current = false
       setters.setOdlWarmRunning(false)
       setters.setHybridBackfillRunning(false)
+      const needOcr = [...new Set(allEmptyPages)].filter((pageNumber) => {
+        const page = refs.pagesRef.current.find((item) => item.pageNumber === pageNumber)
+        return page?.status === 'empty' && !(page.sourceText ?? '').trim()
+      })
+      if (needOcr.length > 0) onPagesNeedOcr?.(needOcr)
     }
   }
 }

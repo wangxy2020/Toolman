@@ -26,6 +26,7 @@ interface Props {
   onRenameNote: (noteId: string, title: string) => void
   onDeleteNotebook: (notebookId: string) => void
   onDeleteNote: (noteId: string) => void
+  onMoveNote?: (noteId: string, notebookId: string) => void
   onIngestNotebook?: (notebookId: string, notebookName: string) => void
   onIngestNote?: (noteId: string, noteTitle: string) => void
 }
@@ -47,6 +48,7 @@ export function NotesSidebar({
   onRenameNote,
   onDeleteNotebook,
   onDeleteNote,
+  onMoveNote,
   onIngestNotebook,
   onIngestNote,
 }: Props) {
@@ -121,8 +123,10 @@ export function NotesSidebar({
 
       <NotesSidebarDialogs
         state={state}
+        notebooks={notebooks}
         onDeleteNote={onDeleteNote}
         onDeleteNotebook={onDeleteNotebook}
+        onMoveNote={onMoveNote}
         onIngestNotebook={onIngestNotebook}
         onIngestNote={onIngestNote}
       />

@@ -78,10 +78,15 @@ export function detectOcrCollapsedContent(
       isCollapsed = true
     }
   }
+  // Long English prose naturally drives uniqueCharRatio toward ~alphabet/length
+  // (e.g. EAR policy OCR ~0.04). Only treat low ratio as collapse when the
+  // alphabet itself is tiny — typical of "27"/".." spam, not real sentences.
+  const uniqueChars = new Set(lines.join('').replace(/\s+/g, '')).size
   if (
     !isCollapsed &&
     uniqueCharRatio < resolved.minUniqueCharRatio &&
-    lines.length >= resolved.consecutiveDuplicateLines
+    lines.length >= resolved.consecutiveDuplicateLines &&
+    uniqueChars <= resolved.maxShortLineLength
   ) {
     isCollapsed = true
   }

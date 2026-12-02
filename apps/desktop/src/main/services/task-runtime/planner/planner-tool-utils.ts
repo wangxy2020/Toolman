@@ -33,8 +33,10 @@ const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
   'excel-mcp-server': [
     'read_excel',
     'review_excel',
+    'inspect_excel',
     'modify_excel_cells',
     'highlight_excel_cells',
+    'apply_excel_changes',
   ],
   'brave-search': ['brave_web_search', 'brave_local_search'],
 }

@@ -56,6 +56,96 @@ export function htmlPreviewToVisibleText(text: string): string {
 }
 
 /**
+ * Turn a real ODL HTML data table into GFM pipes so translate/block layout keep
+ * columns (models often flatten raw <table> into a prose wall).
+ */
+export function htmlDataTableToPipeMarkdown(html: string): string {
+  const trimmed = html.trim()
+  if (!trimmed || !/<table\b/i.test(trimmed)) return ''
+  if (isLayoutHtmlTable(trimmed)) return ''
+
+  const parts: string[] = []
+  const tableRe = /<table\b[\s\S]*?<\/table>/gi
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = tableRe.exec(trimmed)) !== null) {
+    const before = htmlPreviewToVisibleText(trimmed.slice(lastIndex, match.index)).trim()
+    if (before) parts.push(before)
+    const pipeTable = htmlTableBlockToPipeMarkdown(match[0]!)
+    if (pipeTable) parts.push(pipeTable)
+    else {
+      const fallback = htmlPreviewToVisibleText(match[0]!).trim()
+      if (fallback) parts.push(fallback)
+    }
+    lastIndex = match.index + match[0]!.length
+  }
+  const after = htmlPreviewToVisibleText(trimmed.slice(lastIndex)).trim()
+  if (after) parts.push(after)
+  return parts.join('\n\n').trim()
+}
+
+function htmlTableBlockToPipeMarkdown(tableHtml: string): string {
+  const rowParts = tableHtml.split(/<\/tr>/i)
+  const intro: string[] = []
+  const dataRows: string[][] = []
+  let headerRow: string[] | null = null
+
+  for (const part of rowParts) {
+    if (!/<t[dh]\b/i.test(part)) continue
+    const cells = [...part.matchAll(/<t([dh])\b([^>]*)>([\s\S]*?)(?:<\/t[dh]|$)/gi)].map((cellMatch) => {
+      const tag = cellMatch[1]!.toLowerCase()
+      const attrs = cellMatch[2] ?? ''
+      const colspan = Number(/colspan\s*=\s*["']?(\d+)/i.exec(attrs)?.[1] ?? '1')
+      return { tag, colspan, text: cellInnerText(cellMatch[3] ?? '') }
+    })
+    const filled = cells.map((cell) => cell.text.trim()).filter(Boolean)
+    if (filled.length === 0) continue
+    // Title row: single colspan cell (Extensions and Sub limits - TZS).
+    if (filled.length === 1 && (cells[0]?.colspan ?? 1) >= 2) {
+      intro.push(filled[0]!)
+      continue
+    }
+    if (filled.length === 1 && cells.every((cell) => cell.tag === 'th')) {
+      intro.push(filled[0]!)
+      continue
+    }
+    if (!headerRow && cells.some((cell) => cell.tag === 'th') && filled.length >= 2) {
+      headerRow = filled
+      continue
+    }
+    if (filled.length >= 2) dataRows.push(filled)
+  }
+
+  if (dataRows.length === 0) return intro.join('\n').trim()
+
+  const colCount = Math.max(
+    headerRow?.length ?? 0,
+    ...dataRows.map((row) => row.length),
+    2,
+  )
+  const sample = [...(headerRow ?? []), ...dataRows.flat()].join(' ')
+  const cjk = /[\u4e00-\u9fff]/.test(sample)
+  const headers =
+    headerRow && headerRow.length >= 2
+      ? headerRow
+      : colCount === 2
+        ? cjk
+          ? ['项目', '限额']
+          : ['Item', 'Limit']
+        : Array.from({ length: colCount }, (_, index) => (cjk ? `列${index + 1}` : `Col ${index + 1}`))
+  const pad = (row: string[]) =>
+    Array.from({ length: colCount }, (_, index) => row[index] ?? '')
+
+  const lines = [
+    ...intro,
+    `|${pad(headers).join('|')}|`,
+    `|${Array.from({ length: colCount }, () => '---').join('|')}|`,
+    ...dataRows.map((row) => `|${pad(row).join('|')}|`),
+  ]
+  return lines.filter(Boolean).join('\n').trim()
+}
+
+/**
  * ODL often jams a whole GFM table onto one line:
  * `|Item|Entry| |---|---| |row|...|` → proper multiline rows for remark-gfm / HTML.
  */
@@ -790,6 +880,28 @@ function outsideTableProseLength(html: string): number {
   return Array.from(htmlPreviewToVisibleText(withoutTables)).length
 }
 
+function scoreHtmlTableAsProseScaffold(texts: string[], avgCols: number): boolean {
+  // ODL often wraps letter/endorsement pages in 1–2 column HTML "tables".
+  // Those must flatten to prose — not become GFM pipes after translate.
+  const filled = texts.filter((text) => text.length > 0)
+  if (filled.length === 0) return true
+  if (avgCols <= 1.35) return true
+  if (avgCols > 2.6) return false
+  const moneyish = filled.filter((text) =>
+    /^\d{1,3}(?:,\d{3})+(?:\.\d+)?/.test(text.trim()) ||
+    /^(Included|不承保|包括|Not\s+Insured)\b/i.test(text.trim()),
+  ).length
+  const longProse = filled.filter((text) => {
+    const len = Array.from(text.trim()).length
+    return len >= 56 && /[,.，。;；]/.test(text)
+  }).length
+  // Mostly sentence-length cells and almost no schedule values → page scaffold.
+  if (moneyish <= 1 && longProse >= Math.ceil(filled.length * 0.45)) return true
+  // Two long prose columns (label/value letter fields) without a money grid.
+  if (avgCols <= 2.2 && moneyish <= 1 && longProse >= 2 && filled.length <= 8) return true
+  return false
+}
+
 function scoreHtmlTableAsLayout(tableHtml: string): boolean {
   const rows = tableHtml.match(/<tr\b[^>]*>/gi) ?? []
   const cellHtml = [...tableHtml.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)]
@@ -804,6 +916,7 @@ function scoreHtmlTableAsLayout(tableHtml: string): boolean {
   if (avgCols >= 6 && emptyRatio >= 0.25) return true
   if (avgCols >= 5 && emptyRatio >= 0.35) return true
   if (emptyRatio >= 0.7 && avgCols >= 4) return true
+  if (scoreHtmlTableAsProseScaffold(texts, avgCols)) return true
   return false
 }
 
@@ -883,6 +996,79 @@ function isFragmentedHtmlBlocks(html: string): boolean {
  * Real data tables / images keep the HTML renderer. Layout tables, fragmented
  * ODL dumps, and letters use the same reading-layout paragraphs as IMA dual view.
  */
+/** True when the source already has a real data table (not letter prose). */
+export function sourceLooksLikeStructuredTable(text: string): boolean {
+  const body = text.trim()
+  if (!body) return false
+  if (/<table\b/i.test(body) && !isLayoutHtmlTable(body)) return true
+  if (hasGfmTableMarkup(body) && !isLayoutGfmTable(body)) return true
+  if (
+    /^(扩展和分项限额\s*[-–—]?\s*TZS|Extensions and Sub\s*limits?\s*[-–—]?\s*TZS)\b/im.test(
+      body.replace(/\s+/g, ' '),
+    )
+  ) {
+    return true
+  }
+  return false
+}
+
+/**
+ * Models sometimes invent GFM/HTML tables for letter/endorsement pages.
+ * When the source was prose, flatten those invented grids back to paragraphs.
+ */
+export function stripInventedTranslationTables(text: string): string {
+  const body = text.replace(/\r\n/g, '\n').trim()
+  if (!body) return text
+  if (!/<table\b/i.test(body) && !(body.includes('|') && /\|[-: ]{3,}\|/.test(body))) {
+    return text
+  }
+
+  let next = body
+  if (/<table\b/i.test(next)) {
+    next = flattenLayoutHtmlTable(next)
+  }
+  if (next.includes('|') && /\|[-: ]{3,}\|/.test(next)) {
+    const lines = next.split('\n')
+    const out: string[] = []
+    let index = 0
+    while (index < lines.length) {
+      const line = lines[index] ?? ''
+      const peek = lines[index + 1] ?? ''
+      if (/^\s*\|.+\|\s*$/.test(line.trim()) && /^\s*\|?\s*:?-{3,}/.test(peek.trim())) {
+        index += 2
+        while (index < lines.length && /^\s*\|.+\|\s*$/.test((lines[index] ?? '').trim())) {
+          const cells = (lines[index] ?? '')
+            .trim()
+            .replace(/^\|/, '')
+            .replace(/\|$/, '')
+            .split('|')
+            .map((cell) => cell.trim())
+            .filter((cell) => cell && !/^:?-{3,}:?$/.test(cell))
+          if (cells.length > 0) out.push(cells.join(' '))
+          index += 1
+        }
+        continue
+      }
+      if (/^\s*\|.+\|\s*$/.test(line.trim())) {
+        const cells = line
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((cell) => cell.trim())
+          .filter(Boolean)
+        if (cells.length > 0) out.push(cells.join(' '))
+        index += 1
+        continue
+      }
+      out.push(line)
+      index += 1
+    }
+    next = out.join('\n')
+  }
+  return reflowTranslationDisplayLines(next).trim()
+}
+
 /** True only for pipe dumps that promote to a real claim/schedule table. */
 export function hasPromotablePipeTable(text: string): boolean {
   const body = text.trim()
@@ -1013,14 +1199,58 @@ export function sanitizeDocumentPreviewHtml(html: string): string {
       const tableMatch = match.match(/<table\b[\s\S]*?<\/table>/i)
       if (!tableMatch) return match
       let table = tableMatch[0]
+      const layoutClass = resolveHtmlTableLayoutClass(table)
+      const classNames = ['tm-translation-doc-table', layoutClass].filter(Boolean).join(' ')
       if (/\bclass\s*=/i.test(table)) {
-        table = table.replace(/\bclass\s*=\s*(["'])/i, 'class=$1tm-translation-doc-table ')
+        table = table.replace(/\bclass\s*=\s*(["'])/i, `class=$1${classNames} `)
       } else {
-        table = table.replace(/<table\b/i, '<table class="tm-translation-doc-table"')
+        table = table.replace(/<table\b/i, `<table class="${classNames}"`)
       }
       return `<div class="tm-translation-doc-table-wrap">${table}</div>`
     },
   )
+}
+
+/** Mirror block-layout column classes for raw HTML tables in the markdown path. */
+function resolveHtmlTableLayoutClass(tableHtml: string): string {
+  const rows = [...tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)(?:<\/tr>|$)/gi)].map((match) => {
+    return [...match[1]!.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)(?:<\/t[dh]|$)/gi)].map((cell) =>
+      cellInnerText(cell[1] ?? ''),
+    )
+  })
+  const dataRows = rows.filter((row) => row.some((cell) => cell.trim()))
+  if (dataRows.length < 2) return ''
+  // Skip colspan-only title rows.
+  const body = dataRows.filter((row) => row.length >= 2)
+  if (body.length < 2) return ''
+  const colCount = Math.max(...body.map((row) => row.length))
+  if (colCount === 2) {
+    const col1 = body.map((row) => row[0] ?? '')
+    const col2 = body.map((row) => row[1] ?? '')
+    const avg = (cells: string[]) =>
+      cells.length === 0
+        ? 0
+        : cells.reduce((sum, cell) => sum + Array.from(cell.trim()).length, 0) / cells.length
+    const short = col2.filter((cell) => {
+      const text = cell.trim()
+      return (
+        !text ||
+        /^\d{1,3}(?:,\d{3})+/.test(text) ||
+        /^(Included|不承保|包括|Not\s+Insured)/i.test(text) ||
+        Array.from(text).length <= 36
+      )
+    }).length
+    if (short >= Math.ceil(body.length * 0.45) || avg(col1) >= avg(col2) * 1.2) {
+      return 'tm-translation-doc-table--desc-limit'
+    }
+  }
+  if (colCount === 3) {
+    const joined = body.flat().join(' ')
+    if (/风险|限额|自付|免赔|Risk|Limit|Deductible|Excess|Insured/i.test(joined)) {
+      return 'tm-translation-doc-table--schedule-3'
+    }
+  }
+  return ''
 }
 
 /**
