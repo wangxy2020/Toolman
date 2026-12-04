@@ -4,7 +4,18 @@ import { resolveOdlHybridSettings, resolvePdfParserBackend } from './runtime-app
 import type { OdlPreviewParseMeta, PdfDocumentParseRequest } from './document-parser.service'
 import { emptyOdlResult, parseOdlWithOptionalHybridRetry, runOdlHybridParseWithFallback } from './document-parser-ingest'
 import { backfillOdlPreviewPages } from './document-parser-chat'
-import { htmlToPlainText, odlPageBodyPreviewable } from './document-parser-translation'
+import {
+  enrichPagesWithNativePdfLayout,
+  enrichPagesWithOcrLayout,
+} from './document-parser-native-layout'
+import {
+  htmlToPlainText,
+  mergeForcedOcrPages,
+  odlPageBodyNeedsOcrUpgrade,
+  odlPageBodyPreviewable,
+} from './document-parser-translation'
+import { logStructured } from './structured-log.service'
+import { broadcastTranslationParsePage } from './translation-document-parse-broadcast'
 import {
   getPdfMetadata,
   isHybridServerAvailable,
@@ -77,20 +88,27 @@ function buildOdlPreviewPagesFromDocument(
   odl: DocumentParseResult,
   startPage: number,
   endPage: number,
+  options?: { ocrUpgradeSparse?: boolean },
 ): { pages: PdfPageText[]; needsBackfill: number[] } {
   const pages: PdfPageText[] = []
   const needsBackfill: number[] = []
+  const ocrUpgradeSparse = options?.ocrUpgradeSparse ?? false
   for (let pageNumber = startPage; pageNumber <= endPage; pageNumber += 1) {
     const resolved = resolveOdlPreviewPageContent(pageNumber, odl, startPage, endPage)
     const markdown = resolved.text
     const text = htmlToPlainText(resolved.text)
-    if (!odlPageBodyPreviewable(text, markdown) && !shouldSkipOdlPreviewBackfill(resolved)) {
+    const needsOcr = ocrUpgradeSparse
+      ? odlPageBodyNeedsOcrUpgrade(text, markdown)
+      : !odlPageBodyPreviewable(text, markdown)
+    if (needsOcr && !shouldSkipOdlPreviewBackfill(resolved)) {
       needsBackfill.push(pageNumber)
     }
+    const row = odl.pages.find((page) => page.pageNumber === pageNumber)
     pages.push({
       pageNumber,
       text,
       markdown: markdown || text,
+      ...(row?.blocks?.length ? { blocks: row.blocks } : {}),
       ...(resolved.isBlankOrNoise ? { isBlankOrNoise: true } : {}),
     })
   }
@@ -166,6 +184,33 @@ export async function getOdlPreviewRange(
   return sliceOdlDocumentResult(await getOdlPreviewDocument(request, timeoutMs), startPage, endPage)
 }
 
+/**
+ * Thin scan shells after Hybrid miss still need glm-ocr. Dense Hybrid bodies
+ * (≈1.2k+ chars on insurance pages) must NOT be force-replaced — that was
+ * wiping bbox layout and re-introducing In-consideration duplicates
+ * (e.g. TAZA SS 7 page1 3253→4127 under scanDetected force).
+ */
+const SCAN_SHELL_FORCE_OCR_MAX_CHARS = 1200
+
+function progressivePagePlainLength(text: string, markdown: string): number {
+  const plain = (text.trim() || markdown.trim()).replace(/\s+/g, ' ').trim()
+  return plain.length
+}
+
+function progressivePageNeedsOcr(
+  text: string,
+  markdown: string,
+  scanDetected: boolean,
+  hasLayoutBlocks: boolean,
+): boolean {
+  if (odlPageBodyNeedsOcrUpgrade(text, markdown)) return true
+  // Dense Hybrid / local body — keep text and any Phase B layout blocks.
+  if (hasLayoutBlocks) return false
+  if (!scanDetected) return false
+  // Scan: only force OCR for thin shells, not full Hybrid pages.
+  return progressivePagePlainLength(text, markdown) < SCAN_SHELL_FORCE_OCR_MAX_CHARS
+}
+
 async function parseOdlPreviewProgressiveBatch(
   request: PdfDocumentParseRequest,
   startPage: number,
@@ -182,10 +227,107 @@ async function parseOdlPreviewProgressiveBatch(
     ),
   )
   rangeResult = renormalizeOdlPageRangeResult(rangeResult, pageRange, totalPages)
+
+  const scanDetected = odlPreviewScanDetected.has(request.filePath)
+  // Hybrid pages=0 / CLI exit 2 leaves sparse local shells. Run glm-ocr in-process
+  // for this batch so the UI does not depend on a later renderer OCR queue.
+  const { pages, needsBackfill } = buildOdlPreviewPagesFromDocument(
+    sliceOdlDocumentResult(rangeResult, startPage, endPage),
+    startPage,
+    endPage,
+    { ocrUpgradeSparse: true },
+  )
+  const forcePages = pages
+    .filter((page) =>
+      progressivePageNeedsOcr(
+        page.text,
+        page.markdown ?? page.text,
+        scanDetected,
+        (page.blocks?.length ?? 0) > 0,
+      ),
+    )
+    .map((page) => page.pageNumber)
+  const ocrPages = [...new Set([...needsBackfill, ...forcePages])].sort((a, b) => a - b)
+  if (ocrPages.length > 0) {
+    logStructured(
+      'knowledge-ingest',
+      'info',
+      `ODL preview OCR upgrade ${startPage}-${endPage}: ${ocrPages.length} page(s) (scan=${scanDetected})`,
+    )
+    await backfillOdlPreviewPages(
+      request,
+      pages,
+      ocrPages,
+      resolvePdfParserBackend(),
+      timeoutMs,
+      {
+        forceOcr: true,
+        onPageReady: (page) => {
+          // Flush each finished OCR page into the session cache + renderer so the
+          // dual-pane UI is not stuck on the probe pages while 3–12 still OCR.
+          const snapshot = {
+            backend: 'opendataloader' as const,
+            totalPages,
+            pages: [
+              {
+                pageNumber: page.pageNumber,
+                text: page.text,
+                markdown: page.markdown ?? page.text,
+                ...(page.blocks?.length ? { blocks: page.blocks } : {}),
+              },
+            ],
+            plainText: page.text,
+            markdown: page.markdown ?? page.text,
+          }
+          mergeOdlPreviewBatchIntoCache(request.filePath, snapshot, totalPages)
+          broadcastTranslationParsePage({
+            path: request.filePath,
+            pageNumber: page.pageNumber,
+            text: page.text,
+            markdown: page.markdown ?? page.text,
+            totalPages,
+            ...(page.blocks?.length ? { blocks: page.blocks } : {}),
+          })
+        },
+      },
+    )
+    rangeResult = normalizeOdlDocumentChannels({
+      ...rangeResult,
+      pages: pages.map((page) => ({
+        pageNumber: page.pageNumber,
+        text: page.text,
+        markdown: page.markdown ?? page.text,
+        ...(page.blocks?.length ? { blocks: page.blocks } : {}),
+      })),
+      plainText: pages.map((page) => page.text).join('\n\n').trim(),
+      markdown: pages.map((page) => page.markdown ?? page.text).join('\n\n').trim(),
+      totalPages: Math.max(rangeResult.totalPages, totalPages),
+    })
+  }
+
+  // Digital: pdf.js geometry. Scans: keep Hybrid ODL JSON bbox blocks (Phase B).
+  if (!scanDetected) {
+    await enrichPagesWithNativePdfLayout(request.filePath, pages)
+  } else {
+    await enrichPagesWithOcrLayout(request.filePath, pages)
+  }
+  rangeResult = normalizeOdlDocumentChannels({
+    ...rangeResult,
+    pages: pages.map((page) => ({
+      pageNumber: page.pageNumber,
+      text: page.text,
+      markdown: page.markdown ?? page.text,
+      ...(page.blocks?.length ? { blocks: page.blocks } : {}),
+    })),
+    plainText: pages.map((page) => page.text).join('\n\n').trim(),
+    markdown: pages.map((page) => page.markdown ?? page.text).join('\n\n').trim(),
+    totalPages: Math.max(rangeResult.totalPages, totalPages),
+  })
+
   mergeOdlPreviewBatchIntoCache(request.filePath, rangeResult, totalPages)
   return {
     odl: sliceOdlDocumentResult(rangeResult, startPage, endPage),
-    meta: { odlScanDetected: odlPreviewScanDetected.has(request.filePath) },
+    meta: { odlScanDetected: scanDetected },
   }
 }
 
@@ -253,9 +395,72 @@ export async function parsePdfDocumentOdlPreview(
     odl = await getOdlPreviewRange(request, startPage, endPage, timeoutMs)
   }
 
-  const { pages, needsBackfill } = buildOdlPreviewPagesFromDocument(odl, startPage, endPage)
+  const { pages, needsBackfill: gateNeedsBackfill } = buildOdlPreviewPagesFromDocument(
+    odl,
+    startPage,
+    endPage,
+    {
+      // ocrBackfillOnly must upgrade sparse local shells left after Hybrid pages=0 / CLI exit 2.
+      ocrUpgradeSparse: Boolean(request.ocrBackfillOnly),
+    },
+  )
+  const needsBackfill = request.ocrBackfillOnly
+    ? mergeForcedOcrPages(gateNeedsBackfill, request.ocrPages, startPage, endPage)
+    : gateNeedsBackfill
   if (!request.odlHybridBackfill && request.ocrBackfillOnly && needsBackfill.length > 0) {
-    await backfillOdlPreviewPages(request, pages, needsBackfill, fallbackBackend, timeoutMs)
+    logStructured(
+      'knowledge-ingest',
+      'info',
+      `ODL preview ocrBackfillOnly ${startPage}-${endPage}: ${needsBackfill.length} page(s) [${needsBackfill.join(',')}] (gate=${gateNeedsBackfill.length}, renderer=${request.ocrPages?.length ?? 0})`,
+    )
+    await backfillOdlPreviewPages(request, pages, needsBackfill, fallbackBackend, timeoutMs, {
+      forceOcr: true,
+      onPageReady: (page) => {
+        mergeOdlPreviewBatchIntoCache(
+          filePath,
+          {
+            backend: 'opendataloader',
+            totalPages,
+            pages: [
+              {
+                pageNumber: page.pageNumber,
+                text: page.text,
+                markdown: page.markdown ?? page.text,
+                ...(page.blocks?.length ? { blocks: page.blocks } : {}),
+              },
+            ],
+            plainText: page.text,
+            markdown: page.markdown ?? page.text,
+          },
+          totalPages,
+        )
+        broadcastTranslationParsePage({
+          path: filePath,
+          pageNumber: page.pageNumber,
+          text: page.text,
+          markdown: page.markdown ?? page.text,
+          totalPages,
+          ...(page.blocks?.length ? { blocks: page.blocks } : {}),
+        })
+      },
+    })
+    mergeOdlPreviewBatchIntoCache(
+      filePath,
+      {
+        backend: 'opendataloader',
+        totalPages,
+        pages,
+        plainText: pages.map((page) => page.text).join('\n\n').trim(),
+        markdown: pages.map((page) => page.markdown ?? page.text).join('\n\n').trim(),
+      },
+      totalPages,
+    )
+  } else if (!request.odlHybridBackfill && !meta.odlScanDetected) {
+    // Non-OCR digital preview path: enrich with native pdf.js geometry once.
+    await enrichPagesWithNativePdfLayout(filePath, pages)
+  } else if (!request.odlHybridBackfill && meta.odlScanDetected) {
+    // Scan path: normalize Hybrid ODL JSON bbox dims against pdf.js page size.
+    await enrichPagesWithOcrLayout(filePath, pages)
   }
   return {
     backend: 'opendataloader',

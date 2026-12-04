@@ -10,7 +10,22 @@ import {
 } from './document-page-parse-helpers'
 import type { DocumentPageRefs } from './document-page-types'
 import type { DocumentPageState } from './document-page-types'
-import { HYBRID_UNAVAILABLE_ERROR, NO_VALID_PAGE_TEXT } from './translation-page-source-quality'
+import {
+  hasDisplayableParsePreviewContent,
+  hasUsableParsePreviewContent,
+  NO_VALID_PAGE_TEXT,
+} from './translation-page-source-quality'
+
+/** Sparse local ODL shells look "parsed" under previewLenient but still need OCR. */
+function pageNeedsOcrUpgrade(page: DocumentPageState | undefined): boolean {
+  if (!page) return false
+  if (page.status === 'empty') return true
+  if (page.status === 'parsing') return true
+  // Batch timeout / Hybrid CLI failures used to stick as error and never OCR.
+  if (page.status === 'error') return true
+  if (page.status !== 'parsed') return false
+  return !hasUsableParsePreviewContent(page.translatedText, page.parsedMarkdown)
+}
 
 interface OcrDeps {
   filePath: string | null
@@ -21,7 +36,12 @@ interface OcrDeps {
   commitTotalPages: (incoming: number) => void
   applyParseResults: (
     pageNumbers: number[],
-    pagesData: Array<{ pageNumber: number; text?: string; markdown?: string }>,
+    pagesData: Array<{
+      pageNumber: number
+      text?: string
+      markdown?: string
+      blocks?: import('@toolman/shared').PdfLayoutBlock[]
+    }>,
     options?: { emptyAsParsing?: boolean; previewLenient?: boolean },
   ) => number[]
 }
@@ -39,15 +59,15 @@ export function useDocumentPageOcr({
     async (pageNumbers: number[], generation: number) => {
       if (!enabled || !filePath || pageNumbers.length === 0) return
 
-      const toProcess = pageNumbers.filter((pageNumber) => {
-        const current = refs.pagesRef.current.find((page) => page.pageNumber === pageNumber)
-        if (current?.status === 'parsed') return false
-        return (
-          current?.status === 'empty' ||
-          current?.status === 'parsing' ||
-          (current?.status === 'error' && current.error === HYBRID_UNAVAILABLE_ERROR)
-        )
-      })
+      const priorByPage = new Map(
+        pageNumbers.map((pageNumber) => {
+          const current = refs.pagesRef.current.find((page) => page.pageNumber === pageNumber)
+          return [pageNumber, current] as const
+        }),
+      )
+      const toProcess = pageNumbers.filter((pageNumber) =>
+        pageNeedsOcrUpgrade(priorByPage.get(pageNumber)),
+      )
       if (toProcess.length === 0) return
 
       const start = Math.min(...toProcess)
@@ -64,6 +84,7 @@ export function useDocumentPageOcr({
           invokeParsePages(filePath, start, end, workspaceId, 'opendataloader', {
             odlPreviewOnly: true,
             ocrBackfillOnly: true,
+            ocrPages: toProcess,
             timeoutMs: batchTimeoutMs,
           }),
           batchTimeoutMs,
@@ -72,7 +93,22 @@ export function useDocumentPageOcr({
         if (!result.ok) {
           if (generation !== refs.generationRef.current) return
           for (const pageNumber of toProcess) {
-            updatePage(pageNumber, { status: 'empty', error: 'empty' })
+            const prior = priorByPage.get(pageNumber)
+            if (
+              prior &&
+              hasDisplayableParsePreviewContent(prior.translatedText, prior.parsedMarkdown)
+            ) {
+              // Keep the sparse local shell rather than blanking the page.
+              updatePage(pageNumber, {
+                status: 'parsed',
+                translatedText: prior.translatedText,
+                parsedMarkdown: prior.parsedMarkdown,
+                sourceText: prior.sourceText,
+                error: undefined,
+              })
+            } else {
+              updatePage(pageNumber, { status: 'empty', error: 'empty' })
+            }
           }
           return
         }
@@ -83,7 +119,21 @@ export function useDocumentPageOcr({
         for (const pageNumber of toProcess) {
           if (stillEmpty.includes(pageNumber)) {
             refs.ocrExhaustedRef.current.add(pageNumber)
-            updatePage(pageNumber, { status: 'empty', error: NO_VALID_PAGE_TEXT })
+            const prior = priorByPage.get(pageNumber)
+            if (
+              prior &&
+              hasDisplayableParsePreviewContent(prior.translatedText, prior.parsedMarkdown)
+            ) {
+              updatePage(pageNumber, {
+                status: 'parsed',
+                translatedText: prior.translatedText,
+                parsedMarkdown: prior.parsedMarkdown,
+                sourceText: prior.sourceText,
+                error: undefined,
+              })
+            } else {
+              updatePage(pageNumber, { status: 'empty', error: NO_VALID_PAGE_TEXT })
+            }
           }
         }
       } catch (error) {
@@ -91,7 +141,21 @@ export function useDocumentPageOcr({
           for (const pageNumber of toProcess) {
             const stuck = refs.pagesRef.current.find((page) => page.pageNumber === pageNumber)
             if (stuck?.status === 'parsing') {
-              updatePage(pageNumber, { status: 'empty', error: 'empty' })
+              const prior = priorByPage.get(pageNumber)
+              if (
+                prior &&
+                hasDisplayableParsePreviewContent(prior.translatedText, prior.parsedMarkdown)
+              ) {
+                updatePage(pageNumber, {
+                  status: 'parsed',
+                  translatedText: prior.translatedText,
+                  parsedMarkdown: prior.parsedMarkdown,
+                  sourceText: prior.sourceText,
+                  error: undefined,
+                })
+              } else {
+                updatePage(pageNumber, { status: 'empty', error: 'empty' })
+              }
             }
           }
           return
@@ -124,7 +188,7 @@ export function useDocumentPageOcr({
           const pageNumber = refs.ocrQueueRef.current.shift()
           if (pageNumber === undefined) break
           const current = refs.pagesRef.current.find((page) => page.pageNumber === pageNumber)
-          if (current?.status === 'parsed') continue
+          if (!pageNeedsOcrUpgrade(current)) continue
           wave.push(pageNumber)
         }
         if (wave.length === 0) break
@@ -132,9 +196,6 @@ export function useDocumentPageOcr({
       }
     } finally {
       refs.ocrWorkerRunningRef.current = false
-      if (refs.ocrQueueRef.current.length === 0) {
-        refs.centralOcrPipelineRef.current = false
-      }
       if (refs.ocrQueueRef.current.length > 0) {
         void drainOcrQueue()
       }
@@ -146,10 +207,10 @@ export function useDocumentPageOcr({
       if (!enabled || !filePath || refs.odlWarmRunningRef.current || refs.hybridBackfillRunningRef.current) {
         return false
       }
-      if (refs.centralOcrPipelineRef.current) return false
       if (refs.ocrExhaustedRef.current.has(pageNumber)) return false
       const current = refs.pagesRef.current.find((page) => page.pageNumber === pageNumber)
-      if (current?.status !== 'empty') return false
+      // Also upgrade sparse "parsed" shells left by failed Hybrid + local ODL.
+      if (!pageNeedsOcrUpgrade(current)) return false
       if (refs.inFlightRef.current.has(pageNumber)) return false
       if (refs.ocrQueueRef.current.includes(pageNumber)) return false
       enqueuePage(refs.ocrQueueRef.current, pageNumber, priority)

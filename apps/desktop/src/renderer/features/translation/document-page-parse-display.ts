@@ -1,5 +1,12 @@
+import {
+  peelOcrPageRegionHtml,
+  relocateMisplacedOcrHeader,
+  wrapOcrPageRegionsHtml,
+  type OcrPageRegionConsensus,
+} from '@toolman/shared'
 import { coalescePipeTableLines } from './translation-display-table'
 import { reflowTranslationDisplayLines } from './translation-paragraphs'
+import { repairSmashedLatinWords, zipLetterRefDateRows } from './latin-word-spacing'
 import {
   flattenLayoutHtmlTable,
   hasGfmTableMarkup,
@@ -28,12 +35,17 @@ function splitPipeCells(line: string): string[] {
  * multi-column claim/schedule GFM tables as pipes so parse uses the same
  * heading/paragraph/table block layout as translate.
  */
+function finishParseLayoutPlain(text: string): string {
+  // P0/P1 Mirror: fix smashed TitleCase tokens, then pair Ref + Date on one row.
+  return zipLetterRefDateRows(repairSmashedLatinWords(text.trim()))
+}
+
 export function prepareParseLayoutPlain(text: string): string {
   // Coalesce soft-wrapped / <br> pipe rows BEFORE normalize so a 4-col claim
   // header is not shredded into a 2-cell fragment.
   const body = normalizeGfmTableMarkup(coalescePipeTableLines(text))
   if (!body.trim()) return ''
-  if (!/\|/.test(body)) return reflowTranslationDisplayLines(body)
+  if (!/\|/.test(body)) return finishParseLayoutPlain(reflowTranslationDisplayLines(body))
 
   const lines = body.split('\n')
   const out: string[] = []
@@ -115,7 +127,21 @@ export function prepareParseLayoutPlain(text: string): string {
     proseBuf.push(line)
   }
   flushProse()
-  return reflowed.join('\n').trim()
+  return finishParseLayoutPlain(reflowed.join('\n'))
+}
+
+/**
+ * Prefer plain text for relocate/reflow. If cache fed back wrapped region HTML,
+ * peel markers first so prepareParseLayoutPlain never runs coalescePipeTableLines
+ * over crest `<br>` (that collapsed letterhead into one spaced line).
+ */
+function layoutSourceForParsePlain(layoutSource: string): string {
+  const marked = peelOcrPageRegionHtml(layoutSource)
+  if (!marked || (!marked.header.trim() && !marked.footer.trim())) return layoutSource
+  return [marked.header, marked.body, marked.footer]
+    .filter((part) => part.trim())
+    .join('\n\n')
+    .trim()
 }
 
 /** Final parse-preview text for one page (what applyParseResults caches). */
@@ -124,6 +150,7 @@ export function resolveParseDisplayContent(
   markdown: string,
   rawPlain: string,
   rawMarkdown: string,
+  consensus?: OcrPageRegionConsensus | null,
 ): { displayPlain: string; displayMarkdown: string } {
   const layoutSource = rawMarkdown.trim() || rawPlain.trim() || markdown.trim() || plain.trim()
 
@@ -160,6 +187,18 @@ export function resolveParseDisplayContent(
 
   // GFM / pipes: same layout input as translate — plain + data pipes, NOT HTML.
   // Converting to <table> here is what mixed letter paragraphs into cells.
-  const layoutPlain = prepareParseLayoutPlain(layoutSource)
-  return { displayPlain: layoutPlain, displayMarkdown: layoutPlain }
+  // Relocate after reflow: reflow may insert blanks inside a letterhead cluster;
+  // line-based relocate still peels the full crest + keeps address footers last.
+  // Prefer cross-page consensus when progressive parse has ≥2 pages.
+  // Peel wrapped caches to plain before reflow so crest <br> survive re-entry.
+  const layoutPlain = relocateMisplacedOcrHeader(
+    prepareParseLayoutPlain(layoutSourceForParsePlain(layoutSource)),
+    consensus,
+  )
+  // Wrap from already-ordered plain with the same consensus once. Do not feed
+  // pre-wrapped HTML back through relocate+wrap (avoids region double-render).
+  return {
+    displayPlain: layoutPlain,
+    displayMarkdown: wrapOcrPageRegionsHtml(layoutPlain, consensus),
+  }
 }

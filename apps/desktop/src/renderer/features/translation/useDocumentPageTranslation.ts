@@ -9,6 +9,10 @@ import {
   resolvedPageCount,
   TRANSLATE_START_AHEAD,
 } from './document-page-parse-helpers'
+import {
+  computeDocumentParseProgress,
+  computeDocumentTranslateProgress,
+} from './document-page-parse-progress'
 import { useDocumentPageSourcePrefetch } from './document-page-source-prefetch'
 import { useDocumentPageTranslateQueue } from './document-page-translate-queue'
 import type {
@@ -55,7 +59,6 @@ export function useDocumentPageTranslation({
   const translateWorkerRunningRef = useRef(false)
   const ocrQueueRef = useRef<number[]>([])
   const ocrWorkerRunningRef = useRef(false)
-  const centralOcrPipelineRef = useRef(false)
   const ocrExhaustedRef = useRef(new Set<number>())
   const pagesRef = useRef<DocumentPageState[]>([])
   const totalPagesRef = useRef(0)
@@ -75,7 +78,6 @@ export function useDocumentPageTranslation({
       translateWorkerRunningRef,
       ocrQueueRef,
       ocrWorkerRunningRef,
-      centralOcrPipelineRef,
       ocrExhaustedRef,
       pagesRef,
       totalPagesRef,
@@ -103,7 +105,21 @@ export function useDocumentPageTranslation({
   useEffect(() => { translationArmedRef.current = translationArmed }, [translationArmed])
   useEffect(() => { odlWarmRunningRef.current = odlWarmRunning }, [odlWarmRunning])
   useEffect(() => { hybridBackfillRunningRef.current = hybridBackfillRunning }, [hybridBackfillRunning])
-  useEffect(() => { pagesRef.current = pages }, [pages])
+  useEffect(() => {
+    // applyParseResults / updatePage write pagesRef inside setState. A stale
+    // effect from an earlier commit must not clobber a newer mid-flight ref
+    // (that left progressive OCR pages painted in the ref but missing from UI).
+    const refPages = pagesRef.current
+    if (refPages === pages) return
+    const refReady = refPages.filter(
+      (page) => page.status === 'parsed' || page.status === 'done',
+    ).length
+    const stateReady = pages.filter(
+      (page) => page.status === 'parsed' || page.status === 'done',
+    ).length
+    if (refPages.length >= pages.length && refReady > stateReady) return
+    pagesRef.current = pages
+  }, [pages])
   useEffect(() => { totalPagesRef.current = totalPages }, [totalPages])
 
   const updatePage = useCallback(
@@ -274,31 +290,33 @@ export function useDocumentPageTranslation({
     .map((page) => page.translatedText.trim())
     .join('\n\n')
   const parsingActive =
-    odlWarmRunning || hybridBackfillRunning || pages.some((page) => page.status === 'parsing')
+    odlWarmRunning ||
+    hybridBackfillRunning ||
+    pages.some((page) => page.status === 'parsing') ||
+    refs.inFlightRef.current.size > 0 ||
+    refs.ocrWorkerRunningRef.current ||
+    refs.ocrQueueRef.current.length > 0
   const translateActive = pages.some(
     (page) => page.status === 'loading-source' || page.status === 'translating',
   )
   const parseProgress = useMemo(() => {
-    const total = Math.max(totalPages, pages.length, refs.totalPagesRef.current)
-    if (total < 1) return null
-    if (!parseArmed && !parsingActive && !odlWarmRunning && !hybridBackfillRunning) return null
-    // Real finished pages only — no elapsed-time soft fill.
-    const completed = pages.filter(
-      (page) =>
-        page.status === 'parsed' ||
-        page.status === 'done' ||
-        page.status === 'empty' ||
-        page.status === 'error',
-    ).length
-    const stillRunning =
-      odlWarmRunning ||
-      hybridBackfillRunning ||
-      pages.some((page) => page.status === 'parsing') ||
-      completed < total
-    let percent = Math.min(100, Math.round((completed / total) * 100))
-    // Never show 100% while the header parse icon is still spinning.
-    if (stillRunning) percent = Math.min(99, percent)
-    return { completed: Math.min(completed, total), total, percent }
+    // commitTotalPages / applyParseResults update refs synchronously; state can
+    // lag one frame behind after the probe cache paints the first batch.
+    const livePages =
+      refs.pagesRef.current.length >= pages.length ? refs.pagesRef.current : pages
+    const knownTotalPages = Math.max(totalPages, refs.totalPagesRef.current)
+    return computeDocumentParseProgress({
+      pages: livePages,
+      knownTotalPages,
+      parseArmed,
+      parsingActive,
+      odlWarmRunning,
+      hybridBackfillRunning,
+      ocrPending:
+        refs.inFlightRef.current.size > 0 ||
+        refs.ocrWorkerRunningRef.current ||
+        refs.ocrQueueRef.current.length > 0,
+    })
   }, [
     hybridBackfillRunning,
     odlWarmRunning,
@@ -308,6 +326,18 @@ export function useDocumentPageTranslation({
     refs,
     totalPages,
   ])
+
+  const translateProgress = useMemo(() => {
+    const livePages =
+      refs.pagesRef.current.length >= pages.length ? refs.pagesRef.current : pages
+    const knownTotalPages = Math.max(totalPages, refs.totalPagesRef.current)
+    return computeDocumentTranslateProgress({
+      pages: livePages,
+      knownTotalPages,
+      translationArmed,
+      translatingActive: translateActive,
+    })
+  }, [pages, refs, totalPages, translateActive, translationArmed])
 
   return {
     totalPages,
@@ -319,6 +349,7 @@ export function useDocumentPageTranslation({
     parsing: parsingActive,
     translating: translateActive,
     parseProgress,
+    translateProgress,
     parseArmed,
     translationArmed,
     ensurePageReady,

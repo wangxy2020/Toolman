@@ -2,15 +2,16 @@ import {
   DOCUMENT_PAGE_FIT_PROSE_CAPS,
   DOCUMENT_PAGE_FIT_TABLE_CAPS,
   splitDocumentPageFitMarkdown,
+  stripDocumentPageFitComment,
   type DocumentPageFitRecord,
 } from './document-page-fit'
 import { getCachedPageFit, setCachedPageFit } from './document-page-fit-cache'
 import { seedDocumentPageNaturalFit } from './document-page-fit-shared'
+import { usesDenseTablePageFit } from './translation-display-table'
 import {
   hasVisibleParsePreviewBody,
   htmlPreviewToVisibleText,
   resolveParsePreviewKind,
-  usesDocumentPageTableFit,
   type ParsePreviewKind,
 } from './translation-page-source-quality'
 import type { DocumentPageState } from './document-page-types'
@@ -48,7 +49,7 @@ export function toDocumentPageBody(
       setCachedPageFit(options.documentId, options.pageNumber, split.fit)
     }
     if (fit) {
-      const table = usesDocumentPageTableFit(bodyMarkdown) || usesDocumentPageTableFit(bodyPlain)
+      const table = usesDenseTablePageFit(bodyPlain, bodyMarkdown)
       seedDocumentPageNaturalFit({
         documentId: options.documentId,
         pageNumber: options.pageNumber,
@@ -172,22 +173,35 @@ export function resolvePageForDisplay(
   ) {
     if (page.status === 'done' && page.translatedText.trim()) {
       // Keep both Chinese and parse markdown — Card chooses by armed mode.
-      return page
+      // Always strip fit comments so they never paint in the right pane.
+      return {
+        ...page,
+        translatedText: stripDocumentPageFitComment(page.translatedText),
+        parsedMarkdown: page.parsedMarkdown
+          ? stripDocumentPageFitComment(page.parsedMarkdown)
+          : undefined,
+      }
     }
     if (hasLiveBody) {
-      return page
+      return {
+        ...page,
+        translatedText: stripDocumentPageFitComment(page.translatedText),
+        parsedMarkdown: page.parsedMarkdown
+          ? stripDocumentPageFitComment(page.parsedMarkdown)
+          : undefined,
+      }
     }
     // Restored lightweight / translating shells: attach snapshot body so reopen
     // is not blank. Prefer markdown when plain was stripped for HTML tables.
     return {
       ...page,
-      translatedText: body.plain || body.markdown,
+      translatedText: stripDocumentPageFitComment(body.plain || body.markdown),
       parsedMarkdown: body.markdown || undefined,
     }
   }
   return {
     ...page,
-    translatedText: body.plain || page.translatedText,
+    translatedText: stripDocumentPageFitComment(body.plain || page.translatedText),
     parsedMarkdown: body.markdown,
   }
 }

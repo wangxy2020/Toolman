@@ -63,10 +63,16 @@ export function resolveOdlHybridSettings(): OdlHybridSettings {
 
 /** Map user settings to ODL convert() hybrid options. */
 export function toOdlHybridParseConfig(settings: OdlHybridSettings): OdlHybridConfig {
+  // auto triage skips the OCR server on image-only scans (JAVA=N, BACKEND=0).
+  // Match server-side force-ocr: docling-fast / strategy=force → hybrid-mode full.
+  const mode =
+    settings.hancomAiOcrStrategy === 'force' || settings.backend === 'docling-fast'
+      ? 'full'
+      : settings.mode
   return {
     backend: settings.backend,
     url: settings.url,
-    mode: settings.mode,
+    mode,
     hancomAiOcrStrategy: settings.hancomAiOcrStrategy,
     timeoutMs: 45 * 60 * 1000,
   }

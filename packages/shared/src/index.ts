@@ -1,4 +1,5 @@
 export * from './document-parser.js'
+export * from './pdf-layout-block.js'
 export * from './odl-hybrid.js'
 export * from './ocr-preview-quality.js'
 export * from './ipc/index.js'

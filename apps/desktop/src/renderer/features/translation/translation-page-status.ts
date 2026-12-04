@@ -11,6 +11,7 @@ export function buildTranslationPageStatusFallback(options: {
   isDocuments: boolean
   documentParsing: boolean
   documentParseProgress: { completed: number; total: number; percent: number } | null
+  documentTranslateProgress: { completed: number; total: number; percent: number } | null
   documentBusy: boolean
   translating: boolean
   modelId: string | null
@@ -18,7 +19,8 @@ export function buildTranslationPageStatusFallback(options: {
 }) {
   const {
     t, error, setError, documentError, setDocumentError, saveHint, isDocuments,
-    documentParsing, documentParseProgress, documentBusy, translating, modelId, providers,
+    documentParsing, documentParseProgress, documentTranslateProgress, documentBusy,
+    translating, modelId, providers,
   } = options
 
   return error
@@ -46,6 +48,15 @@ export function buildTranslationPageStatusFallback(options: {
             }
           : isDocuments && documentParsing
           ? { tone: 'muted' as const, text: t('translationPage.documents.parsePreviewRunning') }
+          : isDocuments && documentTranslateProgress
+            ? {
+                tone: 'muted' as const,
+                text: t('translationPage.documents.translateProgress', {
+                  percent: String(documentTranslateProgress.percent),
+                  completed: String(documentTranslateProgress.completed),
+                  total: String(documentTranslateProgress.total),
+                }),
+              }
           : isDocuments && documentBusy
             ? { tone: 'muted' as const, text: t('translationPage.documents.pageTranslating') }
             : !isDocuments && translating
@@ -56,6 +67,4 @@ export function buildTranslationPageStatusFallback(options: {
                 }),
               }
             : null
-
-
 }

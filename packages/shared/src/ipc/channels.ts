@@ -120,6 +120,8 @@ export enum IpcChannel {
   FileReadForChat = 'file:read-for-chat',
   FileReadBinary = 'file:read-binary',
   TranslationDocumentParsePages = 'translation:document:parse-pages',
+  /** Push each progressive OCR page as soon as glm-ocr finishes (before the batch IPC returns). */
+  TranslationDocumentParsePageStream = 'translation:document:parse-page-stream',
   TranslationDocumentRenderPage = 'translation:document:render-page',
   /** Edge / neural TTS: synthesize one sentence to audio bytes (main process). */
   VoiceSynthesize = 'voice:tts:synthesize',
@@ -471,6 +473,7 @@ export const SUBSCRIBE_CHANNELS = [
   IpcChannel.MessageStream,
   IpcChannel.MessageSessionReload,
   IpcChannel.KnowledgeIngestStream,
+  IpcChannel.TranslationDocumentParsePageStream,
   IpcChannel.AssistantLibSyllabusStream,
   IpcChannel.TaskStream,
   IpcChannel.AgentToolApprovalRequest,

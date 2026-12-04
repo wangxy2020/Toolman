@@ -51,10 +51,20 @@ export const PARSE_APPLY_CHUNK_SIZE = 1
 
 export async function applyParseResultsInChunks(
   pageNumbers: number[],
-  pagesData: Array<{ pageNumber: number; text?: string; markdown?: string }>,
+  pagesData: Array<{
+    pageNumber: number
+    text?: string
+    markdown?: string
+    blocks?: import('@toolman/shared').PdfLayoutBlock[]
+  }>,
   apply: (
     pageNumbers: number[],
-    pagesData: Array<{ pageNumber: number; text?: string; markdown?: string }>,
+    pagesData: Array<{
+      pageNumber: number
+      text?: string
+      markdown?: string
+      blocks?: import('@toolman/shared').PdfLayoutBlock[]
+    }>,
     options?: { emptyAsParsing?: boolean; previewLenient?: boolean },
   ) => number[],
   options?: {
@@ -241,6 +251,7 @@ export async function invokeParsePages(
     odlPreviewOnly?: boolean
     fullDocument?: boolean
     ocrBackfillOnly?: boolean
+    ocrPages?: number[]
     odlPreviewReset?: boolean
     odlHybridBackfill?: boolean
     odlWarmOnly?: boolean
@@ -259,6 +270,7 @@ export async function invokeParsePages(
     ...(options?.odlPreviewOnly ? { odlPreviewOnly: true } : {}),
     ...(options?.fullDocument ? { fullDocument: true } : {}),
     ...(options?.ocrBackfillOnly ? { ocrBackfillOnly: true } : {}),
+    ...(options?.ocrPages?.length ? { ocrPages: options.ocrPages } : {}),
     ...(options?.odlHybridBackfill ? { odlHybridBackfill: true } : {}),
     ...(options?.odlWarmOnly ? { odlWarmOnly: true } : {}),
     ...(options?.odlPreviewReset ? { odlPreviewReset: true } : {}),

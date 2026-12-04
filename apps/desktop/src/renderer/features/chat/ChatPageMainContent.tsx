@@ -40,6 +40,8 @@ type ChatPageMainContentProps = Pick<
   | 'chatPrefillRevision'
   | 'handleEditUserMessage'
   | 'handlePrefillConsumed'
+  | 'prefillAgentChat'
+  | 'consumeAgentHiddenContext'
   | 'updateAppSettings'
   | 'notes'
   | 'setActiveView'
@@ -140,9 +142,15 @@ export function ChatPageMainContent(props: ChatPageMainContentProps) {
         translationWorkspaceKey={props.translationWorkspaceKey}
         translation={props.translation}
         providers={props.chat.providers}
+        assistants={props.chat.assistants}
+        sessions={props.chat.sessions}
+        activeSessionId={props.chat.activeSessionId}
         translationLanguages={props.translationLanguages}
         notes={props.notes}
         setActiveView={props.setActiveView}
+        selectSession={props.chat.selectSession}
+        createSession={props.chat.createSession}
+        prefillAgentChat={props.prefillAgentChat}
       />
     )
   }

@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs'
 import pdfParse from 'pdf-parse'
+import type { PdfLayoutBlock } from '@toolman/shared'
 import { loadPdfjsDocument } from './pdfjs-options.js'
 import { formatPdfPageMarker } from './pdf-page-markers.js'
 import { isSkippablePdfOcrPageError } from './pdf-ocr-page-errors.js'
 import { isPdfExtractedTextInsufficient } from './pdf-text-quality.js'
 import { isPdfPageTextUsable } from './pdf-page-quality.js'
+import { extractPageTextWithLayout, type PdfTextItem } from './pdf-text-layout.js'
 import {
   enqueuePdfDocumentTask,
   getCachedPdfDocument,
@@ -12,12 +14,19 @@ import {
   withPdfjsDocumentLock,
 } from './render-pdf-pages.js'
 
-type PdfTextItem = { str?: string; transform?: number[] }
+export type { PdfLayoutBlock }
+export { extractPageTextWithLayout } from './pdf-text-layout.js'
+export { isCenteredBlock } from '@toolman/shared'
 
 export interface PdfPageText {
   pageNumber: number
   text: string
   markdown?: string
+  /**
+   * Digital PDF line blocks from the native text layer (PDF points).
+   * Omitted for OCR-only / empty scan shells.
+   */
+  blocks?: PdfLayoutBlock[]
 }
 
 export interface OcrPageRecognizer {
@@ -59,40 +68,20 @@ async function extractWithPdfParse(buffer: Buffer): Promise<{ text: string; page
   }
 }
 
-function extractPageTextWithLayout(items: PdfTextItem[]): string {
-  const lines: Array<{ y: number; parts: Array<{ x: number; text: string }> }> = []
-
-  for (const item of items) {
-    const text = typeof item.str === 'string' ? item.str : ''
-    if (!text) continue
-    const x = item.transform?.[4] ?? 0
-    const y = Math.round((item.transform?.[5] ?? 0) * 2) / 2
-    let line = lines.find((entry) => Math.abs(entry.y - y) < 2)
-    if (!line) {
-      line = { y, parts: [] }
-      lines.push(line)
-    }
-    line.parts.push({ x, text })
-  }
-
-  lines.sort((left, right) => right.y - left.y)
-  return lines
-    .map((line) => {
-      line.parts.sort((left, right) => left.x - right.x)
-      return line.parts.map((part) => part.text).join('')
-    })
-    .join('\n')
-}
-
 async function extractWithPdfJs(buffer: Buffer): Promise<{ text: string; pageCount: number }> {
   const document = await loadPdfjsDocument(buffer)
   const parts: string[] = []
 
   for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
     const page = await document.getPage(pageNumber)
+    const viewport = page.getViewport({ scale: 1 })
     const content = await page.getTextContent()
-    const pageText = extractPageTextWithLayout(content.items as PdfTextItem[])
-    const normalized = normalizePdfText(pageText)
+    const layout = extractPageTextWithLayout(
+      content.items as PdfTextItem[],
+      viewport.width,
+      viewport.height,
+    )
+    const normalized = normalizePdfText(layout.text)
     if (normalized) {
       parts.push(`${formatPdfPageMarker(pageNumber, document.numPages)}\n${normalized}`)
     }
@@ -166,16 +155,31 @@ export async function extractPdfPageTexts(
   })
 
   for (let pageNumber = from; pageNumber <= to; pageNumber += 1) {
-    let text = await withPdfjsDocumentLock(filePath, async () => {
+    const native = await withPdfjsDocumentLock(filePath, async () => {
       const locked = await getCachedPdfDocument(filePath)
       const page = await locked.getPage(pageNumber)
+      const viewport = page.getViewport({ scale: 1 })
       const content = await page.getTextContent()
-      return normalizePdfText(extractPageTextWithLayout(content.items as PdfTextItem[]))
+      const layout = extractPageTextWithLayout(
+        content.items as PdfTextItem[],
+        viewport.width,
+        viewport.height,
+      )
+      return {
+        text: normalizePdfText(layout.text),
+        blocks: layout.blocks,
+      }
     })
+
+    let text = native.text
+    let blocks: PdfLayoutBlock[] | undefined =
+      native.blocks.length > 0 && isPdfPageTextUsable(text) ? native.blocks : undefined
 
     if (options?.ocr?.recognizePage && !isPdfPageTextUsable(text)) {
       const { page: rendered } = await renderPdfPageForOcr(filePath, pageNumber)
       try {
+        // Single full-page OCR — spatial bands are optional (pdf-ocr-page-bands) and
+        // must stay off the dual-pane / extract / ingest hot path (3× slower).
         text = normalizePdfText(
           await options.ocr.recognizePage({
             png: rendered.png,
@@ -188,9 +192,15 @@ export async function extractPdfPageTexts(
         if (!isSkippablePdfOcrPageError(error)) throw error
         text = ''
       }
+      // OCR has no pdf.js geometry — keep flow layout downstream.
+      blocks = undefined
     }
 
-    pages.push({ pageNumber, text })
+    pages.push({
+      pageNumber,
+      text,
+      ...(blocks && blocks.length > 0 ? { blocks } : {}),
+    })
   }
 
   return { totalPages, pages, pageWidth, pageHeight }

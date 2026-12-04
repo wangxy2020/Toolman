@@ -1,25 +1,27 @@
 import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from 'react'
 import {
+  DOCUMENT_FIT_SCALE_MIN,
   DOCUMENT_PAGE_FIT_PROSE_CAPS,
   applyDocumentPageFitVars,
   canReuseDocumentPageFit,
-  documentPageFitReset,
   isNegligibleDocumentFitBoxChange,
   isSameDocumentPageFit,
-  resolveDocumentPageFit,
-  resolveDocumentPageFitCapsForWidth,
+  resolveDocumentPageFitAvailableHeight,
+  resolveDocumentPageFitCollapseMargin,
   resolveDocumentPageFitScale,
   resolveDocumentPageFitWidthBucket,
-  scaleDocumentPageFitForBox,
+  resolveDocumentPageLockedFit,
   shouldRemeasureDocumentPageFitForWidth,
-  tightenDocumentPageFit,
   type DocumentPageFitCaps,
   type DocumentPageFitRecord,
 } from './document-page-fit'
 import { resolvePageFitSeed, setCachedPageFit } from './document-page-fit-cache'
 import {
+  getLastWindowLockedDocumentFit,
   getSharedDocumentPageFit,
+  getWindowLockedDocumentFit,
   reportDocumentPageNaturalFit,
+  setWindowLockedDocumentFit,
   type DocumentFitKind,
 } from './document-page-fit-shared'
 
@@ -32,36 +34,10 @@ function fitRecordToCssVars(fit: DocumentPageFitRecord): CSSProperties {
   }
 }
 
-function round1(value: number): number {
-  return Math.round(value * 10) / 10
-}
-
-function readAvailableHeight(box: HTMLElement, boxHeight: number): number {
-  const style = window.getComputedStyle(box)
-  const padY =
-    (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
-  return Math.max(1, boxHeight - padY)
-}
-
-function readContentHeight(box: HTMLElement, inner: HTMLElement | null): number {
-  const previous = box.style.overflow
-  box.style.overflow = 'visible'
-  const height = Math.max(inner?.scrollHeight ?? 0, box.scrollHeight)
-  box.style.overflow = previous
-  return height
-}
-
-function withBox(
-  style: { fontSize: number; lineHeight: number; padding: number; scale: number },
-  boxWidth: number,
-  boxHeight: number,
-): DocumentPageFitRecord {
-  return { ...style, boxWidth, boxHeight }
-}
-
-/** Keep the right pane at the PDF page height; shrink 字号 to fontMin, then scroll if needed. */
+/** Keep the right pane at the PDF page height; 字号 locked to the window bucket. */
 export function useFitDocumentPageContent(
   enabled: boolean,
+  /** Stable identity (fit kind / mode) — must not include page text length. */
   contentKey: string,
   savedFit: DocumentPageFitRecord | null = null,
   onPersistFit?: (fit: DocumentPageFitRecord) => void,
@@ -76,10 +52,14 @@ export function useFitDocumentPageContent(
   persistRef.current = onPersistFit
   const savedFitRef = useRef(savedFit)
   savedFitRef.current = savedFit
+  // contentKey is intentionally unused for remasure — kept for call-site API stability.
+  void contentKey
   const seedFit =
-    resolvePageFitSeed(documentId, pageNumber, savedFit) ?? savedFit ?? null
+    getLastWindowLockedDocumentFit(documentId, fitKind) ??
+    resolvePageFitSeed(documentId, pageNumber, savedFit) ??
+    savedFit ??
+    null
   const measuredFitRef = useRef<DocumentPageFitRecord | null>(seedFit)
-  const measuringRef = useRef(false)
   // First paint uses the session/Markdown seed so remounts do not flash the CSS default.
   const fitStyleRef = useRef<CSSProperties | undefined>(
     seedFit ? fitRecordToCssVars(seedFit) : undefined,
@@ -99,20 +79,82 @@ export function useFitDocumentPageContent(
       if (documentId && pageNumber > 0) {
         setCachedPageFit(documentId, pageNumber, next)
       }
+      if (documentId) {
+        setWindowLockedDocumentFit(documentId, fitKind, next)
+      }
+      if (documentId && pageNumber > 0) {
+        reportDocumentPageNaturalFit({
+          documentId,
+          pageNumber,
+          kind: fitKind,
+          fontSize: next.fontSize,
+          caps,
+        })
+      }
       if (persist && (!previous || !isSameDocumentPageFit(previous, next))) {
         persistRef.current?.(next)
       }
     }
 
+    const pinFitToTop = (scale: number) => {
+      const inner = box.querySelector('.tm-translation-doc-fit') as HTMLElement | null
+      box.scrollTop = 0
+      if (!inner) return
+      inner.style.marginBottom = `${resolveDocumentPageFitCollapseMargin(inner.scrollHeight, scale)}px`
+    }
+
+    const previousBucketFor = () => {
+      const measured = measuredFitRef.current
+      return measured && measured.boxWidth > 0
+        ? resolveDocumentPageFitWidthBucket(measured.boxWidth)
+        : null
+    }
+
+    const applyExistingLock = (
+      boxWidth: number,
+      boxHeight: number,
+      persist = false,
+    ): boolean => {
+      if (!documentId) return false
+      const lock = getWindowLockedDocumentFit(
+        documentId,
+        fitKind,
+        boxWidth,
+        previousBucketFor(),
+      )
+      if (!lock) return false
+      const applied: DocumentPageFitRecord = { ...lock, boxWidth, boxHeight }
+      applyDocumentPageFitVars(box, applied)
+      measuredFitRef.current = applied
+      fitStyleRef.current = fitRecordToCssVars(applied)
+      if (pageNumber > 0) setCachedPageFit(documentId, pageNumber, applied)
+      pinFitToTop(applied.scale)
+      if (persist) persistRef.current?.(applied)
+      return true
+    }
+
     const freezeAppliedFit = () => {
-      // Mid-scroll / neighbor rows: keep the last applied type frozen.
+      if (box.clientWidth > 0 && applyExistingLock(box.clientWidth, box.clientHeight)) {
+        return
+      }
       const base =
         measuredFitRef.current ??
-        resolvePageFitSeed(documentId, pageNumber, savedFitRef.current)
-      if (base) {
+        resolvePageFitSeed(documentId, pageNumber, savedFitRef.current) ??
+        (documentId ? getSharedDocumentPageFit(documentId, fitKind) : null)
+      if (!base) return
+      if ('boxWidth' in base && typeof base.boxWidth === 'number' && base.boxWidth > 0) {
         applyDocumentPageFitVars(box, base)
-        measuredFitRef.current = base
+        measuredFitRef.current = base as DocumentPageFitRecord
+        pinFitToTop(base.scale)
+        return
       }
+      const boxWidth = box.clientWidth
+      const boxHeight = box.clientHeight
+      if (boxWidth < 1 || boxHeight < 1) return
+      const locked = resolveDocumentPageLockedFit(boxWidth, boxHeight, caps, null)
+      applyDocumentPageFitVars(box, locked)
+      measuredFitRef.current = locked
+      pinFitToTop(locked.scale)
     }
 
     if (!enabled) {
@@ -123,7 +165,6 @@ export function useFitDocumentPageContent(
     }
 
     let frame = 0
-    // Seed from session cache / disk only when we have no measurement yet.
     if (!measuredFitRef.current) {
       measuredFitRef.current = resolvePageFitSeed(
         documentId,
@@ -132,146 +173,76 @@ export function useFitDocumentPageContent(
       )
     }
 
-    const applyMeasured = (
-      natural: { fontSize: number; lineHeight: number; padding: number; scale: number },
-      boxWidth: number,
-      boxHeight: number,
-    ) => {
-      if (documentId && pageNumber > 0) {
-        // Contribute to the document median for future first paints only —
-        // do not live-update this page when neighbors report denser fits.
-        reportDocumentPageNaturalFit({
-          documentId,
-          pageNumber,
-          kind: fitKind,
-          fontSize: natural.fontSize,
-          caps,
-        })
-      }
-      commit(withBox(natural, boxWidth, boxHeight))
+    const readAvailableHeight = (boxHeight: number): number => {
+      const style = window.getComputedStyle(box)
+      return resolveDocumentPageFitAvailableHeight(
+        boxHeight,
+        Number.parseFloat(style.paddingTop) || 0,
+        Number.parseFloat(style.paddingBottom) || 0,
+      )
     }
 
-    const measure = () => {
-      if (cancelled) return
-      const boxHeight = box.clientHeight
-      const boxWidth = box.clientWidth
-      if (boxHeight < 1 || boxWidth < 1) return
+    const measureOverflowScale = (availableHeight: number): number => {
+      const inner = box.querySelector('.tm-translation-doc-fit') as HTMLElement | null
+      const contentHeight = inner?.scrollHeight ?? box.scrollHeight
+      return resolveDocumentPageFitScale(contentHeight, availableHeight)
+    }
 
-      const previousBucket = measuredFitRef.current
-        ? resolveDocumentPageFitWidthBucket(measuredFitRef.current.boxWidth)
-        : null
-      // Two-bucket caps: default window vs maximized (no continuous width steps).
-      const widthCaps = resolveDocumentPageFitCapsForWidth(boxWidth, caps, previousBucket)
-      measuringRef.current = true
-      const inner = box.firstElementChild as HTMLElement | null
-      const availableHeight = readAvailableHeight(box, boxHeight)
-      // Start from previous size — resetting to fontMax every pass caused
-      // visible 字号 jitter (large → small).
+    const resolveScaleForLocked = (
+      locked: DocumentPageFitRecord,
+      availableHeight: number,
+    ): number => {
+      // Pass 1 at scale=1 (caller already applied). Pass 2 after width expands with
+      // the candidate scale — content shortens, so raise scale to avoid over-shrink.
+      const first = Math.max(measureOverflowScale(availableHeight), DOCUMENT_FIT_SCALE_MIN)
+      if (first >= 0.999) return 1
+      applyDocumentPageFitVars(box, { ...locked, scale: first })
+      const second = Math.max(measureOverflowScale(availableHeight), first)
+      return Math.min(1, second)
+    }
+
+    const measureAndLock = (boxWidth: number, boxHeight: number) => {
       const previous = measuredFitRef.current
-      const shared = documentId ? getSharedDocumentPageFit(documentId, fitKind) : null
-      const start = previous
-        ? {
-            fontSize: Math.max(
-              widthCaps.fontMin,
-              Math.min(widthCaps.fontMax, round1(previous.fontSize)),
-            ),
-            lineHeight: previous.lineHeight,
-            padding: Math.max(
-              widthCaps.padMin,
-              Math.min(widthCaps.padMax, Math.round(previous.padding)),
-            ),
-          }
-        : shared
-          ? {
-              fontSize: Math.max(
-                widthCaps.fontMin,
-                Math.min(widthCaps.fontMax, shared.fontSize),
-              ),
-              lineHeight: shared.lineHeight,
-              padding: Math.max(widthCaps.padMin, Math.min(widthCaps.padMax, shared.padding)),
-            }
-          : documentPageFitReset(widthCaps)
-      applyDocumentPageFitVars(box, { ...start, scale: 1 })
-      let nextType = { ...start }
-      const height = readContentHeight(box, inner)
-      if (height > availableHeight + 1) {
-        // Cold start only may derive from fontMax. With a previous/shared size,
-        // only tighten downward — resolveDocumentPageFit restarts from fontMax
-        // and caused a visible up→down flash after maximize.
-        if (!previous) {
-          nextType = resolveDocumentPageFit(height, availableHeight, widthCaps)
-          applyDocumentPageFitVars(box, { ...nextType, scale: 1 })
-        }
-        for (let step = 0; step < 4; step += 1) {
-          const fittedHeight = readContentHeight(box, inner)
-          if (fittedHeight <= availableHeight + 1) break
-          const tighter = tightenDocumentPageFit(
-            nextType,
-            fittedHeight,
-            availableHeight,
-            widthCaps,
-          )
-          if (
-            tighter.fontSize === nextType.fontSize &&
-            tighter.lineHeight === nextType.lineHeight &&
-            tighter.padding === nextType.padding
-          ) {
-            break
-          }
-          nextType = tighter
-          applyDocumentPageFitVars(box, { ...nextType, scale: 1 })
-        }
-      }
+      const seed =
+        previous ??
+        getWindowLockedDocumentFit(documentId, fitKind, boxWidth, previousBucketFor()) ??
+        resolvePageFitSeed(documentId, pageNumber, savedFitRef.current)
+      const previousWidth = seed?.boxWidth ?? previous?.boxWidth ?? null
+      const locked = resolveDocumentPageLockedFit(boxWidth, boxHeight, caps, previousWidth)
+      const availableHeight = readAvailableHeight(boxHeight)
+      const canReuse = Boolean(seed && canReuseDocumentPageFit(seed, boxWidth, boxHeight, caps))
 
-      let scale = 1
-      const overflowHeight = readContentHeight(box, inner)
-      if (overflowHeight > availableHeight + 1) {
-        scale = resolveDocumentPageFitScale(overflowHeight, availableHeight)
-      }
-      measuringRef.current = false
-      applyMeasured({ ...nextType, scale }, boxWidth, boxHeight)
+      // Locked 字号 first (scale=1), then overflow scale for this window bucket.
+      applyDocumentPageFitVars(box, { ...locked, scale: 1 })
+      const scale = resolveScaleForLocked(locked, availableHeight)
+      commit({ ...locked, scale }, canReuse ? Boolean(previous) : true)
+      pinFitToTop(scale)
+    }
+
+    const applyLockedForBox = (boxWidth: number, boxHeight: number) => {
+      // Same window bucket → reuse locked 字号/scale. Never remasure on page flip.
+      if (applyExistingLock(boxWidth, boxHeight)) return
+      measureAndLock(boxWidth, boxHeight)
     }
 
     const start = () => {
       const boxWidth = box.clientWidth
       const boxHeight = box.clientHeight
       if (boxHeight < 1 || boxWidth < 1) {
-        frame = window.requestAnimationFrame(measure)
+        frame = window.requestAnimationFrame(start)
         return
       }
-      const reusable =
-        measuredFitRef.current ??
-        resolvePageFitSeed(documentId, pageNumber, savedFitRef.current)
-      if (reusable && canReuseDocumentPageFit(reusable, boxWidth, boxHeight, caps)) {
-        if (documentId && pageNumber > 0) {
-          reportDocumentPageNaturalFit({
-            documentId,
-            pageNumber,
-            kind: fitKind,
-            fontSize: reusable.fontSize,
-            caps,
-          })
-        }
-        // Reuse the page's own fit — do not pull toward a live shared median
-        // (that rewritten 字号 after every scroll settle).
-        commit(withBox(reusable, boxWidth, boxHeight), Boolean(measuredFitRef.current))
-        return
-      }
-      // Cross default↔maximized: one-shot remap, then tighten only if still tall.
-      if (
-        reusable &&
-        shouldRemeasureDocumentPageFitForWidth(reusable.boxWidth, boxWidth)
-      ) {
-        const remapped = {
-          ...reusable,
-          ...scaleDocumentPageFitForBox(reusable, boxWidth, boxHeight, caps),
-          boxWidth,
-          boxHeight,
-        }
-        measuredFitRef.current = remapped
-        applyDocumentPageFitVars(box, remapped)
-      }
-      measure()
+      if (applyExistingLock(boxWidth, boxHeight)) return
+      // Two frames: first paints locked type, second refines overflow scale once
+      // for this window bucket. Later page flips hit applyExistingLock above.
+      measureAndLock(boxWidth, boxHeight)
+      frame = window.requestAnimationFrame(() => {
+        if (cancelled) return
+        const width = box.clientWidth
+        const height = box.clientHeight
+        if (width < 1 || height < 1) return
+        measureAndLock(width, height)
+      })
     }
 
     if (deferMeasure) {
@@ -280,42 +251,42 @@ export function useFitDocumentPageContent(
       start()
     }
 
-    const observer = new ResizeObserver(() => {
-      if (cancelled || measuringRef.current) return
+    const onBoxGeometryChange = () => {
+      if (cancelled) return
       const boxWidth = box.clientWidth
       const boxHeight = box.clientHeight
       if (boxHeight < 1 || boxWidth < 1) return
       const measured = measuredFitRef.current
-      if (!measured || measured.boxHeight < 1) {
-        measure()
+      if (!measured || measured.boxWidth < 1) {
+        applyLockedForBox(boxWidth, boxHeight)
         return
       }
       if (isNegligibleDocumentFitBoxChange(measured, boxWidth, boxHeight)) return
-      // Only default ↔ maximized crosses remapping 字号.
+      // Only default ↔ maximized remaps 字号; height-only / page flips keep type.
       if (shouldRemeasureDocumentPageFitForWidth(measured.boxWidth, boxWidth)) {
-        const remapped = {
-          ...measured,
-          ...scaleDocumentPageFitForBox(measured, boxWidth, boxHeight, caps),
-          boxWidth,
-          boxHeight,
+        // New bucket: prefer an existing lock for that bucket, else measure once.
+        if (!applyExistingLock(boxWidth, boxHeight, true)) {
+          measureAndLock(boxWidth, boxHeight)
         }
-        measuredFitRef.current = remapped
-        applyDocumentPageFitVars(box, remapped)
-        measure()
         return
       }
-      const scaled = scaleDocumentPageFitForBox(measured, boxWidth, boxHeight, caps)
-      measuredFitRef.current = { ...measured, ...scaled, boxWidth, boxHeight }
+      measuredFitRef.current = { ...measured, boxWidth, boxHeight }
       applyDocumentPageFitVars(box, measuredFitRef.current)
-    })
+      pinFitToTop(measuredFitRef.current.scale)
+    }
+
+    const observer = new ResizeObserver(onBoxGeometryChange)
     observer.observe(box)
+    window.addEventListener('resize', onBoxGeometryChange)
 
     return () => {
       cancelled = true
       if (frame) window.cancelAnimationFrame(frame)
       observer.disconnect()
+      window.removeEventListener('resize', onBoxGeometryChange)
     }
-  }, [caps, contentKey, deferMeasure, documentId, enabled, fitKind, pageNumber])
+    // pageNumber / contentKey omitted on purpose — flips must not remasure 字号.
+  }, [caps, deferMeasure, documentId, enabled, fitKind, pageNumber])
 
   return { boxRef, fitStyle: fitStyleRef.current }
 }

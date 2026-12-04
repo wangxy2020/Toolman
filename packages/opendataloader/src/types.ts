@@ -4,10 +4,27 @@ export type PdfParserBackend = 'builtin' | 'opendataloader'
 /** Shared consumer profiles for document parsing. */
 export type DocumentParseProfile = 'knowledge' | 'chat' | 'translation' | 'metadata'
 
+/** Mirrors @toolman/shared PdfLayoutBlock (PDF points, bottom-left origin). */
+export interface DocumentPageLayoutBlock {
+  text: string
+  x: number
+  y: number
+  width?: number
+  height?: number
+  pageWidth: number
+  pageHeight: number
+  fontSize?: number
+  fontWeight?: number
+  align?: 'left' | 'center' | 'right'
+  indentLevel?: number
+}
+
 export interface DocumentPageText {
   pageNumber: number
   text: string
   markdown?: string
+  /** Digital pdf.js or Hybrid ODL JSON geometry (PDF points). */
+  blocks?: DocumentPageLayoutBlock[]
   /** Set when OCR/ODL collapse left mostly blank or noise after salvage. */
   isBlankOrNoise?: boolean
   /** Anomaly reasons from the data interceptor (if any). */

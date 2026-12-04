@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { buildProfileConvertOptions, appendOdlHybridCliArgs } from './profiles.js'
 import { parseOpenDataLoaderOutput, findOutputFileForTest } from './parse-output.js'
+import { extractLayoutBlocksFromOdlJson } from './odl-json-layout.js'
 import { splitPdfPagesByMarkers } from './page-markers.js'
 
 describe('buildProfileConvertOptions', () => {
@@ -19,6 +20,7 @@ describe('buildProfileConvertOptions', () => {
     })
     expect(options.pages).toBe('2-4')
     expect(options.format).toContain('text')
+    expect(options.format).toContain('json')
   })
 
   it('applies hybrid OCR options when configured', () => {
@@ -30,15 +32,49 @@ describe('buildProfileConvertOptions', () => {
       timeoutMs: 600_000,
     }
     const options = buildProfileConvertOptions('knowledge', { odlHybrid: hybrid })
-    expect(options.hybrid).toBe('hancom-ai')
+    // Vendored CLI only accepts off|docling-fast — coerce legacy hancom-ai.
+    expect(options.hybrid).toBe('docling-fast')
     expect(options.hybridMode).toBe('full')
     expect(options.hybridUrl).toBe('http://localhost:5002')
     expect(options.hybridFallback).toBe(true)
     expect(options.hybridTimeout).toBe('600000')
-    expect(appendOdlHybridCliArgs(hybrid)).toEqual([
-      '--hybrid-hancom-ai-ocr-strategy',
-      'force',
-    ])
+    // Unknown --hybrid-hancom-ai-ocr-strategy used to cause CLI exit 2.
+    expect(appendOdlHybridCliArgs(hybrid)).toEqual([])
+  })
+
+  it('coerces hybrid-mode auto→full for force OCR / docling-fast (scan triage bug)', () => {
+    const forced = buildProfileConvertOptions('knowledge', {
+      odlHybrid: {
+        backend: 'docling-fast',
+        url: 'http://localhost:5002',
+        mode: 'auto',
+        hancomAiOcrStrategy: 'force',
+      },
+    })
+    expect(forced.hybrid).toBe('docling-fast')
+    expect(forced.hybridMode).toBe('full')
+
+    const doclingAutoStrategy = buildProfileConvertOptions('knowledge', {
+      odlHybrid: {
+        backend: 'docling-fast',
+        url: 'http://localhost:5002',
+        mode: 'auto',
+        hancomAiOcrStrategy: 'auto',
+      },
+    })
+    expect(doclingAutoStrategy.hybridMode).toBe('full')
+
+    const hancomSmart = buildProfileConvertOptions('knowledge', {
+      odlHybrid: {
+        backend: 'hancom-ai',
+        url: 'http://localhost:5002',
+        mode: 'auto',
+        hancomAiOcrStrategy: 'auto',
+      },
+    })
+    // hancom-ai + strategy auto may keep triage; backend still coerced for CLI.
+    expect(hancomSmart.hybrid).toBe('docling-fast')
+    expect(hancomSmart.hybridMode).toBe('auto')
   })
 })
 
@@ -116,6 +152,53 @@ describe('parseOpenDataLoaderOutput', () => {
     expect(parsed.pages[0]?.markdown).toBe(prose)
   })
 
+  it('attaches Hybrid JSON bounding boxes as page layout blocks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'toolman-odl-bbox-'))
+    const sourcePath = join(dir, 'sample.pdf')
+    writeFileSync(join(dir, 'sample.txt'), '【第 1 页】\nPOLICY\nBody clause', 'utf8')
+    writeFileSync(
+      join(dir, 'sample.json'),
+      JSON.stringify({
+        'file name': 'sample.pdf',
+        'number of pages': 1,
+        width: 595,
+        height: 842,
+        kids: [
+          {
+            type: 'heading',
+            'page number': 1,
+            'bounding box': [100, 780, 300, 810],
+            content: 'POLICY',
+          },
+          {
+            type: 'paragraph',
+            'page number': 1,
+            'bounding box': [72, 700, 500, 740],
+            content: 'Body clause',
+          },
+        ],
+      }),
+      'utf8',
+    )
+
+    const parsed = parseOpenDataLoaderOutput({ sourcePath, outputDir: dir })
+    expect(parsed.pages[0]?.blocks).toHaveLength(2)
+    expect(parsed.pages[0]?.blocks?.[0]).toMatchObject({
+      text: 'POLICY',
+      x: 100,
+      y: 780,
+      width: 200,
+      height: 30,
+      pageWidth: 595,
+      pageHeight: 842,
+    })
+    expect(parsed.pages[0]?.blocks?.[1]).toMatchObject({
+      text: 'Body clause',
+      x: 72,
+      y: 700,
+    })
+  })
+
   it('does not assign all page markers to page 1 on full-document parse', () => {
     const dir = mkdtempSync(join(tmpdir(), 'toolman-odl-markers-'))
     const sourcePath = join(dir, 'sample.pdf')
@@ -143,5 +226,51 @@ describe('splitPdfPagesByMarkers', () => {
     expect(
       splitPdfPagesByMarkers('【第 1 页/3】\nA\n\n【第 2 页/3】\nB').map((page) => page.pageNumber),
     ).toEqual([1, 2])
+  })
+})
+
+describe('extractLayoutBlocksFromOdlJson', () => {
+  it('walks nested table cells and sorts reading order', () => {
+    const byPage = extractLayoutBlocksFromOdlJson(
+      {
+        kids: [
+          {
+            type: 'table',
+            'page number': 1,
+            'bounding box': [50, 100, 400, 400],
+            rows: [
+              {
+                type: 'table row',
+                cells: [
+                  {
+                    kids: [
+                      {
+                        type: 'paragraph',
+                        'page number': 1,
+                        'bounding box': [200, 200, 300, 220],
+                        content: 'Right cell',
+                      },
+                    ],
+                  },
+                  {
+                    kids: [
+                      {
+                        type: 'paragraph',
+                        'page number': 1,
+                        'bounding box': [60, 300, 160, 320],
+                        content: 'Top cell',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      595,
+      842,
+    )
+    expect(byPage.get(1)?.map((block) => block.text)).toEqual(['Top cell', 'Right cell'])
   })
 })

@@ -7,9 +7,11 @@ import {
 } from './document-ocr-ollama-ndjson'
 
 describe('document-ocr-ollama-ndjson', () => {
-  it('caps glm-ocr decode length so pages cannot run to 8192 looping tokens', () => {
-    expect(buildOllamaOcrGenerateOptions().num_predict).toBeLessThanOrEqual(384)
-    expect(buildOllamaOcrGenerateOptions().num_ctx).toBeLessThanOrEqual(4096)
+  it('caps glm-ocr decode length but leaves room for a full dense page', () => {
+    const { num_predict, num_ctx } = buildOllamaOcrGenerateOptions()
+    expect(num_predict).toBeGreaterThanOrEqual(1536)
+    expect(num_predict).toBeLessThan(8192)
+    expect(num_ctx).toBeGreaterThan(num_predict)
     expect(buildOllamaOcrGenerateOptions(true).num_predict).toBeLessThan(
       buildOllamaOcrGenerateOptions().num_predict,
     )

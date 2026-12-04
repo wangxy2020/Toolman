@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PdfLayoutBlockSchema } from '../pdf-layout-block.js'
 import { UuidSchema } from './base.js'
 
 export const WorkspaceSettingsSchema = z
@@ -159,6 +160,11 @@ export const TranslationDocumentParsePagesInputSchema = z.object({
   fullDocument: z.boolean().optional(),
   /** OCR backfill only — read ODL cache, run vision OCR on empty pages in range. */
   ocrBackfillOnly: z.boolean().optional(),
+  /**
+   * With ocrBackfillOnly: always run vision OCR on these pages (renderer already judged them
+   * incomplete), even when the cached local ODL shell passes the main-process usable gate.
+   */
+  ocrPages: z.array(z.number().int().positive()).max(200).optional(),
   /** Full-document ODL via hybrid server when local ODL produced no markdown (scanned PDFs). */
   odlHybridBackfill: z.boolean().optional(),
   /** Local ODL warm only — no Hybrid (fast scan detection). */
@@ -180,6 +186,8 @@ export const TranslationDocumentPageSchema = z.object({
   pageNumber: z.number().int().positive(),
   text: z.string(),
   markdown: z.string().optional(),
+  /** Digital PDF native text-layer geometry (PDF points). Absent for OCR pages. */
+  blocks: z.array(PdfLayoutBlockSchema).optional(),
 })
 
 export const TranslationDocumentParsePagesOutputSchema = z.object({
@@ -195,6 +203,19 @@ export const TranslationDocumentParsePagesOutputSchema = z.object({
   /** Local ODL had no text — Hybrid OCR was used or will be used for this PDF. */
   odlScanDetected: z.boolean().optional(),
 })
+
+/** Progressive OCR page push — UI can paint before the batch IPC resolves. */
+export const TranslationDocumentParsePageStreamEventSchema = z.object({
+  path: z.string().min(1),
+  pageNumber: z.number().int().positive(),
+  text: z.string(),
+  markdown: z.string().optional(),
+  blocks: z.array(PdfLayoutBlockSchema).optional(),
+  totalPages: z.number().int().nonnegative().optional(),
+})
+export type TranslationDocumentParsePageStreamEvent = z.infer<
+  typeof TranslationDocumentParsePageStreamEventSchema
+>
 
 export const TranslationDocumentRenderPageInputSchema = z.object({
   path: z.string().min(1),

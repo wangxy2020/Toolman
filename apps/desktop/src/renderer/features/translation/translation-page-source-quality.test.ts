@@ -4,6 +4,7 @@ import {
   gfmTablesToHtml,
   hasGfmTableMarkup,
   hasVisibleParsePreviewBody,
+  htmlDataTableToPipeMarkdown,
   htmlPreviewToVisibleText,
   isLayoutGfmTable,
   isLayoutHtmlTable,
@@ -102,6 +103,23 @@ describe('isRichMarkdownPreview', () => {
     expect(usesDocumentPageTableFit(html)).toBe(true)
     expect(isRichMarkdownPreview(html, html)).toBe(true)
     expect(htmlPreviewToVisibleText(html)).toContain('Time for Completion')
+  })
+
+  it('keeps single-cell prose rows when converting HTML data tables to pipes', () => {
+    const html = [
+      '<table>',
+      '<tr><td>We refer to the transport of the transformer to Bukoba site.</td></tr>',
+      '<tr><th>Claim Item</th><th>Amount Claimed (TZS)</th></tr>',
+      '<tr><td>Vehicle Detention</td><td>21,509,090.91</td></tr>',
+      '<tr><td>Empty Trailer to Bukoba</td><td>36,400,000.00</td></tr>',
+      '<tr><td>Accordingly we request TANESCO to review and confirm this claim.</td></tr>',
+      '</table>',
+    ].join('')
+    const pipes = htmlDataTableToPipeMarkdown(html)
+    expect(pipes).toContain('We refer to the transport')
+    expect(pipes).toContain('Accordingly we request TANESCO')
+    expect(pipes).toContain('|Claim Item|Amount Claimed (TZS)|')
+    expect(pipes).toContain('|Vehicle Detention|21,509,090.91|')
   })
 
   it('flattens ODL layout tables instead of rendering a crushed rich grid', () => {
@@ -252,9 +270,23 @@ describe('sanitizeDocumentPreviewHtml', () => {
     expect(sanitized).toContain('<table')
     expect(sanitized).toContain('tm-translation-doc-table-wrap')
     expect(sanitized).toContain('tm-translation-doc-table')
+    expect(sanitized).toContain('tm-translation-doc-table--flow')
     expect(sanitized).toContain('OK')
     expect(sanitized).not.toContain('script')
     expect(sanitized).not.toContain('onclick')
+  })
+
+  it('strips svg/form/data-URI sinks that regex HTML previews used to keep', () => {
+    const html =
+      '<p>Safe</p><svg onload="alert(1)"></svg><form action="javascript:alert(1)"></form>' +
+      '<a href="data:text/html,x">x</a><img src="vbscript:msgbox(1)">'
+    const sanitized = sanitizeDocumentPreviewHtml(html)
+    expect(sanitized).toContain('Safe')
+    expect(sanitized).not.toMatch(/<svg\b/i)
+    expect(sanitized).not.toMatch(/<form\b/i)
+    expect(sanitized).not.toMatch(/javascript:/i)
+    expect(sanitized).not.toMatch(/data:/i)
+    expect(sanitized).not.toMatch(/vbscript:/i)
   })
 
   it('strips table width and font-size hints that crush or inflate columns', () => {

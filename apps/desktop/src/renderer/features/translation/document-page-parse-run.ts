@@ -9,7 +9,10 @@ import {
   withTimeout,
 } from './document-page-parse-helpers'
 import type { DocumentPageRefs, DocumentPageSetters, DocumentPageState } from './document-page-types'
-import { NO_VALID_PAGE_TEXT } from './translation-page-source-quality'
+import {
+  hasUsableParsePreviewContent,
+  NO_VALID_PAGE_TEXT,
+} from './translation-page-source-quality'
 
 export async function runOdlProgressiveParse(args: {
   filePath: string
@@ -25,7 +28,12 @@ export async function runOdlProgressiveParse(args: {
   commitTotalPages: (incoming: number) => void
   applyParseResults: (
     pageNumbers: number[],
-    pagesData: Array<{ pageNumber: number; text?: string; markdown?: string }>,
+    pagesData: Array<{
+      pageNumber: number
+      text?: string
+      markdown?: string
+      blocks?: import('@toolman/shared').PdfLayoutBlock[]
+    }>,
     options?: { emptyAsParsing?: boolean; previewLenient?: boolean },
   ) => number[]
   /** Queue glm-ocr for pages ODL+Hybrid left empty — must not mark them exhausted first. */
@@ -48,6 +56,7 @@ export async function runOdlProgressiveParse(args: {
   } = args
 
   const allEmptyPages: number[] = []
+  let scanDetected = false
   try {
     const total = refs.totalPagesRef.current || refs.pagesRef.current.length
     setters.setHybridBackfillRunning(true)
@@ -94,16 +103,27 @@ export async function runOdlProgressiveParse(args: {
 
       const data = TranslationDocumentParsePagesOutputSchema.parse(result.data)
       commitTotalPages(data.totalPages)
-      if (data.odlScanDetected) skipLocalWarm = true
+      if (data.odlScanDetected) {
+        skipLocalWarm = true
+        scanDetected = true
+      }
 
       // Always paint each progressive batch as soon as it returns. Do not jump to a
       // fullDocument read after the probe: the probe already seeded a 2-page cache
       // entry, so fullDocument returned instantly with only pages 1–2, marked the
       // rest empty, and stopped the status spinner while later pages stayed blank.
-      const emptyInBatch = applyParseResults(batchPageNumbers, data.pages, {
-        emptyAsParsing: true,
-        previewLenient: true,
-      })
+      // Chunk so 10× dense OCR pages cannot freeze the renderer in one tick (stream
+      // events may already have painted some pages — re-apply is idempotent).
+      const emptyInBatch = await applyParseResultsInChunks(
+        batchPageNumbers,
+        data.pages,
+        applyParseResults,
+        {
+          emptyAsParsing: true,
+          previewLenient: true,
+          shouldAbort: () => generation !== refs.generationRef.current,
+        },
+      )
       allEmptyPages.push(...emptyInBatch)
 
       // Page-range hybrid failed — fall back to one full-document Hybrid run (known good for scans).
@@ -210,9 +230,45 @@ export async function runOdlProgressiveParse(args: {
       refs.hybridBackfillRunningRef.current = false
       setters.setOdlWarmRunning(false)
       setters.setHybridBackfillRunning(false)
-      const needOcr = [...new Set(allEmptyPages)].filter((pageNumber) => {
+      // Empty pages + sparse local shells that previewLenient marked "parsed".
+      // Hybrid often fails (CLI exit 2 / pages=0); without OCR those stay incomplete.
+      // Scan PDFs: demote mid-density local shells to empty so queueOcrBackfill accepts them
+      // once (keeps display text for restore if OCR fails).
+      if (scanDetected) {
+        // Only demote pages that fail the shared usable-preview gate (24 Latin /
+        // 12 CJK). Do not re-empty mid-length Hybrid shells that already qualify.
+        const demoted = refs.pagesRef.current.map((page) => {
+          if (page.status !== 'parsed' && page.status !== 'error') return page
+          if (hasUsableParsePreviewContent(page.translatedText, page.parsedMarkdown)) {
+            return page
+          }
+          return { ...page, status: 'empty' as const, error: NO_VALID_PAGE_TEXT }
+        })
+        refs.pagesRef.current = demoted
+        setters.setPages(demoted)
+      }
+      const needOcr = [
+        ...new Set([
+          ...allEmptyPages,
+          ...refs.pagesRef.current
+            .filter((page) => {
+              if (page.status === 'empty') return true
+              if (page.status === 'error') return true
+              return (
+                page.status === 'parsed' &&
+                !hasUsableParsePreviewContent(page.translatedText, page.parsedMarkdown)
+              )
+            })
+            .map((page) => page.pageNumber),
+        ]),
+      ].filter((pageNumber) => {
         const page = refs.pagesRef.current.find((item) => item.pageNumber === pageNumber)
-        return page?.status === 'empty' && !(page.sourceText ?? '').trim()
+        if (!page) return false
+        if (page.status === 'empty' || page.status === 'error') return true
+        return (
+          page.status === 'parsed' &&
+          !hasUsableParsePreviewContent(page.translatedText, page.parsedMarkdown)
+        )
       })
       if (needOcr.length > 0) onPagesNeedOcr?.(needOcr)
     }

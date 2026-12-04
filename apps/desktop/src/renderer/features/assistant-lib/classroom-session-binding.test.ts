@@ -187,6 +187,96 @@ describe('ensureActiveClassroomChatSession', () => {
     expect(deleteSession).toHaveBeenCalledWith('course')
   })
 
+  it('does not attach an orphan to a different empty course assistant', async () => {
+    const orphan = session({
+      id: 'orphan',
+      title: '开始上课…',
+      assistantId: 'class-a',
+      messageCount: 3,
+    })
+    const otherEmpty = session({
+      id: 'course-b',
+      title: '别的课',
+      assistantId: 'class-b',
+      metadata: assistantLibSessionMetadataPatch(null, {
+        presetId: 'open',
+        courseName: '别的课',
+      }),
+      messageCount: 0,
+    })
+    const updateSession = vi.fn(async () => orphan)
+    const deleteSession = vi.fn(async () => true)
+
+    const result = await healClassroomChatOrphans({
+      classroomAssistantId: 'class-a',
+      sessions: [orphan, otherEmpty],
+      updateSession,
+      deleteSession,
+    })
+
+    expect(result).toEqual({ healed: false })
+    expect(updateSession).not.toHaveBeenCalled()
+    expect(deleteSession).not.toHaveBeenCalled()
+  })
+
+  it('heals every matching orphan/empty-course pair in one pass', async () => {
+    const orphanA = session({
+      id: 'orphan-a',
+      title: '开始上课…',
+      assistantId: 'class-a',
+      messageCount: 2,
+    })
+    const orphanB = session({
+      id: 'orphan-b',
+      title: '开始上课…',
+      assistantId: 'class-b',
+      messageCount: 2,
+    })
+    const courseA = session({
+      id: 'course-a',
+      title: '课A',
+      assistantId: 'class-a',
+      metadata: assistantLibSessionMetadataPatch(null, {
+        presetId: 'open',
+        courseName: '课A',
+      }),
+      messageCount: 0,
+    })
+    const courseB = session({
+      id: 'course-b',
+      title: '课B',
+      assistantId: 'class-b',
+      metadata: assistantLibSessionMetadataPatch(null, {
+        presetId: 'open',
+        courseName: '课B',
+      }),
+      messageCount: 0,
+    })
+    const updateSession = vi.fn(async (id: string) =>
+      id === 'orphan-a' ? orphanA : orphanB,
+    )
+    const deleteSession = vi.fn(async () => true)
+
+    const result = await healClassroomChatOrphans({
+      classroomAssistantId: 'class-a',
+      sessions: [orphanA, orphanB, courseA, courseB],
+      updateSession,
+      deleteSession,
+    })
+
+    expect(result.healed).toBe(true)
+    expect(deleteSession).toHaveBeenCalledWith('course-a')
+    expect(deleteSession).toHaveBeenCalledWith('course-b')
+    expect(updateSession).toHaveBeenCalledWith(
+      'orphan-a',
+      expect.objectContaining({ title: '课A' }),
+    )
+    expect(updateSession).toHaveBeenCalledWith(
+      'orphan-b',
+      expect.objectContaining({ title: '课B' }),
+    )
+  })
+
   it('never deletes a course that already has messages', async () => {
     const orphan = session({
       id: 'orphan',

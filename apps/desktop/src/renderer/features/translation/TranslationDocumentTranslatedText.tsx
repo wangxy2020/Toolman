@@ -1,39 +1,119 @@
 import { memo } from 'react'
+import type { PdfLayoutBlock } from '@toolman/shared'
 import {
   buildTranslationDisplayBlocks,
   isNumericDisplayCell,
   isTotalDisplayRow,
+  listItemsNestUnderNumberedSection,
+  resolveTranslationListItemDepth,
   resolveTranslationTableLayoutClass,
 } from './translation-display-blocks'
-import { TranslationDocumentMarkdown } from './TranslationDocumentMarkdown'
-import { hasHtmlMarkup } from './translation-page-source-quality'
+import { layoutBlockStyle, prepareGeometryLayoutBlocks } from './pdf-layout-geometry'
 
 interface Props {
   text: string
+  /** Parse preview uses one EN face; Chinese translate uses one ZH face. */
+  fontLocale?: 'en' | 'zh'
+  /**
+   * Digital PDF native geometry. When present, blocks are positioned inside
+   * the PDF-matched box. OCR / scan pages omit this and keep flow layout.
+   */
+  layoutBlocks?: PdfLayoutBlock[]
 }
 
 /**
  * Dual-pane body renderer shared by parse preview and Chinese translate.
- * Prefer heading / paragraph / table blocks (same as translate). Only use the
- * HTML markdown path when the page already has a real <table>.
+ * Prefer heading / paragraph / list / table blocks. HTML markup is stripped
+ * upstream via prepareBlockDisplayText; rich HTML tables use Markdown only
+ * when card-view could not convert them to pipes.
  */
 export const TranslationDocumentTranslatedText = memo(function TranslationDocumentTranslatedText({
   text,
+  fontLocale = 'en',
+  layoutBlocks,
 }: Props) {
-  // Structure-aware HTML tables (ODL or prior HTML cache) keep the markdown path.
-  // Pipe / GFM / plain prose must NOT go through GFM→HTML — that mixed letter
-  // paragraphs into table cells. Translate already layouts correctly via blocks.
-  if (hasHtmlMarkup(text) && /<table\b/i.test(text)) {
-    return <TranslationDocumentMarkdown text={text} />
-  }
-  if (hasHtmlMarkup(text)) {
-    return <TranslationDocumentMarkdown text={text} />
+  const localeClass =
+    fontLocale === 'zh'
+      ? 'tm-translation-doc-page-card-text--zh'
+      : 'tm-translation-doc-page-card-text--en'
+
+  if (layoutBlocks && layoutBlocks.length > 0) {
+    // Display-only: region mute + dedupe + P0 Mirror roles. Does not change PDF load.
+    const prepared = prepareGeometryLayoutBlocks(layoutBlocks, text)
+    const pageWidth = prepared[0]?.pageWidth ?? layoutBlocks[0]!.pageWidth
+    const pageHeight = prepared[0]?.pageHeight ?? layoutBlocks[0]!.pageHeight
+    return (
+      <div
+        className={[
+          'tm-translation-doc-page-card-text',
+          'tm-translation-doc-page-card-text--geometry',
+          localeClass,
+        ].join(' ')}
+        style={{
+          aspectRatio: pageWidth > 0 && pageHeight > 0 ? `${pageWidth} / ${pageHeight}` : undefined,
+        }}
+      >
+        {prepared.map((block) => {
+          const style = layoutBlockStyle(block)
+          const isHeading = block.role === 'heading'
+          const indentLevel = Math.min(3, Math.max(0, block.indentLevel ?? 0))
+          const nestFromPdf = block.role === 'body' && indentLevel > 0
+          const isMetaRow = block.role === 'meta-row' && Boolean(block.metaRight)
+          return (
+            <div
+              key={`${block.y}-${block.x}-${block.text.slice(0, 24)}`}
+              className={[
+                'tm-translation-doc-layout-block',
+                style.textAlign === 'center' ? 'tm-translation-doc-layout-block--center' : '',
+                style.textAlign === 'right' ? 'tm-translation-doc-layout-block--right' : '',
+                isHeading ? 'tm-translation-doc-layout-block--heading' : '',
+                block.role === 'letter-re' ? 'tm-translation-doc-layout-block--letter-re' : '',
+                block.role === 'letter-subject'
+                  ? 'tm-translation-doc-layout-block--letter-subject'
+                  : '',
+                block.role === 'signature' ? 'tm-translation-doc-layout-block--signature' : '',
+                isMetaRow ? 'tm-translation-doc-layout-block--meta-row' : '',
+                nestFromPdf ? `tm-translation-doc-layout-block--indent-${indentLevel}` : '',
+                block.region === 'header' ? 'tm-doc-page-header' : '',
+                block.region === 'footer' ? 'tm-doc-page-footer' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              style={{
+                left: isMetaRow ? '0%' : style.left,
+                top: style.top,
+                ...(isMetaRow
+                  ? { width: '100%' }
+                  : style.width
+                    ? { width: style.width }
+                    : {}),
+                ...(style.height ? { height: style.height } : {}),
+                ...(style.fontSize ? { fontSize: style.fontSize } : {}),
+                ...(style.fontWeight != null ? { fontWeight: style.fontWeight } : {}),
+                ...(style.lineHeight != null ? { lineHeight: style.lineHeight } : {}),
+                ...(style.whiteSpace && !isMetaRow ? { whiteSpace: style.whiteSpace } : {}),
+                textAlign: isMetaRow ? 'left' : style.textAlign,
+              }}
+            >
+              {isMetaRow ? (
+                <>
+                  <span className="tm-translation-doc-layout-meta-left">{block.text}</span>
+                  <span className="tm-translation-doc-layout-meta-right">{block.metaRight}</span>
+                </>
+              ) : (
+                block.text
+              )}
+            </div>
+          )
+        })}
+      </div>
+    )
   }
 
   const blocks = buildTranslationDisplayBlocks(text)
 
   return (
-    <div className="tm-translation-doc-page-card-text">
+    <div className={['tm-translation-doc-page-card-text', localeClass].join(' ')}>
       {blocks.map((block, index) => {
         if (block.type === 'table') {
           const layoutClass = resolveTranslationTableLayoutClass(block.headers, block.rows)
@@ -86,16 +166,82 @@ export const TranslationDocumentTranslatedText = memo(function TranslationDocume
           )
         }
         if (block.type === 'heading') {
-          const heading = block.text.replace(/^#+\s+/, '').trim()
+          const Tag = block.level === 1 ? 'h1' : block.level === 3 ? 'h3' : 'h2'
           return (
-            <h3 key={index} className="tm-translation-doc-page-heading">
-              {heading}
-            </h3>
+            <Tag
+              key={index}
+              className={`tm-translation-doc-page-heading tm-translation-doc-page-heading--h${block.level}`}
+            >
+              {block.text}
+            </Tag>
+          )
+        }
+        if (block.type === 'list') {
+          const nestArabic = listItemsNestUnderNumberedSection(blocks, index)
+          return (
+            <ul key={index} className="tm-translation-doc-page-list">
+              {block.items.map((item, itemIndex) => {
+                const depth = resolveTranslationListItemDepth(item, {
+                  nestArabicUnderSection: nestArabic,
+                })
+                return (
+                  <li
+                    key={itemIndex}
+                    className={[
+                      'tm-translation-doc-page-list-item',
+                      depth > 0 ? `tm-translation-doc-page-list-item--depth-${depth}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {item}
+                  </li>
+                )
+              })}
+            </ul>
+          )
+        }
+        if (block.type === 'footnote') {
+          return (
+            <p key={index} className="tm-translation-doc-page-footnote">
+              {block.text}
+            </p>
+          )
+        }
+        if (block.type === 'page-header') {
+          return (
+            <div key={index} className="tm-doc-page-header">
+              {block.text.trim()}
+            </div>
+          )
+        }
+        if (block.type === 'page-footer') {
+          return (
+            <div key={index} className="tm-doc-page-footer">
+              {block.text.trim()}
+            </div>
+          )
+        }
+        if (block.type === 'meta-row') {
+          return (
+            <div key={index} className="tm-translation-doc-page-meta-row">
+              <span className="tm-translation-doc-page-meta-row-left">{block.left}</span>
+              <span className="tm-translation-doc-page-meta-row-right">{block.right}</span>
+            </div>
           )
         }
         if (block.type === 'meta') {
+          const emphasis =
+            block.emphasis === 're'
+              ? 'tm-translation-doc-page-meta--re'
+              : block.emphasis === 'subject'
+                ? 'tm-translation-doc-page-meta--subject'
+                : ''
           return (
-            <p key={index} className="tm-translation-doc-page-meta">
+            <p
+              key={index}
+              className={['tm-translation-doc-page-meta', emphasis].filter(Boolean).join(' ')}
+            >
               {block.text.trim()}
             </p>
           )

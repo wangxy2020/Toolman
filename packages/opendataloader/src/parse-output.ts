@@ -1,5 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
+import {
+  extractLayoutBlocksFromOdlJson,
+  resolveOdlJsonPageSize,
+  type OdlJsonDocument,
+} from './odl-json-layout.js'
 import type { DocumentPageText, DocumentParseResult } from './types.js'
 import { formatPdfPageMarker, isPdfPageMarkerOnly, splitPdfPagesByMarkers } from './page-markers.js'
 
@@ -29,27 +34,7 @@ function readTextFile(path: string | null): string {
   return readFileSync(path, 'utf8').trim()
 }
 
-interface JsonPageRecord {
-  pageNumber?: number
-  number?: number
-  width?: number
-  height?: number
-  text?: string
-  content?: string
-}
-
-interface JsonDocumentShape {
-  metadata?: {
-    pageCount?: number
-    page_count?: number
-    pages?: number
-    width?: number
-    height?: number
-  }
-  pages?: JsonPageRecord[]
-  pageCount?: number
-  page_count?: number
-}
+type JsonDocumentShape = OdlJsonDocument
 
 function readJsonDocument(path: string | null): JsonDocumentShape | null {
   if (!path || !existsSync(path)) return null
@@ -70,6 +55,7 @@ function resolveTotalPages(
     json?.metadata?.pageCount ??
     json?.metadata?.page_count ??
     json?.metadata?.pages ??
+    json?.['number of pages'] ??
     json?.pageCount ??
     json?.page_count
   if (typeof fromJson === 'number' && fromJson > 0) return fromJson
@@ -96,17 +82,32 @@ function resolvePageDimensions(json: JsonDocumentShape | null): {
   pageWidth?: number
   pageHeight?: number
 } {
-  const metaWidth = json?.metadata?.width
-  const metaHeight = json?.metadata?.height
-  if (metaWidth && metaHeight) {
-    return { pageWidth: metaWidth, pageHeight: metaHeight }
+  return resolveOdlJsonPageSize(json)
+}
+
+function attachLayoutBlocksFromJson(
+  pages: DocumentPageText[],
+  json: JsonDocumentShape | null,
+  dimensions: { pageWidth?: number; pageHeight?: number },
+): DocumentPageText[] {
+  const byPage = extractLayoutBlocksFromOdlJson(json, dimensions.pageWidth, dimensions.pageHeight)
+  if (byPage.size === 0) return pages
+
+  const next = pages.map((page) => {
+    const blocks = byPage.get(page.pageNumber)
+    if (!blocks?.length) return page
+    return { ...page, blocks }
+  })
+
+  // JSON may carry geometry for pages that only appear in the structure tree.
+  for (const [pageNumber, blocks] of byPage) {
+    if (next.some((page) => page.pageNumber === pageNumber)) continue
+    const text = blocks.map((block) => block.text).join('\n').trim()
+    if (!text) continue
+    next.push({ pageNumber, text, blocks })
   }
 
-  const first = json?.pages?.[0]
-  if (first?.width && first?.height) {
-    return { pageWidth: first.width, pageHeight: first.height }
-  }
-  return {}
+  return next.sort((left, right) => left.pageNumber - right.pageNumber)
 }
 
 function pagesFromJson(json: JsonDocumentShape | null): DocumentPageText[] {
@@ -229,16 +230,17 @@ export function parseOpenDataLoaderOutput(input: {
       : plainFromText.trim() || markdown.trim()
 
   const dimensions = resolvePageDimensions(json)
+  const pagesWithBlocks = attachLayoutBlocksFromJson(pageRecords, json, dimensions)
   const markdownOut =
     markdown.trim() ||
-    pageRecords.map((page) => page.text).join('\n\n').trim() ||
+    pagesWithBlocks.map((page) => page.text).join('\n\n').trim() ||
     plainText
 
   return {
     totalPages,
     plainText,
     markdown: markdownOut,
-    pages: pageRecords,
+    pages: pagesWithBlocks,
     pageWidth: dimensions.pageWidth,
     pageHeight: dimensions.pageHeight,
     jsonPath: jsonPath ?? undefined,

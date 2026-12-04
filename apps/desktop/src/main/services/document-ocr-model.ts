@@ -5,6 +5,7 @@ import {
   enrichProviderModel,
   getModelTypeSupport,
   isOcrVisionModelId,
+  relocateMisplacedOcrHeader,
   type ProviderModel,
 } from '@toolman/shared'
 import { getKnowledgeBaseRepository } from '../db/repos'
@@ -21,12 +22,13 @@ export const gateway = createModelGateway()
 export const OCR_SYSTEM_PROMPT = `You are a high-accuracy OCR engine for document page images.
 Extract ALL visible text exactly as printed, including Chinese, English, numbers, punctuation, and symbols.
 Preserve paragraph breaks, line breaks, table rows, headers, footers, stamps, and list structure.
+Reading order must be top-to-bottom: page header / letterhead first, then body, then footer.
 For tables, keep rows on separate lines and separate columns with tabs when possible.
 Do not summarize, translate, explain, or wrap the output in markdown.
 If a small region is completely unreadable, write [无法识别] for that region only.`
 
 export function buildOcrUserPrompt(pageNumber: number, totalPages: number): string {
-  return `请逐字提取第 ${pageNumber}/${totalPages} 页图片中的全部可见文字，只输出识别结果，不要添加任何说明。`
+  return `请按从上到下的阅读顺序逐字提取第 ${pageNumber}/${totalPages} 页图片中的全部可见文字（页眉/信头在前，正文其次，页脚最后），只输出识别结果，不要添加任何说明。`
 }
 
 /** Whole-document / chat OCR safety cap. Knowledge ingest uses 0 (unlimited leftover pages). */
@@ -179,11 +181,12 @@ function resolveOcrVisionModelUncached(
 }
 
 export function normalizeOcrText(raw: string): string {
-  return raw
+  const stripped = raw
     .trim()
     .replace(/^```(?:markdown|text)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim()
+  return relocateMisplacedOcrHeader(stripped)
 }
 
 /**

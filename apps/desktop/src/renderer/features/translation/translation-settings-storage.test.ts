@@ -23,7 +23,13 @@ describe('normalizeTranslationSettings', () => {
       autoDetectSource: false,
       autoSaveAfterTranslate: true,
       pdfParserBackend: 'opendataloader',
+      assistantId: null,
     })
+  })
+
+  it('keeps a preferred ask-agent id', () => {
+    expect(normalizeTranslationSettings({ assistantId: 'asst-1' }).assistantId).toBe('asst-1')
+    expect(normalizeTranslationSettings({ assistantId: '  ' }).assistantId).toBeNull()
   })
 
   it('treats blank model id as unset', () => {

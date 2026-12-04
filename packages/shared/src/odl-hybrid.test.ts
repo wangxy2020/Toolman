@@ -10,17 +10,38 @@ describe('normalizeOdlHybridSettings', () => {
     expect(
       normalizeOdlHybridSettings({
         enabled: true,
-        backend: 'docling-fast',
+        backend: 'hancom-ai',
         url: 'http://127.0.0.1:5002',
         mode: 'auto',
         hancomAiOcrStrategy: 'auto',
       }),
     ).toEqual({
       enabled: true,
-      backend: 'docling-fast',
+      backend: 'hancom-ai',
       url: 'http://127.0.0.1:5002',
       mode: 'auto',
       hancomAiOcrStrategy: 'auto',
     })
+  })
+
+  it('coerces persisted mode=auto to full when force OCR / docling-fast', () => {
+    expect(
+      normalizeOdlHybridSettings({
+        enabled: true,
+        backend: 'docling-fast',
+        url: 'http://127.0.0.1:5002',
+        mode: 'auto',
+        hancomAiOcrStrategy: 'force',
+      }).mode,
+    ).toBe('full')
+    expect(
+      normalizeOdlHybridSettings({
+        enabled: true,
+        backend: 'docling-fast',
+        url: 'http://127.0.0.1:5002',
+        mode: 'auto',
+        hancomAiOcrStrategy: 'auto',
+      }).mode,
+    ).toBe('full')
   })
 })

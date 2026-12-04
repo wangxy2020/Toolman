@@ -9,6 +9,8 @@ export const DOCUMENT_PAGE_WINDOW_SIZE = DOCUMENT_PAGE_OVERSCAN * 2 + 1
 export const PDF_VIEWER_PAGE_BATCH = 4
 export const DOCUMENT_ROW_PANE_PAD_TOP = 12
 export const DOCUMENT_ROW_GAP = 16
+/** Blank below the last page — same as the gap between dual-pane rows. */
+export const DOCUMENT_LIST_END_PAD = DOCUMENT_ROW_GAP
 export const MIN_MEASURED_ROW_HEIGHT = 48
 
 export function estimateDocumentPageBodyHeight(pageBoxWidth: number, pageAspect: number | null): number {
@@ -104,9 +106,10 @@ export function pageFromMeasuredScrollTop(
 
   const yTop = Math.max(0, scrollTop)
   const viewport = Math.max(0, Math.floor(viewportHeight) || 0)
+  const scrollableHeight = contentHeight + DOCUMENT_LIST_END_PAD
 
-  if (viewport > 0 && contentHeight > viewport) {
-    const maxScroll = contentHeight - viewport
+  if (viewport > 0 && scrollableHeight > viewport) {
+    const maxScroll = scrollableHeight - viewport
     if (yTop >= maxScroll - 4) return total
   }
 
@@ -135,7 +138,7 @@ export function documentWindowSpacers(
   const end = Math.max(start, endPage)
   return {
     top: Math.max(0, start - 1) * rowHeight,
-    bottom: Math.max(0, total - end) * rowHeight,
+    bottom: Math.max(0, total - end) * rowHeight + DOCUMENT_LIST_END_PAD,
   }
 }
 
@@ -152,7 +155,7 @@ export function documentWindowSpacersFromHeights(
   for (let page = 1; page < start; page += 1) top += Math.max(1, getRowHeight(page))
   let bottom = 0
   for (let page = end + 1; page <= total; page += 1) bottom += Math.max(1, getRowHeight(page))
-  return { top, bottom }
+  return { top, bottom: bottom + DOCUMENT_LIST_END_PAD }
 }
 
 export function offsetToPage(

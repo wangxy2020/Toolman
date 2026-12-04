@@ -42,6 +42,11 @@
   --tm-titlebar-height: 40px;
   --tm-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     sans-serif;
+  /* Parse (EN) and translate (ZH) each use one uniform face — set on pane classes. */
+  --tm-doc-font-en: Arial, Helvetica, sans-serif;
+  --tm-doc-font-zh: 'Songti SC', 'STSong', SimSun, '宋体', serif;
+  --tm-doc-font: var(--tm-doc-font-en);
+  --tm-doc-paper: #ffffff;
 }
 
 *,
@@ -2272,10 +2277,17 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
   height: 100%;
   overflow: hidden;
   border-radius: 2px;
-  background: #fff;
+  background: var(--tm-doc-paper, #fff);
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.06),
     0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
+  background: var(--tm-doc-paper, var(--tm-surface-raised));
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 8px 24px rgba(0, 0, 0, 0.32);
 }
 
 .tm-translation-doc-row--paired .tm-translation-doc-page-card-body {
@@ -2283,18 +2295,10 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
   overflow: hidden;
 }
 
-.tm-translation-doc-row--paired .tm-translation-doc-page-card-foot {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 6px 12px 10px;
-  border-top: 1px solid var(--tm-border-light);
-  color: var(--tm-text-muted);
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0), #fafafa 40%);
+/* Right pane must never show in-page scrollbars — fit via 字号/scale only. */
+.tm-translation-doc-row--paired .tm-translation-doc-page-card-body--fit {
+  overflow: hidden;
+  overflow-anchor: none;
 }
 
 .tm-translation-doc-page-card-status--parsing,
@@ -2329,25 +2333,32 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
 }
 
 .tm-translation-doc-page-card-body--fit {
-  font-size: var(--tm-doc-fit-font, 15px);
-  line-height: var(--tm-doc-fit-lead, 1.5);
-  padding: var(--tm-doc-fit-pad, 14px) calc(var(--tm-doc-fit-pad, 14px) + 2px) var(--tm-doc-fit-pad, 14px);
-  /* Prefer readable type + in-page scroll over crushing below fontMin. */
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
+  font-size: var(--tm-doc-fit-font, 11px);
+  line-height: var(--tm-doc-fit-lead, 1.45);
+  padding: var(--tm-doc-fit-pad, 12px) calc(var(--tm-doc-fit-pad, 12px) + 2px) var(--tm-doc-fit-pad, 12px);
+  /* No right-pane scrollbars — overflow is handled by locked 字号 + fit scale. */
+  overflow: hidden;
+  /* Dense OCR updates must not scroll-anchor the clip box to the bottom. */
+  overflow-anchor: none;
   max-height: 100%;
 }
 
 .tm-translation-doc-page-card-body--fit-table {
-  font-size: var(--tm-doc-fit-font, 12px);
+  font-size: var(--tm-doc-fit-font, 10px);
   line-height: var(--tm-doc-fit-lead, 1.35);
   padding: var(--tm-doc-fit-pad, 10px) calc(var(--tm-doc-fit-pad, 10px) + 2px) var(--tm-doc-fit-pad, 10px);
 }
 
 .tm-translation-doc-fit {
+  flex: 0 0 auto;
+  align-self: flex-start;
   transform: scale(var(--tm-doc-fit-scale, 1));
-  transform-origin: top left;
+  /* 0 0 is unambiguous top-left — keeps scaled parse text pinned to the card top. */
+  transform-origin: 0 0;
   width: calc(100% / var(--tm-doc-fit-scale, 1));
   max-width: calc(100% / var(--tm-doc-fit-scale, 1));
   overflow: visible;
@@ -2621,15 +2632,143 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
   margin: 0;
   width: 100%;
   max-width: 100%;
-  font-family: Georgia, 'Times New Roman', 'Songti SC', 'SimSun', serif;
-  font-size: 15px;
-  line-height: 1.5;
+  font-family: var(--tm-doc-font, var(--tm-doc-font-en));
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--tm-text);
+}
+
+.tm-translation-doc-page-card-text--en,
+.tm-translation-doc-markdown--en {
+  font-family: var(--tm-doc-font-en);
+}
+
+.tm-translation-doc-page-card-text--zh,
+.tm-translation-doc-markdown--zh {
+  font-family: var(--tm-doc-font-zh);
 }
 
 .tm-translation-doc-page-card-text--plain {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Digital PDF: absolute line blocks inside the PDF-matched page box. */
+.tm-translation-doc-page-card-text--geometry {
+  position: relative;
+  width: 100%;
+  min-height: 12em;
+  overflow: hidden;
+  /* cqi font sizes track page width — shrink with the pane, not wrap-overlap. */
+  container-type: inline-size;
+  container-name: tm-doc-page;
+}
+
+.tm-translation-doc-page-card-body--fit .tm-translation-doc-page-card-text--geometry {
+  /* Fit scale handles overflow — keep geometry clipped to the page card. */
+  overflow: hidden;
+}
+
+.tm-translation-doc-layout-block {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  max-width: 100%;
+  font: inherit;
+  line-height: 1.25;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block {
+  /* PDF line boxes: clip instead of spilling into the next absolute band. */
+  overflow: hidden;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.tm-translation-doc-layout-block--center {
+  text-align: center;
+}
+
+/* Geometry: emphasize numbered section titles the PDF marked with larger type. */
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--heading {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--right {
+  text-align: right;
+}
+
+/* Geometry: Re: / Subject mirror PDF letter hierarchy. */
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--letter-re {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+  line-height: 1.35;
+}
+
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--letter-subject {
+  font-weight: 600;
+  margin-top: 0.15em;
+}
+
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--signature {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  white-space: normal;
+}
+
+.tm-translation-doc-layout-meta-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tm-translation-doc-layout-meta-right {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+/* Geometry: indent from PDF x (Mirror IR indentLevel). Extra padding only when
+   the absolute left already understates nest — keep small to avoid double-shift. */
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--indent-1,
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--indent-2,
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--indent-3,
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--nest {
+  box-sizing: border-box;
+}
+
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--indent-1 {
+  padding-left: 0.15em;
+}
+
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--indent-2 {
+  padding-left: 0.3em;
+}
+
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block--indent-3 {
+  padding-left: 0.45em;
+}
+
+/* Geometry path: reuse letterhead/footer mute without breaking PDF width/%. */
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block.tm-doc-page-header,
+.tm-translation-doc-page-card-text--geometry .tm-translation-doc-layout-block.tm-doc-page-footer {
+  margin: 0;
+  max-width: 100%;
+  color: var(--tm-text-muted);
+  font-weight: 500;
 }
 
 .tm-translation-doc-page-para {
@@ -2646,12 +2785,12 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
 }
 
 .tm-translation-doc-page-heading {
-  margin: 0 0 0.75em;
+  margin: 0.85em 0 0.55em;
   width: 100%;
   font-family: inherit;
-  font-size: inherit;
+  font-size: 1em;
   font-weight: 700;
-  line-height: inherit;
+  line-height: 1.35;
   letter-spacing: normal;
   color: var(--tm-text);
   text-align: inherit;
@@ -2660,31 +2799,178 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
   word-break: break-word;
 }
 
+.tm-translation-doc-page-heading--h1 {
+  font-size: 1.22em;
+  font-weight: 750;
+  margin-top: 0.4em;
+}
+
+.tm-translation-doc-page-heading--h2 {
+  font-size: 1.08em;
+}
+
+.tm-translation-doc-page-heading--h3 {
+  font-size: 1em;
+  font-weight: 650;
+}
+
 .tm-translation-doc-page-heading:first-child {
   margin-top: 0;
 }
 
 .tm-translation-doc-page-meta {
-  margin: 0 0 0.75em;
+  margin: 0 0 0.55em;
   width: 100%;
-  font-size: 0.94em;
+  font-size: 0.9em;
   line-height: 1.45;
-  color: var(--tm-text);
+  color: var(--tm-text-muted);
   white-space: pre-line;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.tm-translation-doc-page-meta:last-child {
+.tm-translation-doc-page-meta--re {
+  color: var(--tm-text);
+  font-size: 1em;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+  margin-bottom: 0.35em;
+}
+
+.tm-translation-doc-page-meta--subject {
+  color: var(--tm-text);
+  font-size: 0.95em;
+  font-weight: 600;
+  margin-bottom: 0.65em;
+}
+
+.tm-translation-doc-page-meta-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  width: 100%;
+  margin: 0 0 0.55em;
+  font-size: 0.9em;
+  line-height: 1.45;
+  color: var(--tm-text-muted);
+}
+
+.tm-translation-doc-page-meta-row-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tm-translation-doc-page-meta-row-right {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+.tm-translation-doc-page-meta:last-child,
+.tm-translation-doc-page-meta-row:last-child {
   margin-bottom: 0;
+}
+
+/* OCR letterhead / address crest — muted so body stays primary. */
+.tm-doc-page-header,
+.tm-doc-page-footer,
+.tm-translation-doc-markdown .tm-doc-page-header,
+.tm-translation-doc-markdown .tm-doc-page-footer {
+  margin: 0 0 0.65em;
+  width: 100%;
+  font-size: 0.88em;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  color: var(--tm-text-muted);
+  text-align: inherit;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.tm-doc-page-header {
+  margin-top: 0;
+  margin-bottom: 0.85em;
+  /* Alignment follows PDF geometry when available — do not force center. */
+  text-align: inherit;
+}
+
+.tm-doc-page-footer {
+  margin-top: 0.9em;
+  margin-bottom: 0;
+}
+
+.tm-doc-page-header:last-child,
+.tm-doc-page-footer:last-child {
+  margin-bottom: 0;
+}
+
+.tm-translation-doc-page-list {
+  margin: 0 0 0.75em;
+  padding-left: 0;
+  list-style: none;
+  width: 100%;
+}
+
+.tm-translation-doc-page-list:last-child {
+  margin-bottom: 0;
+}
+
+.tm-translation-doc-page-list-item {
+  margin: 0;
+  padding: 0.12em 0;
+  /* Keep PDF/source markers (a), 1.1, i. …) — do not renumber via <ol>. */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
+}
+
+.tm-translation-doc-page-list-item--depth-1 {
+  padding-left: 1.25em;
+}
+
+.tm-translation-doc-page-list-item--depth-2 {
+  padding-left: 2.5em;
+}
+
+.tm-translation-doc-page-list-item--depth-3 {
+  padding-left: 3.75em;
+}
+
+.tm-translation-doc-page-list-item + .tm-translation-doc-page-list-item {
+  margin-top: 0.15em;
+}
+
+.tm-translation-doc-page-footnote {
+  margin: 0.9em 0 0;
+  padding-top: 0.55em;
+  border-top: 1px solid var(--tm-border-light);
+  width: 100%;
+  font-size: 0.86em;
+  line-height: 1.4;
+  color: var(--tm-text-muted);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.tm-translation-doc-page-footnote + .tm-translation-doc-page-footnote {
+  margin-top: 0.35em;
+  padding-top: 0;
+  border-top: none;
 }
 
 .tm-translation-doc-markdown {
   min-width: 0;
   width: 100%;
   max-width: 100%;
-  font-size: 15px;
-  line-height: 1.5;
+  font-family: var(--tm-doc-font, var(--tm-doc-font-en));
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--tm-text);
 }
 
@@ -2694,15 +2980,31 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
   display: block;
 }
 
-.tm-translation-doc-markdown :is(h1, h2, h3, h4, h5, h6, p, div, span, li, td, th, font, b, strong, em, a, section, article) {
+.tm-translation-doc-markdown :is(p, div, span, li, td, th, font, b, strong, em, a, section, article) {
   font-size: inherit !important;
   line-height: inherit;
 }
 
 .tm-translation-doc-markdown :is(h1, h2, h3, h4, h5, h6) {
-  margin: 0 0 0.35em;
-  font-weight: 600;
-  line-height: inherit;
+  margin: 0.85em 0 0.45em;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.tm-translation-doc-markdown h1 {
+  font-size: 1.22em !important;
+}
+
+.tm-translation-doc-markdown h2 {
+  font-size: 1.08em !important;
+}
+
+.tm-translation-doc-markdown h3,
+.tm-translation-doc-markdown h4,
+.tm-translation-doc-markdown h5,
+.tm-translation-doc-markdown h6 {
+  font-size: 1em !important;
+  font-weight: 650;
 }
 
 .tm-translation-doc-markdown :is(h1, h2, h3, h4, h5, h6):last-child {
@@ -14725,6 +15027,7 @@ html.theme-dark {
   --tm-assistant-bubble: #27272c;
   --tm-input-bg: #2c2c32;
   --tm-surface-raised: #34343a;
+  --tm-doc-paper: #34343a;
   --tm-code-block-bg: #2c2c32;
   --tm-code-block-head-bg: #34343a;
   --tm-tool-card-bg: #2c2c32;

@@ -40,7 +40,8 @@ export function buildProfileConvertOptions(
     case 'translation':
       convertOptions = {
         ...shared,
-        format: 'text,markdown',
+        // JSON carries Hybrid/structure bounding boxes for dual-pane layout (Phase B).
+        format: 'text,markdown,json',
         keepLineBreaks: true,
       }
       break
@@ -62,16 +63,29 @@ export function buildProfileConvertOptions(
   return applyOdlHybridOptions(convertOptions, options?.odlHybrid)
 }
 
+/**
+ * ODL triage (`auto`) classifies full-page scan images as JAVA — BACKEND=0 —
+ * so the hybrid OCR server never runs and we only get empty page markers
+ * (~181 chars on a 15-page scan). Force OCR / docling-fast must skip triage.
+ */
+export function resolveOdlHybridCliMode(hybrid: OdlHybridConfig): 'auto' | 'full' {
+  if (hybrid.hancomAiOcrStrategy === 'force') return 'full'
+  if (hybrid.backend === 'docling-fast') return 'full'
+  return hybrid.mode ?? 'full'
+}
+
 function applyOdlHybridOptions(
   options: ConvertOptions,
   hybrid?: OdlHybridConfig,
 ): ConvertOptions {
   if (!hybrid) return options
 
+  // CLI Values: off | docling-fast only — coerce legacy hancom-ai settings.
+  const backend = hybrid.backend === 'hancom-ai' ? 'docling-fast' : hybrid.backend
   const next: ConvertOptions = {
     ...options,
-    hybrid: hybrid.backend,
-    hybridMode: hybrid.mode ?? 'auto',
+    hybrid: backend,
+    hybridMode: resolveOdlHybridCliMode(hybrid),
     hybridFallback: true,
   }
 
@@ -86,12 +100,10 @@ function applyOdlHybridOptions(
 
 /** CLI flags not yet exposed on vendored ConvertOptions typings. */
 export function appendOdlHybridCliArgs(odlHybrid?: OdlHybridConfig): string[] {
-  if (!odlHybrid) return []
-  const args: string[] = []
-  if (odlHybrid.backend === 'hancom-ai' && odlHybrid.hancomAiOcrStrategy) {
-    args.push('--hybrid-hancom-ai-ocr-strategy', odlHybrid.hancomAiOcrStrategy)
-  }
-  return args
+  // Current vendored CLI only documents hybrid=off|docling-fast and no longer
+  // accepts --hybrid-hancom-ai-ocr-strategy (unknown flags → CLI exit 2).
+  void odlHybrid
+  return []
 }
 
 /** Append undocumented CLI flags for retry passes (e.g. det-threshold). */

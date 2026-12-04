@@ -413,7 +413,6 @@ export function useDocumentPageTranslateQueue({
     refs.generationRef.current += 1
     refs.ocrQueueRef.current = []
     refs.ocrWorkerRunningRef.current = false
-    refs.centralOcrPipelineRef.current = false
     refs.ocrExhaustedRef.current.clear()
     refs.pageSourceLoadRef.current.clear()
     refs.translateQueueRef.current = []

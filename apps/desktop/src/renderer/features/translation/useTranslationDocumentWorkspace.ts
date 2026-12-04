@@ -41,6 +41,7 @@ type Options = {
   onBusyChange: (busy: boolean) => void
   onParsingChange?: (parsing: boolean) => void
   onParseProgressChange?: (progress: { completed: number; total: number; percent: number } | null) => void
+  onTranslateProgressChange?: (progress: { completed: number; total: number; percent: number } | null) => void
   onPageSnapshotsChange?: (snapshots: TranslationDocumentPageSnapshot[]) => void
   onErrorChange: (message: string | null) => void
   onPageMetaChange?: (meta: { totalPages: number; currentPage: number }) => void
@@ -62,6 +63,7 @@ export function useTranslationDocumentWorkspace(options: Options) {
     onBusyChange,
     onParsingChange,
     onParseProgressChange,
+    onTranslateProgressChange,
     onPageSnapshotsChange,
     onErrorChange,
     onPageMetaChange,
@@ -93,6 +95,7 @@ export function useTranslationDocumentWorkspace(options: Options) {
     parseArmed,
     translationArmed,
     parseProgress,
+    translateProgress,
     ensurePageReady,
     startTranslation,
     startParse,
@@ -290,8 +293,15 @@ export function useTranslationDocumentWorkspace(options: Options) {
   }, [onParseProgressChange, parseProgress])
 
   useEffect(() => {
-    return () => onBusyChange(false)
-  }, [onBusyChange])
+    onTranslateProgressChange?.(translateProgress)
+  }, [onTranslateProgressChange, translateProgress])
+
+  useEffect(() => {
+    return () => {
+      onBusyChange(false)
+      onTranslateProgressChange?.(null)
+    }
+  }, [onBusyChange, onTranslateProgressChange])
 
   useEffect(() => {
     onErrorChange(bootstrapError)

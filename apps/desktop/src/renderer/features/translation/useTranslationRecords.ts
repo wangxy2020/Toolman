@@ -21,6 +21,10 @@ export function useTranslationRecords(
   translationLanguages?: [TranslationLanguage, TranslationLanguage],
 ) {
   const [data, setData] = useState<TranslationData>(() => loadTranslationData(workspaceId))
+  // Gate auto-save until this workspace's load has been applied. Otherwise a
+  // null→id switch (or failed parse returning empty) can persist documents:[]
+  // and wipe the sidebar list.
+  const [hydratedWorkspaceId, setHydratedWorkspaceId] = useState<string | null>(workspaceId)
   const [activeContrastId, setActiveContrastId] = useState<string | null>(null)
   const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null)
   const [renameContrastId, setRenameContrastId] = useState<string | null>(null)
@@ -36,6 +40,7 @@ export function useTranslationRecords(
 
   useEffect(() => {
     setData(loadTranslationData(workspaceId))
+    setHydratedWorkspaceId(workspaceId)
     setActiveContrastId(null)
     setActiveDocumentId(null)
     setRenameContrastId(null)
@@ -43,8 +48,11 @@ export function useTranslationRecords(
   }, [workspaceId])
 
   useEffect(() => {
+    // Skip until hydrated for this workspace — avoids persisting a stale empty
+    // list over real documents during workspaceId null→id transitions.
+    if (!workspaceId || hydratedWorkspaceId !== workspaceId) return
     saveTranslationData(data, workspaceId)
-  }, [data, workspaceId])
+  }, [data, workspaceId, hydratedWorkspaceId])
 
   const contrasts = useMemo(() => {
     if (!workspaceId) return []

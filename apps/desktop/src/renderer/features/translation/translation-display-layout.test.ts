@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { reconstructTranslationTable } from './translation-display-table'
 import {
   buildTranslationDisplayBlocks,
+  resolveTranslationListItemDepth,
   resolveTranslationTableLayoutClass,
 } from './translation-display-blocks'
 import {
@@ -33,6 +34,47 @@ describe('translation display layout', () => {
     expect(reflowTranslationDisplayLines(text)).toContain('\nWe refer to the above')
     const parts = splitTranslationDisplayParagraphs(text)
     expect(parts.some((part) => part.startsWith('We refer'))).toBe(true)
+  })
+
+  it('marks Re/Subject as emphasized meta and pairs Ref/Date rows', () => {
+    const blocks = buildTranslationDisplayBlocks(
+      [
+        "TBEA's Ref: ABC-001\u001e8th Sept, 2026",
+        'Re: CONTRACT No. PA/001/2018-19',
+        'Subject: Claim for Vehicle Detention',
+        'Dear Sir,',
+      ].join('\n'),
+    )
+    expect(blocks.some((block) => block.type === 'meta-row')).toBe(true)
+    expect(
+      blocks.some(
+        (block) => block.type === 'meta' && block.emphasis === 're' && block.text.startsWith('Re:'),
+      ),
+    ).toBe(true)
+    expect(
+      blocks.some(
+        (block) =>
+          block.type === 'meta' && block.emphasis === 'subject' && block.text.startsWith('Subject:'),
+      ),
+    ).toBe(true)
+    expect(
+      blocks.some((block) => block.type === 'meta' && block.text.startsWith('Dear Sir')),
+    ).toBe(false)
+    expect(
+      blocks.some((block) => block.type === 'paragraph' && block.text.startsWith('Dear Sir')),
+    ).toBe(true)
+  })
+
+  it('keeps Yours faithfully as body paragraph, not muted meta', () => {
+    const blocks = buildTranslationDisplayBlocks(
+      ['We remain available for any clarification.', 'Yours faithfully,'].join('\n'),
+    )
+    expect(
+      blocks.some((block) => block.type === 'meta' && /yours faithfully/i.test(block.text)),
+    ).toBe(false)
+    expect(
+      blocks.some((block) => block.type === 'paragraph' && /yours faithfully/i.test(block.text)),
+    ).toBe(true)
   })
 
   it('keeps wrapped CJK sentences in one paragraph', () => {
@@ -97,7 +139,10 @@ describe('translation display layout', () => {
     )
     expect(
       blocks.some(
-        (block) => block.type === 'heading' && block.text === '1. Breakdown of the Claim',
+        (block) =>
+          block.type === 'heading' &&
+          block.text === '1. Breakdown of the Claim' &&
+          block.level === 1,
       ),
     ).toBe(true)
     expect(
@@ -105,6 +150,107 @@ describe('translation display layout', () => {
         (block) => block.type === 'paragraph' && block.text.includes('All amounts below'),
       ),
     ).toBe(true)
+  })
+
+  it('emits stepped heading levels and list / footnote blocks', () => {
+    const blocks = buildTranslationDisplayBlocks(
+      [
+        'FORM OF AGREEMENT',
+        '1. Background',
+        'We refer to the Contract.',
+        'a) Contractor shall mobilize equipment.',
+        'b) Employer shall grant access.',
+        '1.1 Nested detail for access roads.',
+        '* Limit applies to each and every loss.',
+      ].join('\n'),
+    )
+    expect(
+      blocks.some((block) => block.type === 'heading' && block.level === 1 && block.text.includes('FORM')),
+    ).toBe(true)
+    expect(
+      blocks.some(
+        (block) => block.type === 'heading' && block.level === 2 && block.text.includes('Background'),
+      ),
+    ).toBe(true)
+    const list = blocks.find((block) => block.type === 'list')
+    expect(list?.type === 'list' && list.items.length >= 2).toBe(true)
+    expect(list?.type === 'list' && list.items[0]?.startsWith('a)')).toBe(true)
+    expect(list?.type === 'list' && list.items.some((item) => item.startsWith('1.1'))).toBe(true)
+    expect(blocks.some((block) => block.type === 'footnote' && block.text.includes('Limit applies'))).toBe(
+      true,
+    )
+  })
+
+  it('indents nested outline markers by depth', () => {
+    expect(resolveTranslationListItemDepth('1. Scope of Works')).toBe(0)
+    expect(resolveTranslationListItemDepth('1.1 The Contractor shall deliver')).toBe(1)
+    expect(resolveTranslationListItemDepth('(a) design and engineering')).toBe(1)
+    expect(resolveTranslationListItemDepth('(i) inspection and testing')).toBe(2)
+    expect(resolveTranslationListItemDepth('ii. Performance Security')).toBe(2)
+    expect(resolveTranslationListItemDepth('1.1.1 Samples shall be approved')).toBe(3)
+    expect(
+      resolveTranslationListItemDepth(
+        '1. Rigging Charges for Installation of Transformers and Accessories at Site: TZS 23,000,000.00',
+        { nestArabicUnderSection: true },
+      ),
+    ).toBe(1)
+  })
+
+  it('does not treat ordinary ALL-CAPS section banners as title headings', () => {
+    const blocks = buildTranslationDisplayBlocks(
+      [
+        'LOSS OR DAMAGE TO MOTOR CAR SECTION',
+        'The Corporation will indemnify the Insured against loss or damage.',
+      ].join('\n\n'),
+    )
+    expect(blocks.some((block) => block.type === 'heading')).toBe(false)
+    expect(blocks.some((block) => block.type === 'paragraph')).toBe(true)
+  })
+
+  it('keeps obligation lead-ins as paragraphs, not headings', () => {
+    const blocks = buildTranslationDisplayBlocks(
+      'The Corporation shall not be liable to pay for:',
+    )
+    expect(blocks).toEqual([
+      { type: 'paragraph', text: 'The Corporation shall not be liable to pay for:' },
+    ])
+  })
+
+  it('keeps NIC cover title above POLICY NO and does not title-case obligation openers', () => {
+    const blocks = buildTranslationDisplayBlocks(
+      [
+        'POLICY NO :',
+        '100/800/1/000757/2025',
+        'CAR PROTECTOR INSURANCE POLICY',
+        'INSURED NAME: TANZANIA ZOOLOGICAL ASSOCIATION (TAZA)',
+        'THE CORPORATION SHALL NOT BE LIABLE TO PAY FOR:',
+        '(i)',
+        'The due observance and fulfilment of the terms of this Policy.',
+        '(ii) Any endorsement granted to this Policy shall be deemed to form part of this Policy.',
+      ].join('\n'),
+    )
+    const types = blocks.map((block) => block.type)
+    const texts = blocks.map((block) =>
+      block.type === 'list' ? block.items.join(' | ') : 'text' in block ? block.text : '',
+    )
+    const titleIndex = texts.findIndex((text) => /CAR PROTECTOR INSURANCE POLICY/i.test(text))
+    const policyIndex = texts.findIndex((text) => /POLICY NO/i.test(text))
+    expect(titleIndex).toBeGreaterThanOrEqual(0)
+    expect(policyIndex).toBeGreaterThanOrEqual(0)
+    expect(titleIndex).toBeLessThan(policyIndex)
+    expect(texts[policyIndex]).toMatch(/100\/800\/1\/000757\/2025/)
+    expect(blocks[titleIndex]?.type).toBe('heading')
+    expect(blocks[policyIndex]?.type).toBe('meta')
+    expect(
+      blocks.some(
+        (block) =>
+          block.type === 'heading' && /SHALL NOT BE LIABLE/i.test(block.text),
+      ),
+    ).toBe(false)
+    const list = blocks.find((block) => block.type === 'list')
+    expect(list?.type === 'list' && list.items.some((item) => /^\(i\)/i.test(item))).toBe(true)
+    expect(list?.type === 'list' && list.items.some((item) => /^\(ii\)/i.test(item))).toBe(true)
+    expect(types).toContain('list')
   })
 
   it('does not invent a schedule table from ordinary letter prose with amounts', () => {
@@ -125,6 +271,25 @@ describe('translation display layout', () => {
         ],
       ),
     ).toBe('tm-translation-doc-table--desc-limit')
+  })
+
+  it('keeps letter prose that was jammed between claim pipe rows', () => {
+    const text = [
+      '|Claim Item|Amount Claimed (TZS)|',
+      '|---|---|',
+      '|We refer to the transport of the transformer and the Contract delay on site access.| |',
+      '|Vehicle Detention|21,509,090.91|',
+      '|Total Claim Excluding VAT|122,259,090.91|',
+    ].join('\n')
+    const table = reconstructTranslationTable(text)
+    expect(table).not.toBeNull()
+    expect(table?.intro).toContain('We refer to the transport')
+    expect(table?.rows.some((row) => /Vehicle Detention/i.test(row[0] ?? ''))).toBe(true)
+    const blocks = buildTranslationDisplayBlocks(text)
+    expect(blocks.some((block) => block.type === 'paragraph' && block.text.includes('We refer'))).toBe(
+      true,
+    )
+    expect(blocks.some((block) => block.type === 'table')).toBe(true)
   })
 
   it('rebuilds a glued Extensions/Sub-limits prose wall into a 2-column table', () => {

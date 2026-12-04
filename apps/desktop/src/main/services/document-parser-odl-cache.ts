@@ -1,5 +1,6 @@
 import { extname } from 'node:path'
 import {
+  collectPagesFromChannels,
   extractPdfDocumentInfo,
   formatPdfPageMarker,
   guardOdlDocumentPages,
@@ -53,20 +54,40 @@ export function peekOdlPreviewDocumentCache(filePath: string): DocumentParseResu
 }
 
 export function normalizeOdlDocumentChannels(result: DocumentParseResult): DocumentParseResult {
-  if (result.plainText.trim() && (result.markdown?.trim() ?? result.plainText.trim())) {
-    return result
+  // Hybrid sometimes returns a marker blob with pages=[] — rebuild page rows
+  // from plainText/markdown so progressive apply is not left with empty shells.
+  let pages = result.pages
+  if (pages.length === 0 && (result.plainText.trim() || result.markdown?.trim())) {
+    const recovered = collectPagesFromChannels({
+      pages: [],
+      plainText: result.plainText,
+      markdown: result.markdown,
+      totalPages: Math.max(result.totalPages, 1),
+    })
+    if (recovered.size > 0) {
+      pages = [...recovered.values()].map((page) => ({
+        pageNumber: page.pageNumber,
+        text: page.text,
+        markdown: page.markdown ?? page.text,
+      }))
+    }
   }
-  const segments = result.pages
+
+  if (result.plainText.trim() && (result.markdown?.trim() ?? result.plainText.trim())) {
+    return pages === result.pages ? result : { ...result, pages }
+  }
+  const segments = pages
     .map((page) => {
       const body = page.markdown?.trim() || page.text?.trim() || ''
       if (!body) return ''
       return `${formatPdfPageMarker(page.pageNumber, result.totalPages)}\n${body}`
     })
     .filter(Boolean)
-  if (segments.length === 0) return result
+  if (segments.length === 0) return pages === result.pages ? result : { ...result, pages }
   const joined = segments.join('\n\n')
   return {
     ...result,
+    pages,
     plainText: result.plainText.trim() || joined,
     markdown: result.markdown?.trim() || joined,
   }
@@ -161,7 +182,10 @@ export function renormalizeOdlPageRangeResult(
 ): DocumentParseResult {
   const { start, end } = pageRange
   const span = end - start + 1
-  if (result.pages.length === 0) return { ...result, totalPages: pdfTotalPages }
+  // Recover page rows from marker channels before giving up on an empty pages[].
+  const normalized = normalizeOdlDocumentChannels({ ...result, totalPages: pdfTotalPages })
+  if (normalized.pages.length === 0) return { ...normalized, totalPages: pdfTotalPages }
+  result = normalized
   const pageNumbers = result.pages.map((page) => page.pageNumber)
   const minPage = Math.min(...pageNumbers)
   const maxPage = Math.max(...pageNumbers)

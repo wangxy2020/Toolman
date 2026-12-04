@@ -29,15 +29,26 @@ import {
   isTranslationDocumentsSection,
   type TranslationSidebarSection,
 } from './translation-sidebar-types'
+import {
+  buildChatWithTranslationDraft,
+  buildTranslationAgentHiddenContext,
+} from './translation-ask-agent-draft'
 import { useTranslationSettings } from './useTranslationSettings'
 import { useTranslationPageActions } from './useTranslationPageActions'
 import { useTranslationPageRecordSync } from './useTranslationPageRecordSync'
+
+export type TranslationAskAssistantOption = {
+  id: string
+  name: string
+}
 
 export interface TranslationPageProps {
   workspaceId: string | null
   section: TranslationSidebarSection
   folders?: TranslationFolderItem[]
   providers: Provider[]
+  /** Agents shown in settings「智能体」and used by「去提问」. */
+  assistants?: TranslationAskAssistantOption[]
   translationLanguages?: [TranslationLanguage, TranslationLanguage]
   activeContrast: TranslationContrastItem | null
   activeDocument: TranslationDocumentItem | null
@@ -54,6 +65,15 @@ export interface TranslationPageProps {
   onUpdateDocumentPageRemark?: (documentId: string, pageNumber: number, text: string) => void
   onClearActiveDocument: () => void
   onResetDocumentContent?: (documentId: string) => void
+  /**
+   * Jump to the agent module with a short composer draft.
+   * `hiddenContext` is injected on send so the model sees parse/translate without filling the input.
+   */
+  onAskAgent?: (
+    assistantId: string | null,
+    draftText: string,
+    hiddenContext?: string | null,
+  ) => void
 }
 
 export function useTranslationPage({
@@ -61,6 +81,7 @@ export function useTranslationPage({
   section,
   folders = [],
   providers,
+  assistants = [],
   translationLanguages,
   activeContrast,
   activeDocument,
@@ -73,6 +94,7 @@ export function useTranslationPage({
   onUpdateDocumentPageRemark,
   onClearActiveDocument,
   onResetDocumentContent,
+  onAskAgent,
 }: TranslationPageProps) {
   const { t } = useI18n()
   const { settings, updateSettings } = useTranslationSettings()
@@ -97,6 +119,11 @@ export function useTranslationPage({
   const [documentBusy, setDocumentBusy] = useState(false)
   const [documentParsing, setDocumentParsing] = useState(false)
   const [documentParseProgress, setDocumentParseProgress] = useState<{
+    completed: number
+    total: number
+    percent: number
+  } | null>(null)
+  const [documentTranslateProgress, setDocumentTranslateProgress] = useState<{
     completed: number
     total: number
     percent: number
@@ -345,6 +372,7 @@ export function useTranslationPage({
     isDocuments,
     documentParsing,
     documentParseProgress,
+    documentTranslateProgress,
     documentBusy,
     translating,
     modelId,
@@ -367,6 +395,7 @@ export function useTranslationPage({
     documentParsing,
     setDocumentParsing,
     setDocumentParseProgress,
+    setDocumentTranslateProgress,
     setDocumentError,
     documentTotalPages,
     documentCurrentPage,
@@ -397,6 +426,42 @@ export function useTranslationPage({
     handleParse,
     handleTranslate,
     handleSaveSettings,
+    assistants,
+    handleAskAgent: onAskAgent
+      ? () => {
+          const preferred = settings.assistantId
+          const assistantId =
+            (preferred && assistants.some((assistant) => assistant.id === preferred)
+              ? preferred
+              : null) ??
+            assistants[0]?.id ??
+            null
+
+          const snapshots =
+            livePageSnapshotsRef.current.length > 0
+              ? livePageSnapshotsRef.current
+              : (activeDocument?.pageSnapshots ?? [])
+          const pageSnapshot = isDocuments
+            ? snapshots.find((item) => item.pageNumber === documentCurrentPage)
+            : undefined
+
+          const draftInput = {
+            title: isDocuments
+              ? (activeDocument?.title || activeDocument?.fileName || '')
+              : (activeContrast?.title || ''),
+            sourceText,
+            targetText,
+            pageNumber: isDocuments ? documentCurrentPage : null,
+            pageSourceText: pageSnapshot?.sourceText,
+            pageTargetText: pageSnapshot?.translatedText,
+          }
+          onAskAgent(
+            assistantId,
+            buildChatWithTranslationDraft(draftInput),
+            buildTranslationAgentHiddenContext(draftInput),
+          )
+        }
+      : undefined,
     statusFallback,
   }
 }

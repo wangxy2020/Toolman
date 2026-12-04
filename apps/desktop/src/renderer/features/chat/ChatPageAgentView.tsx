@@ -31,6 +31,7 @@ type ChatPageAgentViewProps = Pick<
   | 'agentPrefillText'
   | 'agentPrefillAttachments'
   | 'chatPrefillRevision'
+  | 'consumeAgentHiddenContext'
   | 'handleEditUserMessage'
   | 'handlePrefillConsumed'
   | 'updateAppSettings'
@@ -66,6 +67,7 @@ export function ChatPageAgentView({
   agentPrefillText,
   agentPrefillAttachments,
   chatPrefillRevision,
+  consumeAgentHiddenContext,
   handleEditUserMessage,
   handlePrefillConsumed,
   updateAppSettings,
@@ -136,6 +138,7 @@ export function ChatPageAgentView({
           agentPrefillText={agentPrefillText}
           agentPrefillAttachments={agentPrefillAttachments}
           chatPrefillRevision={chatPrefillRevision}
+          consumeAgentHiddenContext={consumeAgentHiddenContext}
           onEditUserMessage={(id) => handleEditUserMessage(id)}
           onPrefillConsumed={handlePrefillConsumed}
           onUpdateAppSettings={updateAppSettings}

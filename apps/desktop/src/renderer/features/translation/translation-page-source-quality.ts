@@ -1,8 +1,11 @@
 import {
   isUsableOdlPreviewContent,
   odlPreviewToPlainLines,
+  peelOcrPageRegionHtml,
   stripOcrCollapsedContent,
+  wrapOcrPageRegionsParts,
 } from '@toolman/shared'
+import { stripDocumentPageFitComment } from './document-page-fit'
 import { reflowTranslationDisplayLines } from './translation-paragraphs'
 
 export const NO_VALID_PAGE_TEXT = 'no-valid-text'
@@ -56,6 +59,37 @@ export function htmlPreviewToVisibleText(text: string): string {
 }
 
 /**
+ * Normalize page text for the shared block renderer: promote real HTML tables
+ * to pipes when possible; strip other HTML so letter typography stays on blocks.
+ * Preserve tm-doc-page-header/footer wrappers so block layout peels markers
+ * instead of re-running letterhead heuristics (avoids gray+body duplicates).
+ */
+export function prepareBlockDisplayText(text: string): string {
+  const trimmed = stripDocumentPageFitComment(text)
+  if (!trimmed) return ''
+  const marked = peelOcrPageRegionHtml(trimmed)
+  if (marked && (marked.header || marked.footer)) {
+    return wrapOcrPageRegionsParts({
+      header: marked.header,
+      body: prepareBlockDisplayTextInner(marked.body),
+      footer: marked.footer,
+    })
+  }
+  return prepareBlockDisplayTextInner(trimmed)
+}
+
+function prepareBlockDisplayTextInner(text: string): string {
+  const trimmed = text.trim()
+  if (!trimmed) return ''
+  if (/<table\b/i.test(trimmed) && hasHtmlMarkup(trimmed)) {
+    const pipes = htmlDataTableToPipeMarkdown(trimmed)
+    if (pipes) return pipes
+  }
+  if (hasHtmlMarkup(trimmed)) return htmlPreviewToVisibleText(trimmed)
+  return trimmed
+}
+
+/**
  * Turn a real ODL HTML data table into GFM pipes so translate/block layout keep
  * columns (models often flatten raw <table> into a prose wall).
  */
@@ -87,6 +121,7 @@ export function htmlDataTableToPipeMarkdown(html: string): string {
 function htmlTableBlockToPipeMarkdown(tableHtml: string): string {
   const rowParts = tableHtml.split(/<\/tr>/i)
   const intro: string[] = []
+  const outro: string[] = []
   const dataRows: string[][] = []
   let headerRow: string[] | null = null
 
@@ -100,13 +135,10 @@ function htmlTableBlockToPipeMarkdown(tableHtml: string): string {
     })
     const filled = cells.map((cell) => cell.text.trim()).filter(Boolean)
     if (filled.length === 0) continue
-    // Title row: single colspan cell (Extensions and Sub limits - TZS).
-    if (filled.length === 1 && (cells[0]?.colspan ?? 1) >= 2) {
-      intro.push(filled[0]!)
-      continue
-    }
-    if (filled.length === 1 && cells.every((cell) => cell.tag === 'th')) {
-      intro.push(filled[0]!)
+    // Single-cell rows (title / letter paragraph) must stay as prose — never drop.
+    if (filled.length === 1) {
+      if (dataRows.length > 0) outro.push(filled[0]!)
+      else intro.push(filled[0]!)
       continue
     }
     if (!headerRow && cells.some((cell) => cell.tag === 'th') && filled.length >= 2) {
@@ -116,7 +148,7 @@ function htmlTableBlockToPipeMarkdown(tableHtml: string): string {
     if (filled.length >= 2) dataRows.push(filled)
   }
 
-  if (dataRows.length === 0) return intro.join('\n').trim()
+  if (dataRows.length === 0) return [...intro, ...outro].join('\n').trim()
 
   const colCount = Math.max(
     headerRow?.length ?? 0,
@@ -141,6 +173,7 @@ function htmlTableBlockToPipeMarkdown(tableHtml: string): string {
     `|${pad(headers).join('|')}|`,
     `|${Array.from({ length: colCount }, () => '---').join('|')}|`,
     ...dataRows.map((row) => `|${pad(row).join('|')}|`),
+    ...outro,
   ]
   return lines.filter(Boolean).join('\n').trim()
 }
@@ -1175,10 +1208,18 @@ export function sanitizeDocumentPreviewHtml(html: string): string {
   const cleaned = html
     .replace(/<script\b[\s\S]*?<\/script>/gi, '')
     .replace(/<style\b[\s\S]*?<\/style>/gi, '')
-    .replace(/<\/?(iframe|object|embed|link|meta)\b[^>]*>/gi, '')
+    .replace(
+      /<\/?(?:iframe|object|embed|link|meta|base|form|input|button|textarea|select|option|svg|math|applet|video|audio|source|track|frame|frameset)\b[^>]*>/gi,
+      '',
+    )
     .replace(/<\/?font\b[^>]*>/gi, '')
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s(?:href|src)\s*=\s*(['"]?)\s*javascript:[^'">\s]*/gi, '')
+    // Drop active / opaque URL schemes (javascript, data, vbscript) on common sinks.
+    .replace(
+      /\s(?:href|src|xlink:href|action|formaction|poster)\s*=\s*(['"]?)\s*(?:javascript|data|vbscript):[^'">\s]*/gi,
+      '',
+    )
+    .replace(/\ssrcdoc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/\s(?:width|size|face)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/\sstyle\s*=\s*"([^"]*)"/gi, (_match, style: string) => {
       const next = stripPreviewStyleHints(style)
@@ -1200,7 +1241,10 @@ export function sanitizeDocumentPreviewHtml(html: string): string {
       if (!tableMatch) return match
       let table = tableMatch[0]
       const layoutClass = resolveHtmlTableLayoutClass(table)
-      const classNames = ['tm-translation-doc-table', layoutClass].filter(Boolean).join(' ')
+      // Match block-path tables: always --flow plus desc-limit / schedule-3 when known.
+      const classNames = ['tm-translation-doc-table', 'tm-translation-doc-table--flow', layoutClass]
+        .filter(Boolean)
+        .join(' ')
       if (/\bclass\s*=/i.test(table)) {
         table = table.replace(/\bclass\s*=\s*(["'])/i, `class=$1${classNames} `)
       } else {

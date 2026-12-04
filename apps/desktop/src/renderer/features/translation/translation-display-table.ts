@@ -43,8 +43,16 @@ export function coalescePipeTableLines(text: string): string {
     }
     out.push(line)
   }
-  // Spaces keep columns stable; CSS wraps long cells. Newlines would shred rows again.
-  return out.join('\n').replaceAll(CELL_BR_PLACEHOLDER, ' ')
+  // Inside pipe rows, spaces keep columns stable (newlines would shred rows).
+  // Outside pipes (letterhead HTML with <br>), restore hard breaks — never
+  // collapse crest lines into a single spaced sentence.
+  return out
+    .map((line) =>
+      /^\s*\|/.test(line)
+        ? line.replaceAll(CELL_BR_PLACEHOLDER, ' ')
+        : line.replaceAll(CELL_BR_PLACEHOLDER, '<br>'),
+    )
+    .join('\n')
 }
 
 function findPipeParenGroup(
@@ -173,10 +181,20 @@ function takeTableRows(
   cells: string[],
   columns: number,
   options?: { keep?: number[]; stopOnNewHeader?: boolean },
-): { rows: string[][]; leftover: string } {
+): { rows: string[][]; leftover: string; leadingProse: string } {
   const keep = options?.keep ?? columnsRange(columns)
   const rows: string[][] = []
+  const leadingProse: string[] = []
+  const deferredProse: string[] = []
   let index = 0
+
+  const parkProse = (text: string) => {
+    const chunk = text.replace(/\s+/g, ' ').trim()
+    if (!chunk) return
+    if (rows.length === 0) leadingProse.push(chunk)
+    else deferredProse.push(chunk)
+  }
+
   while (index + columns <= cells.length) {
     const raw = cells.slice(index, index + columns)
     const row = applyColumnKeep(raw, keep, columns)
@@ -190,13 +208,15 @@ function takeTableRows(
     ) {
       break
     }
-    // Letter openers glued into the pipe stream are paragraphs, not claim rows —
-    // drop the whole misaligned slice so following Item/Amount rows stay aligned.
+    // Letter openers glued into the pipe stream are paragraphs, not claim rows.
+    // Keep the text in intro/outro — never delete the slice.
     if (PROSE_CELL_START_RE.test(first) && looksLikeProseTableCell(first)) {
+      parkProse(first)
       index += columns
       continue
     }
     if (looksLikeProseTableCell(first) && row.slice(1).every((cell) => !String(cell).trim())) {
+      parkProse(first)
       index += columns
       continue
     }
@@ -207,14 +227,16 @@ function takeTableRows(
     rows.push(row)
     index += columns
   }
-  let leftover = ''
+  let leftover = deferredProse.join('\n')
   if (rows.length > 0) {
     const peeledLast = peelRowOutro(rows[rows.length - 1]!)
     rows[rows.length - 1] = peeledLast.row
-    leftover = peeledLast.outro
+    leftover = [leftover, peeledLast.outro].filter(Boolean).join('\n')
   }
   const tail = cells.slice(index)
-  if (tail.length === 0) return { rows, leftover }
+  if (tail.length === 0) {
+    return { rows, leftover, leadingProse: leadingProse.join('\n') }
+  }
   const peeledTail = peelRowOutro(tail)
   leftover = [leftover, peeledTail.outro].filter(Boolean).join('\n')
   const nextTail = peeledTail.row
@@ -225,7 +247,7 @@ function takeTableRows(
   ) {
     const padded = applyColumnKeep(padShortRow(nextTail, columns), keep, columns)
     if (padded.some((cell) => cell.trim())) rows.push(padded)
-    return { rows, leftover }
+    return { rows, leftover, leadingProse: leadingProse.join('\n') }
   }
   const leftoverCells = nextTail.filter((cell) => cell.trim() && !isSeparatorCell(cell))
   return {
@@ -233,6 +255,7 @@ function takeTableRows(
     leftover: [leftover, leftoverCells.length > 0 ? `|${leftoverCells.join('|')}|` : '']
       .filter(Boolean)
       .join('\n'),
+    leadingProse: leadingProse.join('\n'),
   }
 }
 
@@ -262,10 +285,10 @@ function tableFromHeaderAndRest(
   if (headers.length < 2) return null
   const dataCells = splitPipeCells(rest.replace(/^[:：]\s*/, ''))
   if (dataCells.length === 0) return null
-  const { rows, leftover } = takeTableRows(dataCells, headers.length)
+  const { rows, leftover, leadingProse } = takeTableRows(dataCells, headers.length)
   if (!isPlausibleTable(headers, rows)) return null
   return {
-    intro: intro.trim(),
+    intro: [intro, leadingProse].filter((part) => part.trim()).join('\n').trim(),
     headers,
     rows,
     outro: leftover.trim(),
@@ -281,14 +304,14 @@ function reconstructFromSeparatedCells(
   const keep = keepIndicesForHeader(before)
   const headers = applyColumnKeep(before, keep, columns)
   if (!looksLikeHeaderCells(headers)) return null
-  const { rows, leftover } = takeTableRows(after, columns, {
+  const { rows, leftover, leadingProse } = takeTableRows(after, columns, {
     keep,
     stopOnNewHeader: true,
   })
   const usable = rows.filter((row) => row.some((cell) => cell.trim()))
   if (!isPlausibleTable(headers, usable)) return null
   return {
-    intro: intro.trim(),
+    intro: [intro, leadingProse].filter((part) => part.trim()).join('\n').trim(),
     headers,
     rows: usable,
     outro: leftover.trim(),
@@ -343,6 +366,7 @@ export function reconstructTwoColumnSchedule(text: string): ReconstructedTable |
   const lineRows: string[][] = []
   let intro = ''
   const lines = trimmed.split(/\n/).map((line) => line.trim()).filter(Boolean)
+  let outroStart = lines.length
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]!
     if (lineRows.length === 0 && SCHEDULE_TITLE_RE.test(line) && !line.includes('\t')) {
@@ -376,7 +400,11 @@ export function reconstructTwoColumnSchedule(text: string): ReconstructedTable |
       index += 1
       continue
     }
-    if (lineRows.length > 0) break
+    if (lineRows.length > 0) {
+      // Keep footer / following sections instead of truncating the page.
+      outroStart = index
+      break
+    }
   }
 
   if (
@@ -388,7 +416,7 @@ export function reconstructTwoColumnSchedule(text: string): ReconstructedTable |
       intro,
       headers: scheduleHeadersFor(lineRows[0]?.[0] ?? ''),
       rows: lineRows,
-      outro: '',
+      outro: lines.slice(outroStart).join('\n').trim(),
     }
   }
 
@@ -570,12 +598,17 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
     const keep = keepIndicesForHeader(rawHeaders)
     const headers = applyColumnKeep(rawHeaders, keep, columns)
     if (!looksLikeHeaderCells(headers)) continue
-    const { rows, leftover } = takeTableRows(cells.slice(columns), columns, {
+    const { rows, leftover, leadingProse } = takeTableRows(cells.slice(columns), columns, {
       keep,
       stopOnNewHeader: true,
     })
     if (!isPlausibleTable(headers, rows)) continue
-    return { intro: '', headers, rows, outro: leftover.trim() }
+    return {
+      intro: leadingProse.trim(),
+      headers,
+      rows,
+      outro: leftover.trim(),
+    }
   }
 
   // Follow-on schedule section without a repeated header row:
@@ -595,7 +628,9 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
     const rest = cells.slice(cursor)
     for (const columns of [3, 2]) {
       if (rest.length < columns) continue
-      const { rows, leftover } = takeTableRows(rest, columns, { stopOnNewHeader: true })
+      const { rows, leftover, leadingProse } = takeTableRows(rest, columns, {
+        stopOnNewHeader: true,
+      })
       const usable = rows.filter((row) => row.some((cell) => cell.trim()))
       if (usable.length === 0) continue
       if (!usable.flat().some((cell) => looksLikeMoneyCell(cell))) continue
@@ -603,7 +638,12 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
         columns === 3
           ? ['被保险项目', '赔偿限额 (TZS)', '自付额 (TZS)']
           : ['项目', '金额']
-      return { intro, headers, rows: usable, outro: leftover.trim() }
+      return {
+        intro: [intro, leadingProse].filter((part) => part.trim()).join('\n').trim(),
+        headers,
+        rows: usable,
+        outro: leftover.trim(),
+      }
     }
   }
   return null

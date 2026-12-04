@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DOCUMENT_LIST_END_PAD,
   documentWindowSpacers,
   documentWindowSpacersFromHeights,
   estimateDocumentRowHeight,
@@ -59,7 +60,7 @@ describe('document-page-window', () => {
     const heights = [900, 900, 700]
     const getRowHeight = (page: number) => heights[page - 1] ?? 900
     const viewport = 1000
-    const contentHeight = 2500
+    const contentHeight = 2500 + DOCUMENT_LIST_END_PAD
     const maxScroll = contentHeight - viewport
     expect(pageFromMeasuredScrollTop(maxScroll, 3, getRowHeight)).toBe(2)
     expect(pageFromMeasuredScrollTop(maxScroll, 3, getRowHeight, viewport)).toBe(3)
@@ -76,7 +77,7 @@ describe('document-page-window', () => {
   it('reserves spacer height for unmounted pages', () => {
     expect(documentWindowSpacers(9, 11, 40, 700)).toEqual({
       top: 8 * 700,
-      bottom: 29 * 700,
+      bottom: 29 * 700 + DOCUMENT_LIST_END_PAD,
     })
   })
 
@@ -84,8 +85,13 @@ describe('document-page-window', () => {
     const getRowHeight = (page: number) => (page <= 2 ? 2000 : 900)
     expect(documentWindowSpacersFromHeights(3, 5, 8, getRowHeight)).toEqual({
       top: 4000,
-      bottom: 2700,
+      bottom: 2700 + DOCUMENT_LIST_END_PAD,
     })
+  })
+
+  it('keeps end pad below the last mounted page for status-bar clearance', () => {
+    expect(documentWindowSpacers(38, 40, 40, 700).bottom).toBe(DOCUMENT_LIST_END_PAD)
+    expect(documentWindowSpacersFromHeights(1, 1, 1, () => 900).bottom).toBe(DOCUMENT_LIST_END_PAD)
   })
 
   it('uses the average measured height for pages not yet mounted', () => {

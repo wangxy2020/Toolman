@@ -1,5 +1,10 @@
 import type { ContentBlock } from '@toolman/shared'
 import { isEpcAgentContextText } from '../project-management-epc/epc-user-content-blocks'
+import { isTranslationAgentContextText } from '../translation/translation-ask-agent-draft'
+
+function isHiddenAgentContextText(text: string): boolean {
+  return isEpcAgentContextText(text) || isTranslationAgentContextText(text)
+}
 
 export interface PendingAttachment {
   path: string
@@ -58,7 +63,7 @@ export function getUserMessageCopyText(blocks: ContentBlock[]): string {
     if (block.type === 'image' && block.alt) {
       lines.push(`图片：${block.alt}`)
     }
-    if (block.type === 'text' && block.text.trim() && !isEpcAgentContextText(block.text)) {
+    if (block.type === 'text' && block.text.trim() && !isHiddenAgentContextText(block.text)) {
       lines.push(block.text.trim())
     }
   }
@@ -98,7 +103,7 @@ export function getUserVisibleText(blocks: ContentBlock[]): string {
   return blocks
     .filter((block) => block.type === 'text')
     .map((block) => (block.type === 'text' ? block.text : ''))
-    .filter((text) => text.trim() && !isEpcAgentContextText(text))
+    .filter((text) => text.trim() && !isHiddenAgentContextText(text))
     .join('\n')
     .trim()
 }

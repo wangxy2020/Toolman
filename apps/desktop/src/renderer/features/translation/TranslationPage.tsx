@@ -26,6 +26,7 @@ export function TranslationPage(props: TranslationPageProps) {
     documentParsing,
     setDocumentParsing,
     setDocumentParseProgress,
+    setDocumentTranslateProgress,
     setDocumentError,
     documentTotalPages,
     documentCurrentPage,
@@ -51,6 +52,8 @@ export function TranslationPage(props: TranslationPageProps) {
     handleParse,
     handleTranslate,
     handleSaveSettings,
+    assistants,
+    handleAskAgent,
     statusFallback,
   } = useTranslationPage(props)
 
@@ -77,6 +80,7 @@ export function TranslationPage(props: TranslationPageProps) {
           onTranslate={() => void handleTranslate()}
           onClear={handleClear}
           onOpenSettings={() => setSettingsOpen(true)}
+          onAskAgent={handleAskAgent}
           onOpenExternally={() => void handleOpenExternally()}
           onJumpToPage={(pageNumber) => documentWorkspaceRef.current?.scrollToPage(pageNumber)}
         />
@@ -103,6 +107,7 @@ export function TranslationPage(props: TranslationPageProps) {
                 onBusyChange={setDocumentBusy}
                 onParsingChange={setDocumentParsing}
                 onParseProgressChange={setDocumentParseProgress}
+                onTranslateProgressChange={setDocumentTranslateProgress}
                 onPageSnapshotsChange={handlePageSnapshotsChange}
                 onErrorChange={setDocumentError}
                 onPageMetaChange={handlePageMetaChange}
@@ -122,6 +127,7 @@ export function TranslationPage(props: TranslationPageProps) {
           <TranslationSettingsModal
             settings={settings}
             providers={providers}
+            assistants={assistants}
             onClose={() => setSettingsOpen(false)}
             onSave={handleSaveSettings}
           />

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   clearSharedDocumentPageFits,
+  getWindowLockedDocumentFit,
   medianFontSize,
   reportDocumentPageNaturalFit,
   getSharedDocumentPageFit,
   resolvePageFitAgainstShared,
+  setWindowLockedDocumentFit,
   styleForSharedFontSize,
 } from './document-page-fit-shared'
 import { DOCUMENT_FIT_FONT_MIN, DOCUMENT_FIT_FONT_MAX } from './document-page-fit'
@@ -25,22 +27,22 @@ describe('document page fit shared', () => {
       documentId: 'doc-a',
       pageNumber: 1,
       kind: 'prose',
-      fontSize: 15,
+      fontSize: 12,
     })
     reportDocumentPageNaturalFit({
       documentId: 'doc-a',
       pageNumber: 2,
       kind: 'prose',
-      fontSize: 12,
+      fontSize: 11,
     })
     reportDocumentPageNaturalFit({
       documentId: 'doc-a',
       pageNumber: 3,
       kind: 'prose',
-      fontSize: 13,
+      fontSize: 10,
     })
     const shared = getSharedDocumentPageFit('doc-a', 'prose')
-    expect(shared?.fontSize).toBe(13)
+    expect(shared?.fontSize).toBe(11)
     expect(shared?.fontSize).toBeGreaterThanOrEqual(DOCUMENT_FIT_FONT_MIN)
     expect(shared?.fontSize).toBeLessThanOrEqual(DOCUMENT_FIT_FONT_MAX)
   })
@@ -64,5 +66,32 @@ describe('document page fit shared', () => {
     const page = { fontSize: 15, lineHeight: 1.5, padding: 14, scale: 1 }
     const shared = { fontSize: 13, lineHeight: 1.4, padding: 10, scale: 1 }
     expect(resolvePageFitAgainstShared(page, shared).fontSize).toBe(13)
+  })
+
+  it('locks 字号 to the window width bucket across pages', () => {
+    const defaultFit = {
+      fontSize: 11,
+      lineHeight: 1.45,
+      padding: 12,
+      scale: 0.9,
+      boxWidth: 480,
+      boxHeight: 700,
+    }
+    setWindowLockedDocumentFit('doc-a', 'prose', defaultFit)
+    expect(getWindowLockedDocumentFit('doc-a', 'prose', 500)?.fontSize).toBe(11)
+    expect(getWindowLockedDocumentFit('doc-a', 'prose', 500)?.scale).toBe(0.9)
+    // Maximized is a different bucket until measured.
+    expect(getWindowLockedDocumentFit('doc-a', 'prose', 720)).toBeNull()
+
+    setWindowLockedDocumentFit('doc-a', 'prose', {
+      ...defaultFit,
+      fontSize: 12,
+      scale: 1,
+      boxWidth: 720,
+      boxHeight: 900,
+    })
+    expect(getWindowLockedDocumentFit('doc-a', 'prose', 720)?.fontSize).toBe(12)
+    // Default bucket stays at the earlier lock — flips must not pick maximized type.
+    expect(getWindowLockedDocumentFit('doc-a', 'prose', 500)?.fontSize).toBe(11)
   })
 })

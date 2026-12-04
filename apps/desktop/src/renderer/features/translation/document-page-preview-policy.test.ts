@@ -122,7 +122,7 @@ describe('document-page-preview-policy', () => {
     expect(resolvePdfPreviewSharpWidth(3000)).toBe(PDF_PREVIEW_MAX_RENDER_WIDTH)
   })
 
-  it('keeps the same final layout for every mounted PDF window row', () => {
+  it('attaches plain text for mounted rows and rich content only on the focused page', () => {
     expect(
       resolveParseBodyAttachFlags({
         isPdf: true,
@@ -140,7 +140,7 @@ describe('document-page-preview-policy', () => {
         startPage: 1,
         endPage: 5,
       }),
-    ).toEqual({ attachPlain: true, attachRich: true })
+    ).toEqual({ attachPlain: true, attachRich: false })
     expect(
       resolveParseBodyAttachFlags({
         isPdf: true,
@@ -149,7 +149,7 @@ describe('document-page-preview-policy', () => {
         startPage: 1,
         endPage: 5,
       }),
-    ).toEqual({ attachPlain: true, attachRich: true })
+    ).toEqual({ attachPlain: true, attachRich: false })
     expect(
       resolveParseBodyAttachFlags({
         isPdf: true,

@@ -41,17 +41,25 @@ export function normalizeOdlHybridSettings(
   raw?: Partial<OdlHybridSettings> | null,
 ): OdlHybridSettings {
   if (!raw) return { ...DEFAULT_ODL_HYBRID_SETTINGS }
+  const backend = OdlHybridBackendSchema.safeParse(raw.backend).success
+    ? (raw.backend as OdlHybridBackend)
+    : DEFAULT_ODL_HYBRID_SETTINGS.backend
+  const hancomAiOcrStrategy = OdlHancomAiOcrStrategySchema.safeParse(raw.hancomAiOcrStrategy)
+    .success
+    ? (raw.hancomAiOcrStrategy as OdlHancomAiOcrStrategy)
+    : DEFAULT_ODL_HYBRID_SETTINGS.hancomAiOcrStrategy
+  let mode = OdlHybridModeSchema.safeParse(raw.mode).success
+    ? (raw.mode as OdlHybridMode)
+    : DEFAULT_ODL_HYBRID_SETTINGS.mode
+  // Persisted mode=auto + force OCR still routes scans to JAVA (empty markers).
+  if (mode === 'auto' && (hancomAiOcrStrategy === 'force' || backend === 'docling-fast')) {
+    mode = 'full'
+  }
   return {
     enabled: raw.enabled === true,
-    backend: OdlHybridBackendSchema.safeParse(raw.backend).success
-      ? (raw.backend as OdlHybridBackend)
-      : DEFAULT_ODL_HYBRID_SETTINGS.backend,
+    backend,
     url: typeof raw.url === 'string' && raw.url.trim() ? raw.url.trim() : DEFAULT_ODL_HYBRID_URL,
-    mode: OdlHybridModeSchema.safeParse(raw.mode).success
-      ? (raw.mode as OdlHybridMode)
-      : DEFAULT_ODL_HYBRID_SETTINGS.mode,
-    hancomAiOcrStrategy: OdlHancomAiOcrStrategySchema.safeParse(raw.hancomAiOcrStrategy).success
-      ? (raw.hancomAiOcrStrategy as OdlHancomAiOcrStrategy)
-      : DEFAULT_ODL_HYBRID_SETTINGS.hancomAiOcrStrategy,
+    mode,
+    hancomAiOcrStrategy,
   }
 }

@@ -8,6 +8,9 @@ build/
 target/
 .turbo/
 .tmp/
+.tmp-*/
+.tmp-ear-lot2/
+.tmp-ls-recover/
 *.tsbuildinfo
 
 # 环境变量与配置（注意：保留了不忽略 example 的规则）

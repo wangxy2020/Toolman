@@ -40,6 +40,8 @@ interface ChatComposerProps {
   agentPrefillText: string | null
   agentPrefillAttachments: PendingAttachment[] | null
   chatPrefillRevision: number
+  /** Consume once-per-send hidden context (e.g. translation parse/translate body). */
+  consumeAgentHiddenContext?: () => string | null
   onEditUserMessage: (messageId: string) => void
   onPrefillConsumed: () => void
   onUpdateAppSettings: (patch: Partial<ChatComposerAppSettings>) => void
@@ -70,6 +72,7 @@ export function ChatComposer({
   agentPrefillText,
   agentPrefillAttachments,
   chatPrefillRevision,
+  consumeAgentHiddenContext,
   onEditUserMessage,
   onPrefillConsumed,
   onUpdateAppSettings,
@@ -189,11 +192,16 @@ export function ChatComposer({
           })
         }}
         onSend={(contentBlocks: ContentBlock[]) => {
+          const hiddenContext = consumeAgentHiddenContext?.() ?? null
+          const blocks =
+            hiddenContext && hiddenContext.trim()
+              ? [...contentBlocks, { type: 'text' as const, text: hiddenContext }]
+              : contentBlocks
           if (onSend) {
-            void onSend(contentBlocks)
+            void onSend(blocks)
             return
           }
-          void chat.sendMessage(contentBlocks)
+          void chat.sendMessage(blocks)
         }}
         onAbort={() => {
           stop()

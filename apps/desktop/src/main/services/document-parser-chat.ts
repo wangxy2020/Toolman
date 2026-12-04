@@ -2,18 +2,23 @@ import {
   extractPdfDocumentInfo,
   extractPdfPageTexts,
   extractPdfPlainText,
+  isPdfPageTextUsable,
   splitPdfPagesByMarkers,
   type PdfPageText,
 } from '@toolman/knowledge'
 import type { DocumentParseResult } from '@toolman/opendataloader'
 import type { PdfParserBackend } from '@toolman/shared'
-import { stripOcrCollapsedContent } from '@toolman/shared'
+import { relocateMisplacedOcrHeader, stripOcrCollapsedContent } from '@toolman/shared'
 import { withTimeout } from '../utils/async-timeout'
 import { buildChatParseOptions } from './chat-parse-options.service'
 import { buildChatPdfOcrOptions, buildKnowledgeParseOptions } from './knowledge-parse-options.service'
 import { isDocumentOcrEnabled, resolveOdlHybridSettings } from './runtime-app-settings.service'
 import type { PdfDocumentParseRequest } from './document-parser.service'
-import { parsePdfDocumentTranslation } from './document-parser-translation'
+import {
+  htmlToPlainText,
+  odlPageBodyNeedsOcrUpgrade,
+  parsePdfDocumentTranslation,
+} from './document-parser-translation'
 import {
   hybridUnreachableBackfillLogged,
   isHybridServerAvailable,
@@ -21,6 +26,7 @@ import {
   shouldUseOpenDataLoaderForPdf,
 } from './document-parser-odl-cache'
 import { parseOdlWithOptionalHybridRetry } from './document-parser-ingest'
+import { logStructured } from './structured-log.service'
 
 const CHAT_PDF_TIMEOUT_MS = 3 * 60 * 1000
 /** Parallel vision-OCR pages per backfill wave (Ollama glm-ocr). */
@@ -72,34 +78,75 @@ export function buildDocumentParseResultFromPlainText(
   }
 }
 
+function pagePlainForOcrGate(page: PdfPageText | undefined): { text: string; markdown: string } {
+  const text = page?.text?.trim() ?? ''
+  const markdown = page?.markdown?.trim() ?? text
+  return { text: text || htmlToPlainText(markdown), markdown }
+}
+
+function shouldReplacePageText(current: string, next: string, force = false): boolean {
+  const trimmed = next.trim()
+  if (!trimmed) return false
+  if (!current.trim()) return true
+  if (isPdfPageTextUsable(trimmed) && !isPdfPageTextUsable(current)) return true
+  const currentLen = current.trim().length
+  if (force) {
+    // Dense Hybrid already filled the page — only take OCR when clearly denser.
+    // Avoid 3k→4k replacements that re-emit clauses and drop bbox layout.
+    if (isPdfPageTextUsable(current) && currentLen >= 1200) {
+      return trimmed.length > Math.floor(currentLen * 1.35)
+    }
+    if (isPdfPageTextUsable(trimmed)) return true
+    return trimmed.length >= Math.max(24, Math.floor(currentLen * 0.85))
+  }
+  return trimmed.length > currentLen * 1.25
+}
+
 export async function backfillOdlPreviewPages(
   request: PdfDocumentParseRequest,
   pages: PdfPageText[],
   needsBackfill: number[],
   fallbackBackend: PdfParserBackend,
   timeoutMs: number,
+  options?: {
+    forceOcr?: boolean
+    /** Fired after each successful glm-ocr page so the UI can paint mid-batch. */
+    onPageReady?: (page: PdfPageText) => void
+  },
 ): Promise<void> {
   if (needsBackfill.length === 0) return
+  const forceOcr = Boolean(options?.forceOcr)
   const start = needsBackfill[0]!
   const end = needsBackfill[needsBackfill.length - 1]!
-  try {
-    const extracted = await extractPdfPageTexts(request.filePath, start, end)
-    for (const row of extracted.pages) {
-      const text = row.text.trim()
-      if (!text) continue
-      const page = pages.find((item) => item.pageNumber === row.pageNumber)
-      if (!page || page.text.trim()) continue
-      page.text = text
-      page.markdown = text
+  if (!forceOcr) {
+    try {
+      const extracted = await extractPdfPageTexts(request.filePath, start, end)
+      for (const row of extracted.pages) {
+        const text = row.text.trim()
+        if (!text) continue
+        const page = pages.find((item) => item.pageNumber === row.pageNumber)
+        if (!page) continue
+        const current = pagePlainForOcrGate(page)
+        // Upgrade sparse shells — do not keep the first non-empty local fragment forever.
+        if (!odlPageBodyNeedsOcrUpgrade(current.text, current.markdown) && page.text.trim()) continue
+        if (!shouldReplacePageText(page.text, text)) continue
+        page.text = text
+        page.markdown = text
+        if (row.blocks?.length) page.blocks = row.blocks
+        else delete page.blocks
+      }
+    } catch {
+      // pdf.js may throw when the document has no text layer — OCR below.
     }
-  } catch {
-    // pdf.js may throw when the document has no text layer — OCR below.
   }
 
-  const stillNeed = needsBackfill.filter((pageNumber) => {
-    const page = pages.find((item) => item.pageNumber === pageNumber)
-    return !page?.text.trim()
-  })
+  const stillNeed = forceOcr
+    ? [...needsBackfill]
+    : needsBackfill.filter((pageNumber) => {
+        const page = pages.find((item) => item.pageNumber === pageNumber)
+        const current = pagePlainForOcrGate(page)
+        return odlPageBodyNeedsOcrUpgrade(current.text, current.markdown)
+      })
   if (stillNeed.length === 0) return
 
   const hybridSettings = resolveOdlHybridSettings()
@@ -114,7 +161,19 @@ export async function backfillOdlPreviewPages(
     request.workspaceId && shouldAllowVisionOcrFallback()
       ? buildChatPdfOcrOptions(request.workspaceId)
       : undefined
+  if (!chatOcr?.recognizePage) {
+    logStructured(
+      'knowledge-ingest',
+      'warn',
+      `ODL preview OCR: vision recognizer unavailable (workspaceId=${request.workspaceId ? 'set' : 'missing'}, ocrEnabled=${shouldAllowVisionOcrFallback()}); falling back to builtin`,
+    )
+  }
   if (chatOcr?.recognizePage) {
+    logStructured(
+      'knowledge-ingest',
+      'info',
+      `ODL preview glm-ocr ${stillNeed[0]}-${stillNeed[stillNeed.length - 1]} (${stillNeed.length} page(s), force=${forceOcr})`,
+    )
     const perPageTimeout = Math.min(
       3 * 60 * 1000,
       Math.max(120_000, Math.floor(timeoutMs / Math.max(1, stillNeed.length))),
@@ -129,14 +188,37 @@ export async function backfillOdlPreviewPages(
           `OCR 第 ${pageNumber} 页超时`,
         )
         const row = ocrExtracted.pages.find((item) => item.pageNumber === pageNumber)
-        const text = stripOcrCollapsedContent(row?.text.trim() ?? '')
-        if (!text) return
+        const text = relocateMisplacedOcrHeader(stripOcrCollapsedContent(row?.text.trim() ?? ''))
+        if (!text) {
+          logStructured('knowledge-ingest', 'warn', `ODL preview glm-ocr page ${pageNumber}: empty result`)
+          return
+        }
         const page = pages.find((item) => item.pageNumber === pageNumber)
         if (!page) return
+        if (!shouldReplacePageText(page.text, text, forceOcr) && page.text.trim()) {
+          logStructured(
+            'knowledge-ingest',
+            'info',
+            `ODL preview glm-ocr page ${pageNumber}: kept local text (${page.text.trim().length} chars >= ocr ${text.length})`,
+          )
+          return
+        }
+        logStructured(
+          'knowledge-ingest',
+          'info',
+          `ODL preview glm-ocr page ${pageNumber}: replaced ${page.text.trim().length} -> ${text.length} chars`,
+        )
         page.text = text
         page.markdown = text
-      } catch {
+        delete page.blocks
+        options?.onPageReady?.({ pageNumber, text, markdown: text })
+      } catch (error) {
         // OCR failed for this page — continue with remaining pages.
+        logStructured(
+          'knowledge-ingest',
+          'warn',
+          `ODL preview glm-ocr page ${pageNumber} failed: ${error instanceof Error ? error.message : String(error)}`,
+        )
       }
     })
     return
@@ -159,8 +241,9 @@ export async function backfillOdlPreviewPages(
     if (!fallbackText) continue
     const page = pages.find((item) => item.pageNumber === row.pageNumber)
     if (!page) continue
-    if (!page.text.trim()) page.text = fallbackText
-    if (!page.markdown?.trim()) page.markdown = fallbackText
+    if (!shouldReplacePageText(page.text, fallbackText, forceOcr) && page.text.trim()) continue
+    page.text = fallbackText
+    page.markdown = fallbackText
   }
 }
 
@@ -230,6 +313,7 @@ export async function parsePdfDocumentBuiltin(
   const pages = extracted.pages.map((page: PdfPageText) => ({
     pageNumber: page.pageNumber,
     text: page.text,
+    ...(page.blocks?.length ? { blocks: page.blocks } : {}),
   }))
   return {
     backend: 'builtin',

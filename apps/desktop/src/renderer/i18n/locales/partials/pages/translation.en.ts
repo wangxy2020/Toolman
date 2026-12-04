@@ -51,6 +51,7 @@ export const translationPageEn = {
     restoredFromSave: 'Loaded {{count}} saved page(s) — no need to parse again',
     saveNoSnapshots: 'No parsed pages to save yet. Wait for parsing to finish.',
     parseProgress: 'Parsing {{percent}}% ({{completed}}/{{total}} pages)',
+    translateProgress: 'Translating {{percent}}% ({{completed}}/{{total}} pages)',
     sidebarSavedPages: '{{count}} saved page(s)',
     saveToNotes: 'Add remark',
     savedToNotes: 'Saved to default notebook as “{{title}}”',
@@ -108,12 +109,14 @@ export const translationPageEn = {
       unknown: 'Document',
     },
   },
+  askAgent: 'Ask',
   settingsNavAria: 'Translation settings sections',
   settings: {
     modalTitle: 'Translation settings',
     tabs: {
       general: 'General',
       document: 'Document',
+      agent: 'Agent',
     },
     save: 'Save settings',
     model: 'Translation model',
@@ -133,6 +136,10 @@ export const translationPageEn = {
       'Document translation tries this parser first; on failure it falls back to Settings → Document processing, then OCR.',
     pdfParserBuiltin: 'Built-in parser',
     pdfParserOpenDataLoader: 'OpenDataLoader (requires Java 11+)',
+    agent: 'Agent',
+    agentHint:
+      'Agent opened by Ask; composer shows the filename only, full-document parse/translate is attached on send',
+    agentEmpty: 'No agents available',
   },
   errors: {
     translateFailed: 'Translation failed',

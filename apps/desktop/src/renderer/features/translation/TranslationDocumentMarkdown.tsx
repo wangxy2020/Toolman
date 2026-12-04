@@ -2,6 +2,7 @@ import { memo } from 'react'
 import type { Components } from 'react-markdown'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { stripDocumentPageFitComment } from './document-page-fit'
 import {
   gfmTablesToHtml,
   hasGfmTableMarkup,
@@ -13,6 +14,7 @@ import { withHtmlTextLineBreaks, withMarkdownHardLineBreaks } from './translatio
 
 interface Props {
   text: string
+  fontLocale?: 'en' | 'zh'
 }
 
 const markdownComponents: Components = {
@@ -24,31 +26,40 @@ const markdownComponents: Components = {
 }
 
 /** Saved ODL HTML is injected once; GFM markdown uses remark without rehype-raw. */
-export const TranslationDocumentMarkdown = memo(function TranslationDocumentMarkdown({ text }: Props) {
-  if (!text.trim()) return null
+export const TranslationDocumentMarkdown = memo(function TranslationDocumentMarkdown({
+  text,
+  fontLocale = 'en',
+}: Props) {
+  const body = stripDocumentPageFitComment(text)
+  if (!body) return null
+  const localeClass =
+    fontLocale === 'zh' ? 'tm-translation-doc-markdown--zh' : 'tm-translation-doc-markdown--en'
 
   // Prefer HTML tables (including GFM→HTML) so Contract Data grids use table CSS.
   // Also repair pages that are mostly `|row|` pipes (continuation tables).
-  if (hasHtmlMarkup(text) || hasGfmTableMarkup(text) || /^\s*\|.+\|/m.test(text)) {
+  if (hasHtmlMarkup(body) || hasGfmTableMarkup(body) || /^\s*\|.+\|/m.test(body)) {
     const base =
-      hasHtmlMarkup(text) && /<table\b/i.test(text)
-        ? text
-        : hasGfmTableMarkup(text)
-          ? gfmTablesToHtml(text)
-          : text
+      hasHtmlMarkup(body) && /<table\b/i.test(body)
+        ? body
+        : hasGfmTableMarkup(body)
+          ? gfmTablesToHtml(body)
+          : body
     const html = repairDocumentPreviewTables(base)
+    // Sanitize first, then insert <br> into text nodes — never mutate unsanitized markup.
     return (
       <div
-        className="tm-translation-doc-markdown"
-        dangerouslySetInnerHTML={{ __html: sanitizeDocumentPreviewHtml(withHtmlTextLineBreaks(html)) }}
+        className={`tm-translation-doc-markdown ${localeClass}`}
+        dangerouslySetInnerHTML={{
+          __html: withHtmlTextLineBreaks(sanitizeDocumentPreviewHtml(html)),
+        }}
       />
     )
   }
 
   return (
-    <div className="tm-translation-doc-markdown">
+    <div className={`tm-translation-doc-markdown ${localeClass}`}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-        {withMarkdownHardLineBreaks(text)}
+        {withMarkdownHardLineBreaks(body)}
       </ReactMarkdown>
     </div>
   )

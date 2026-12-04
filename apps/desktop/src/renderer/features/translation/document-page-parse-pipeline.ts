@@ -1,7 +1,15 @@
-import { useCallback, useRef } from 'react'
-import type { TranslationLanguage } from '@toolman/shared'
+import { useCallback, useEffect, useRef } from 'react'
+import {
+  getOcrRegionConsensus,
+  IpcChannel,
+  TranslationDocumentParsePageStreamEventSchema,
+  type TranslationLanguage,
+} from '@toolman/shared'
 import { hydratePagesFromCache } from './document-page-cache'
-import { useDocumentPageParseApply } from './document-page-parse-apply'
+import {
+  clearDocumentOcrRegionConsensus,
+  useDocumentPageParseApply,
+} from './document-page-parse-apply'
 import { resolveParseDisplayContent } from './document-page-parse-display'
 import { runOdlProgressiveParse } from './document-page-parse-run'
 import { resolvePageFromSnapshot } from './document-page-snapshots'
@@ -60,6 +68,32 @@ export function useDocumentPageParsePipeline({
   /** After 清空, ignore stale document snapshots until the next parse rebuilds them. */
   const suppressSnapshotsRef = useRef(false)
 
+  // Progressive OCR finishes pages in main before the batch IPC returns — paint each
+  // page as soon as the stream event arrives so the UI is not stuck on pages 1–2.
+  useEffect(() => {
+    if (!filePath) return
+    return window.api.subscribe(IpcChannel.TranslationDocumentParsePageStream, (payload) => {
+      const parsed = TranslationDocumentParsePageStreamEventSchema.safeParse(payload)
+      if (!parsed.success) return
+      const event = parsed.data
+      if (event.path !== filePath) return
+      if (!refs.parseArmedRef.current) return
+      if (event.totalPages && event.totalPages > 0) commitTotalPages(event.totalPages)
+      applyParseResults(
+        [event.pageNumber],
+        [
+          {
+            pageNumber: event.pageNumber,
+            text: event.text,
+            markdown: event.markdown,
+            ...(event.blocks?.length ? { blocks: event.blocks } : {}),
+          },
+        ],
+        { previewLenient: true },
+      )
+    })
+  }, [applyParseResults, commitTotalPages, filePath, refs])
+
   const stopParse = useCallback(() => {
     const wasRunning =
       refs.parseArmedRef.current ||
@@ -73,7 +107,6 @@ export function useDocumentPageParsePipeline({
     }
     refs.ocrQueueRef.current = []
     refs.ocrWorkerRunningRef.current = false
-    refs.centralOcrPipelineRef.current = false
     refs.ocrExhaustedRef.current.clear()
     setters.setOdlWarmRunning(false)
     setters.setHybridBackfillRunning(false)
@@ -94,6 +127,7 @@ export function useDocumentPageParsePipeline({
 
   /** Keep PDF page slots; wipe parse/translate bodies (清空). */
   const clearPageContents = useCallback(() => {
+    clearDocumentOcrRegionConsensus(documentId, filePath)
     refs.generationRef.current += 1
     refs.parseArmedRef.current = false
     refs.translationArmedRef.current = false
@@ -108,7 +142,6 @@ export function useDocumentPageParsePipeline({
     refs.translatePageGenerationRef.current.clear()
     refs.ocrQueueRef.current = []
     refs.ocrWorkerRunningRef.current = false
-    refs.centralOcrPipelineRef.current = false
     refs.ocrExhaustedRef.current.clear()
     refs.inFlightRef.current.clear()
     refs.pageSourceLoadRef.current.clear()
@@ -122,7 +155,7 @@ export function useDocumentPageParsePipeline({
     }))
     refs.pagesRef.current = next
     setters.setPages(next)
-  }, [refs, setters])
+  }, [documentId, filePath, refs, setters])
 
   const startParse = useCallback(() => {
     if (refs.pagesRef.current.length === 0) return false
@@ -201,6 +234,9 @@ export function useDocumentPageParsePipeline({
       return page
     })
 
+    const consensusKey = (documentId || filePath || '').trim()
+    const consensus = consensusKey ? getOcrRegionConsensus(consensusKey) : null
+
     resetPages = resetPages.map((page) => {
       if (page.status !== 'parsed' && page.status !== 'done') return page
       // Re-run display resolution so cached GFM claim tables become HTML even
@@ -211,6 +247,7 @@ export function useDocumentPageParsePipeline({
         sanitized.markdown,
         page.translatedText,
         page.parsedMarkdown ?? page.translatedText,
+        consensus,
       )
       if (
         displayPlain === page.translatedText &&

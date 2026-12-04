@@ -61,6 +61,7 @@ export async function parseTranslationDocumentPages(input: unknown) {
         odlPreviewOnly: data.odlPreviewOnly,
         fullDocument: data.fullDocument,
         ocrBackfillOnly: data.ocrBackfillOnly,
+        ocrPages: data.ocrPages,
         odlHybridBackfill: data.odlHybridBackfill,
         odlPreviewReset: data.odlPreviewReset,
         odlWarmOnly: data.odlWarmOnly,
@@ -94,10 +95,15 @@ export async function parseTranslationDocumentPages(input: unknown) {
               }
             }
             const resolvedMarkdown = isPdfPageTextUsable(markdown) ? markdown : text
+            const blocks =
+              'blocks' in page && Array.isArray(page.blocks) && page.blocks.length > 0
+                ? page.blocks
+                : undefined
             return {
               pageNumber: page.pageNumber,
               text,
               ...(resolvedMarkdown || text ? { markdown: resolvedMarkdown || text } : {}),
+              ...(blocks ? { blocks } : {}),
             }
           }),
           kind,

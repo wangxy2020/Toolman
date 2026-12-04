@@ -2,6 +2,7 @@ import {
   extractPdfPageTexts,
   isPdfExtractedTextInsufficient,
   isPdfPageMarkerOnly,
+  isPdfPageTextUsable,
 } from '@toolman/knowledge'
 import type { DocumentParseResult } from '@toolman/opendataloader'
 import type { PdfParserBackend } from '@toolman/shared'
@@ -38,7 +39,9 @@ export function odlPageBodyDisplayable(text: string, markdown: string): boolean 
   const plain = text.trim() || htmlToPlainText(markdown).trim()
   const body = plain || markdown.trim()
   if (!body || isPdfPageMarkerOnly(body)) return false
-  if (/<[a-z][\s\S]*>/i.test(markdown) && markdown.trim().length >= 24) return true
+  // Judge quality on visible text — sparse HTML shells used to skip OCR via
+  // a raw-markup length short-circuit (≥24 chars of tags).
+  if (plain) return !isPdfExtractedTextInsufficient(plain, 1)
   return !isPdfExtractedTextInsufficient(body, 1)
 }
 
@@ -49,6 +52,29 @@ export function odlPageBodyPreviewable(text: string, markdown: string): boolean 
   if (md && !isPdfPageMarkerOnly(md)) return true
   if (plain && !isPdfPageMarkerOnly(plain)) return true
   return false
+}
+
+/** Sparse local ODL / failed-Hybrid shells still need glm-ocr even when non-empty. */
+export function odlPageBodyNeedsOcrUpgrade(text: string, markdown: string): boolean {
+  const plain = text.trim() || htmlToPlainText(markdown).trim()
+  if (!plain || isPdfPageMarkerOnly(plain)) return true
+  return !isPdfPageTextUsable(plain)
+}
+
+/**
+ * Renderer-requested OCR pages (`ocrPages`) join the gate-derived list. The renderer
+ * demotes scan shells below a higher density bar than `isPdfPageTextUsable`, so without
+ * this union the main gate saw "usable" text and silently skipped OCR.
+ */
+export function mergeForcedOcrPages(
+  needsBackfill: number[],
+  ocrPages: number[] | undefined,
+  startPage: number,
+  endPage: number,
+): number[] {
+  if (!ocrPages?.length) return needsBackfill
+  const forced = ocrPages.filter((page) => page >= startPage && page <= endPage)
+  return [...new Set([...needsBackfill, ...forced])].sort((left, right) => left - right)
 }
 
 interface TranslationPageCacheEntry {

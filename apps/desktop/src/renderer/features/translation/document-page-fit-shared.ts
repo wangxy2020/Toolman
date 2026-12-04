@@ -1,8 +1,11 @@
 import {
   DOCUMENT_FIT_SCALE_MIN,
   DOCUMENT_PAGE_FIT_PROSE_CAPS,
+  resolveDocumentPageFitWidthBucket,
   type DocumentPageFitCaps,
+  type DocumentPageFitRecord,
   type DocumentPageFitStyle,
+  type DocumentPageFitWidthBucket,
 } from './document-page-fit'
 import { clearCachedPageFitsForDocument } from './document-page-fit-cache'
 
@@ -15,10 +18,22 @@ type SharedBucket = {
 }
 
 const buckets = new Map<string, SharedBucket>()
+/** 字号 + scale locked to window width bucket — reused across page flips. */
+const windowLocks = new Map<string, DocumentPageFitRecord>()
+/** Most recent lock per document/kind — first paint before box width is known. */
+const lastWindowLocks = new Map<string, DocumentPageFitRecord>()
 const listeners = new Set<() => void>()
 
 function bucketKey(documentId: string, kind: DocumentFitKind): string {
   return `${documentId}::${kind}`
+}
+
+function windowLockKey(
+  documentId: string,
+  kind: DocumentFitKind,
+  widthBucket: DocumentPageFitWidthBucket,
+): string {
+  return `${documentId}::${kind}::${widthBucket}`
 }
 
 function round1(value: number): number {
@@ -134,9 +149,47 @@ export function seedDocumentPageNaturalFit(options: {
   rebuildShared(bucket, caps)
 }
 
+/**
+ * Fit locked to the current window width bucket (default vs maximized).
+ * Page flips reuse this — only a bucket change remasures 字号/scale.
+ */
+export function getWindowLockedDocumentFit(
+  documentId: string | null | undefined,
+  kind: DocumentFitKind,
+  boxWidth: number,
+  previousBucket?: DocumentPageFitWidthBucket | null,
+): DocumentPageFitRecord | null {
+  if (!documentId || boxWidth < 1) return null
+  const widthBucket = resolveDocumentPageFitWidthBucket(boxWidth, previousBucket)
+  return windowLocks.get(windowLockKey(documentId, kind, widthBucket)) ?? null
+}
+
+export function setWindowLockedDocumentFit(
+  documentId: string,
+  kind: DocumentFitKind,
+  fit: DocumentPageFitRecord,
+): void {
+  if (fit.boxWidth < 1) return
+  const widthBucket = resolveDocumentPageFitWidthBucket(fit.boxWidth)
+  windowLocks.set(windowLockKey(documentId, kind, widthBucket), fit)
+  lastWindowLocks.set(bucketKey(documentId, kind), fit)
+}
+
+/** Last window lock for first paint when the page box width is not known yet. */
+export function getLastWindowLockedDocumentFit(
+  documentId: string | null | undefined,
+  kind: DocumentFitKind,
+): DocumentPageFitRecord | null {
+  if (!documentId) return null
+  return lastWindowLocks.get(bucketKey(documentId, kind)) ?? null
+}
+
 export function clearSharedDocumentPageFits(documentId: string): void {
   for (const kind of ['prose', 'table'] as const) {
     buckets.delete(bucketKey(documentId, kind))
+    windowLocks.delete(windowLockKey(documentId, kind, 'default'))
+    windowLocks.delete(windowLockKey(documentId, kind, 'maximized'))
+    lastWindowLocks.delete(bucketKey(documentId, kind))
   }
   clearCachedPageFitsForDocument(documentId)
   notify()

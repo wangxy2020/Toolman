@@ -14,16 +14,23 @@ import {
   type TranslationSettings,
 } from './translation-settings-storage'
 
-type SettingsTab = 'general' | 'document'
+type SettingsTab = 'general' | 'document' | 'agent'
 
-const SETTINGS_TABS: { id: SettingsTab; labelKey: 'general' | 'document' }[] = [
+const SETTINGS_TABS: { id: SettingsTab; labelKey: 'general' | 'document' | 'agent' }[] = [
   { id: 'general', labelKey: 'general' },
   { id: 'document', labelKey: 'document' },
+  { id: 'agent', labelKey: 'agent' },
 ]
+
+export type TranslationSettingsAssistantOption = {
+  id: string
+  name: string
+}
 
 interface Props {
   settings: TranslationSettings
   providers: Provider[]
+  assistants?: TranslationSettingsAssistantOption[]
   onClose: () => void
   onSave: (settings: TranslationSettings) => void
 }
@@ -31,6 +38,7 @@ interface Props {
 export function TranslationSettingsModal({
   settings,
   providers,
+  assistants = [],
   onClose,
   onSave,
 }: Props) {
@@ -47,6 +55,8 @@ export function TranslationSettingsModal({
     [providers],
   )
 
+  const defaultAssistantId = assistants[0]?.id ?? null
+
   const [activeTab, setActiveTab] = useState<SettingsTab>('general')
   const [draft, setDraft] = useState<TranslationSettings>(() => {
     const normalized = normalizeTranslationSettings(settings)
@@ -55,7 +65,12 @@ export function TranslationSettingsModal({
       modelOptions.some((option) => option.modelId === normalized.modelId)
         ? normalized.modelId
         : preferredModelId
-    return { ...normalized, modelId }
+    const assistantId =
+      normalized.assistantId &&
+      assistants.some((assistant) => assistant.id === normalized.assistantId)
+        ? normalized.assistantId
+        : defaultAssistantId
+    return { ...normalized, modelId, assistantId }
   })
 
   const baseline = useMemo(() => {
@@ -65,21 +80,32 @@ export function TranslationSettingsModal({
       modelOptions.some((option) => option.modelId === normalized.modelId)
         ? normalized.modelId
         : preferredModelId
-    return normalizeTranslationSettings({ ...normalized, modelId })
-  }, [modelOptions, preferredModelId, settings])
+    const assistantId =
+      normalized.assistantId &&
+      assistants.some((assistant) => assistant.id === normalized.assistantId)
+        ? normalized.assistantId
+        : defaultAssistantId
+    return normalizeTranslationSettings({ ...normalized, modelId, assistantId })
+  }, [assistants, defaultAssistantId, modelOptions, preferredModelId, settings])
 
   const selectModelId =
     draft.modelId && modelOptions.some((option) => option.modelId === draft.modelId)
       ? draft.modelId
       : preferredModelId ?? modelOptions[0]?.modelId ?? ''
 
+  const selectAssistantId =
+    draft.assistantId && assistants.some((assistant) => assistant.id === draft.assistantId)
+      ? draft.assistantId
+      : defaultAssistantId ?? ''
+
   const dirty = useMemo(() => {
     const next = normalizeTranslationSettings({
       ...draft,
       modelId: selectModelId || preferredModelId,
+      assistantId: selectAssistantId || null,
     })
     return JSON.stringify(next) !== JSON.stringify(baseline)
-  }, [baseline, draft, preferredModelId, selectModelId])
+  }, [baseline, draft, preferredModelId, selectAssistantId, selectModelId])
 
   const updateLanguage = (index: 0 | 1, value: TranslationLanguage) => {
     setDraft((prev) => {
@@ -95,7 +121,13 @@ export function TranslationSettingsModal({
   const handleSave = () => {
     const modelId = selectModelId || preferredModelId
     if (!modelId) return
-    onSave(normalizeTranslationSettings({ ...draft, modelId }))
+    onSave(
+      normalizeTranslationSettings({
+        ...draft,
+        modelId,
+        assistantId: selectAssistantId || null,
+      }),
+    )
     onClose()
   }
 
@@ -307,6 +339,41 @@ export function TranslationSettingsModal({
                       }
                     />
                   </div>
+                </div>
+              </div>
+            ) : null}
+
+            {activeTab === 'agent' ? (
+              <div className="tm-notes-settings-form">
+                <div className="tm-notes-settings-field-block">
+                  <div className="tm-notes-settings-row tm-notes-settings-row--inline">
+                    <label className="tm-notes-settings-label" htmlFor="translation-settings-agent">
+                      {t('translationPage.settings.agent')}
+                    </label>
+                    <select
+                      id="translation-settings-agent"
+                      className="tm-notes-settings-input tm-notes-settings-input--compact"
+                      value={selectAssistantId}
+                      disabled={assistants.length === 0}
+                      onChange={(event) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          assistantId: event.target.value.trim() || null,
+                        }))
+                      }
+                    >
+                      {assistants.length === 0 ? (
+                        <option value="">{t('translationPage.settings.agentEmpty')}</option>
+                      ) : (
+                        assistants.map((assistant) => (
+                          <option key={assistant.id} value={assistant.id}>
+                            {assistant.name}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                  <p className="tm-notes-settings-hint">{t('translationPage.settings.agentHint')}</p>
                 </div>
               </div>
             ) : null}

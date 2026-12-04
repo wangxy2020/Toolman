@@ -73,8 +73,25 @@ export function detectOcrCollapsedContent(
 
   let isCollapsed = false
   if (maxConsecutiveDuplicateRun >= resolved.consecutiveDuplicateLines) {
-    const dominantKey = normalizeLineKey(lines[lines.length - 1] ?? '')
-    if (dominantKey.length <= resolved.maxShortLineLength) {
+    // Use the key of the longest duplicate run — not the last line (which may
+    // be a longer trailer after "27"/".." spam and would false-negative).
+    let dominantKey = ''
+    let run = 0
+    let previousKey = ''
+    let bestRun = 0
+    for (const line of lines) {
+      const key = normalizeLineKey(line)
+      if (key === previousKey) run += 1
+      else {
+        run = 1
+        previousKey = key
+      }
+      if (run > bestRun) {
+        bestRun = run
+        dominantKey = key
+      }
+    }
+    if (dominantKey.length > 0 && dominantKey.length <= resolved.maxShortLineLength) {
       isCollapsed = true
     }
   }
@@ -159,6 +176,49 @@ export function stripOcrCollapsedContent(
   return kept.join('\n').trim()
 }
 
+export {
+  collapseConsecutiveDuplicateBlocks,
+  collapseRepeatedMultiLineBlocks,
+  isLongProsePrefixDuplicate,
+  blockLooksLikeLetterAddressee,
+  lineLooksFooter,
+  lineLooksLetterAddressee,
+  lineLooksLetterGreetingOrClosing,
+  lineLooksLetterhead,
+  lineLooksLetterSalutationOrSubject,
+  lineLooksPolicyMeta,
+  mergeOcrPageBandTexts,
+  normalizeOcrRegionLine,
+  OCR_PAGE_FOOTER_BAND_RATIO,
+  OCR_PAGE_HEADER_BAND_RATIO,
+  peelOcrPageRegionHtml,
+  relocateMisplacedOcrHeader,
+  resolveOcrPageBandRanges,
+  segmentOcrPageRegions,
+  stripLeadingOverlap,
+  wrapOcrPageRegionsHtml,
+  wrapOcrPageRegionsParts,
+  type OcrPageBandTexts,
+  type OcrPageRegionConsensus,
+  type OcrPageRegions,
+} from './ocr-page-regions.js'
+export {
+  clearOcrRegionConsensusSession,
+  computeOcrPageRegionConsensus,
+  extractOcrRegionCandidates,
+  getOcrRegionConsensus,
+  updateOcrRegionConsensusSession,
+} from './ocr-page-region-consensus.js'
+
+/** Align with packages/knowledge pdf-page-quality MIN_PAGE_LETTERS / MIN_PAGE_CJK. */
+const MIN_USABLE_PREVIEW_LETTERS = 24
+const MIN_USABLE_PREVIEW_CJK = 12
+
+/**
+ * True when preview text is dense enough to skip OCR upgrade.
+ * Keep this stricter than "any visible chars" — Hybrid often fails and leaves
+ * sparse local shells that still have ≥8 letters.
+ */
 export function isUsableOdlPreviewContent(text: string, markdown?: string): boolean {
   const md = markdown?.trim() ?? ''
   const plain = text.trim()
@@ -172,10 +232,11 @@ export function isUsableOdlPreviewContent(text: string, markdown?: string): bool
   }
 
   const letters = body.match(/[A-Za-z\u4e00-\u9fff]/g)?.length ?? 0
-  if (letters >= 8) return true
+  const cjk = body.match(/[\u4e00-\u9fff]/g)?.length ?? 0
+  if (letters >= MIN_USABLE_PREVIEW_LETTERS || cjk >= MIN_USABLE_PREVIEW_CJK) return true
 
   const digits = body.match(/\d/g)?.length ?? 0
   if (digits >= 8 && letters < 4) return false
 
-  return body.replace(/\s+/g, '').length >= 8
+  return false
 }

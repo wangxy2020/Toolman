@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import {
   clearOdlPreviewCache,
   mergeOdlPreviewBatchIntoCache,
+  normalizeOdlDocumentChannels,
   peekOdlPreviewDocumentCache,
   renormalizeOdlPageRangeResult,
   sliceOdlDocumentResult,
@@ -49,6 +50,21 @@ describe('mergeOdlPreviewBatchIntoCache', () => {
     const slice = sliceOdlDocumentResult(cached!, 2, 3)
     expect(slice.pages.map((page) => page.pageNumber)).toEqual([2, 3])
     expect(slice.pages[0]?.markdown).toContain('Two')
+  })
+})
+
+describe('normalizeOdlDocumentChannels', () => {
+  it('rebuilds pages[] from marker plainText when Hybrid returns pages=0', () => {
+    const normalized = normalizeOdlDocumentChannels({
+      backend: 'opendataloader',
+      totalPages: 2,
+      plainText: '【第 1 页/2】\nWe refer to the Contract.\n\n【第 2 页/2】\nAccordingly we request review.',
+      markdown: '',
+      pages: [],
+    })
+    expect(normalized.pages).toHaveLength(2)
+    expect(normalized.pages[0]?.text).toContain('We refer to the Contract')
+    expect(normalized.pages[1]?.text).toContain('Accordingly we request review')
   })
 })
 

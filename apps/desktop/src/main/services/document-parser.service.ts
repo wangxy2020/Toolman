@@ -33,6 +33,8 @@ export interface PdfDocumentParseRequest extends DocumentParseRequest {
   fullDocument?: boolean
   /** Vision OCR for empty pages only (phase 3 — after ODL warm). */
   ocrBackfillOnly?: boolean
+  /** With ocrBackfillOnly: pages the renderer wants OCR'd regardless of cached shell density. */
+  ocrPages?: number[]
   /** Drop cached ODL document before warm (parse button). */
   odlPreviewReset?: boolean
   /** Local JVM only — detect scans in ~300ms without Hybrid OCR. */
@@ -86,6 +88,7 @@ export {
   clearOdlPreviewCache,
   isPdfFilePath,
   mergeOdlPreviewBatchIntoCache,
+  normalizeOdlDocumentChannels,
   peekOdlPreviewDocumentCache,
   renormalizeOdlPageRangeResult,
   shouldUseOpenDataLoaderForPdf,

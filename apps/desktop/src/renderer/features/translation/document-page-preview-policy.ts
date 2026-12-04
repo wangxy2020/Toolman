@@ -90,7 +90,10 @@ export function resolveParseBodyAttachFlags(options: {
   if (options.pageNumber < start || options.pageNumber > end) {
     return { attachPlain: false, attachRich: false }
   }
-  return { attachPlain: true, attachRich: true }
+  // Plain preview on every mounted row; rich markdown/HTML only on the focused
+  // page — remounting 6–8k OCR chars + remark on current±1 made flips stutter.
+  const focused = options.pageNumber === options.currentPage
+  return { attachPlain: true, attachRich: focused }
 }
 
 export function resolvePdfPreviewFetchDeltas(

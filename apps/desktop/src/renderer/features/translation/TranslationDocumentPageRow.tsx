@@ -72,9 +72,9 @@ export const TranslationDocumentPageRow = memo(function TranslationDocumentPageR
   documentId = null,
 }: Props) {
   const rowRef = useRef<HTMLDivElement>(null)
-  const stickyRichRef = useRef(heavyContent)
-  if (heavyContent) stickyRichRef.current = true
-  const showHeavyContent = heavyContent || stickyRichRef.current
+  // Do not sticky-rich neighbors — once a 6–8k OCR page stayed rich off-focus,
+  // flipping across current±1 remounted remark twice per step and stuttered.
+  const showHeavyContent = heavyContent
   const displayPage = useMemo(
     () => resolvePageForDisplay(page, body, attachBody),
     [attachBody, body, page],

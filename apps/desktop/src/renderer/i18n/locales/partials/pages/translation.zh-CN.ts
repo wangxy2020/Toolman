@@ -50,6 +50,7 @@ export const translationPageZhCN = {
     savedHint: '同一文件对应一条记录；再次打开该文件名即可查看已保存内容',
     restoredFromSave: '已加载 {{count}} 页保存的解析/译文，无需重新解析',
     parseProgress: '解析中 {{percent}}%（{{completed}}/{{total}} 页）',
+    translateProgress: '翻译中 {{percent}}%（{{completed}}/{{total}} 页）',
     sidebarSavedPages: '已保存 {{count}} 页解析/译文',
     saveToNotes: '添加备注',
     savedToNotes: '已保存到默认笔记本「{{title}}」',
@@ -106,12 +107,14 @@ export const translationPageZhCN = {
       unknown: '文档',
     },
   },
+  askAgent: '去提问',
   settingsNavAria: '翻译设置分类',
   settings: {
     modalTitle: '翻译设置',
     tabs: {
       general: '常规',
       document: '文档',
+      agent: '智能体',
     },
     save: '保存设置',
     model: '翻译模型',
@@ -129,6 +132,9 @@ export const translationPageZhCN = {
     pdfParserHint: '文档翻译优先使用此解析器；失败时自动回退到「设置 → 文档处理」中的 PDF 解析，仍失败才使用 OCR。',
     pdfParserBuiltin: '内置解析器',
     pdfParserOpenDataLoader: 'OpenDataLoader（需 Java 11+）',
+    agent: '智能体',
+    agentHint: '点击「去提问」时打开的智能体；输入框只带文件名，发送时附带全文解析/译文',
+    agentEmpty: '暂无可用智能体',
   },
   errors: {
     translateFailed: '翻译失败',

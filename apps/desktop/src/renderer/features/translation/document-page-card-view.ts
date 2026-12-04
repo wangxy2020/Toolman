@@ -1,11 +1,12 @@
 import type { DocumentPageState } from './document-page-types'
+import { stripDocumentPageFitComment } from './document-page-fit'
 import {
   hasVisibleParsePreviewBody,
-  resolveDocumentPageDisplayText,
-  usesDocumentPageTableFit,
+  htmlDataTableToPipeMarkdown,
+  prepareBlockDisplayText,
   usesRichDocumentPagePreview,
 } from './translation-page-source-quality'
-import { looksLikeTranslationTable } from './translation-display-table'
+import { usesDenseTablePageFit } from './translation-display-table'
 
 export type DocumentPageCardMode = 'parse' | 'translate' | 'idle'
 
@@ -32,9 +33,9 @@ export function resolveDocumentPageCardView(
 } {
   const isTranslating =
     page.status === 'translating' || page.status === 'loading-source'
-  const chinese = page.translatedText.trim()
-  const parsePreview = page.parsedMarkdown?.trim() || ''
-  const sourceText = page.sourceText.trim()
+  const chinese = stripDocumentPageFitComment(page.translatedText)
+  const parsePreview = stripDocumentPageFitComment(page.parsedMarkdown ?? '')
+  const sourceText = stripDocumentPageFitComment(page.sourceText)
 
   // Translate mode / finished page (when not explicitly viewing parse): show Chinese.
   const showChinese =
@@ -43,10 +44,12 @@ export function resolveDocumentPageCardView(
     mode !== 'parse'
 
   if (showChinese) {
+    const displayText = prepareBlockDisplayText(chinese)
     return {
-      displayText: chinese,
+      displayText,
       showRich: false,
-      fitTable: looksLikeTranslationTable(chinese),
+      // Letter pages with a small claim table keep prose 字号.
+      fitTable: usesDenseTablePageFit(displayText),
       isTranslated: true,
       isTranslating: false,
     }
@@ -78,21 +81,19 @@ export function resolveDocumentPageCardView(
     }
   }
 
-  // Only ODL HTML <table> pages use the rich markdown path. Pipe/GFM parse
-  // pages share TranslationDocumentTranslatedText block layout with Chinese.
+  // Prefer pipes so parse and translate share TranslationDocumentTranslatedText.
+  // Only fall back to rich HTML when the table cannot be converted.
   const hasHtmlTable = /<table\b/i.test(previewRaw)
-  const showRich = hasHtmlTable && (heavyContent || usesRichDocumentPagePreview(previewRaw))
-  const displayText =
-    hasHtmlTable && heavyContent
-      ? resolveDocumentPageDisplayText(previewRaw, showRich)
-      : previewRaw
-  const fitTable =
-    looksLikeTranslationTable(displayText) ||
-    usesDocumentPageTableFit(displayText) ||
-    (hasHtmlTable && usesDocumentPageTableFit(previewRaw))
+  const asPipes = hasHtmlTable ? htmlDataTableToPipeMarkdown(previewRaw) : ''
+  const displayText = asPipes || prepareBlockDisplayText(previewRaw)
+  const showRich =
+    !asPipes &&
+    hasHtmlTable &&
+    (heavyContent || usesRichDocumentPagePreview(previewRaw))
+  const fitTable = usesDenseTablePageFit(displayText, showRich ? previewRaw : undefined)
 
   return {
-    displayText,
+    displayText: showRich ? stripDocumentPageFitComment(previewRaw) : displayText,
     showRich,
     fitTable,
     isTranslated: false,

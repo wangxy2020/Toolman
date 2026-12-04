@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
+  IconAgent,
   IconArrowLeftRight,
   IconClear,
   IconExternalLink,
@@ -37,6 +38,7 @@ interface Props {
   onTranslate: () => void
   onClear: () => void
   onOpenSettings: () => void
+  onAskAgent?: () => void
   onOpenExternally?: () => void
   onJumpToPage?: (pageNumber: number) => void
 }
@@ -106,6 +108,7 @@ export function TranslationPageHeader({
   onTranslate,
   onClear,
   onOpenSettings,
+  onAskAgent,
   onOpenExternally,
   onJumpToPage,
 }: Props) {
@@ -140,6 +143,11 @@ export function TranslationPageHeader({
       ) : null}
 
       <div className="tm-chat-header-end">
+        {onAskAgent ? (
+          <HeaderIconButton label={t('translationPage.askAgent')} onClick={onAskAgent}>
+            <IconAgent size={16} />
+          </HeaderIconButton>
+        ) : null}
         {isDocuments && onAddRemark ? (
           <HeaderIconButton
             label={t('translationPage.documents.saveToNotes')}
@@ -181,7 +189,7 @@ export function TranslationPageHeader({
           <IconClear size={16} />
         </HeaderIconButton>
         {isDocuments ? (
-            <HeaderIconButton
+          <HeaderIconButton
             label={parseLabel}
             active={parsing}
             disabled={!canParse || (translating && !parsing)}

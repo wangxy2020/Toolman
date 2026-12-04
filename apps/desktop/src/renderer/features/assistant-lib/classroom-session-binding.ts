@@ -115,11 +115,16 @@ export async function healClassroomChatOrphans(options: {
       Boolean(session.assistantId && classroomAssistantIds.has(session.assistantId)),
   )
   const emptyCourses = courses.filter((course) => (course.messageCount ?? 0) === 0)
+  const availableEmpty = [...emptyCourses]
+  let lastHeal: { keepSessionId: string; dropSessionId: string } | null = null
 
   for (const orphan of orphans) {
-    const emptyCourse =
-      emptyCourses.find((course) => course.assistantId === orphan.assistantId) ?? emptyCourses[0]
-    if (!emptyCourse) continue
+    // Only fold into an empty course for the same assistant — never emptyCourses[0].
+    const matchIndex = availableEmpty.findIndex(
+      (course) => course.assistantId === orphan.assistantId,
+    )
+    if (matchIndex < 0) continue
+    const emptyCourse = availableEmpty[matchIndex]!
     const meta = parseAssistantLibSessionMeta(emptyCourse.metadata)
     if (!meta) continue
 
@@ -143,8 +148,10 @@ export async function healClassroomChatOrphans(options: {
       })
       continue
     }
-    return { healed: true, keepSessionId: orphan.id, dropSessionId: emptyCourse.id }
+    availableEmpty.splice(matchIndex, 1)
+    lastHeal = { keepSessionId: orphan.id, dropSessionId: emptyCourse.id }
   }
 
-  return { healed: false }
+  if (!lastHeal) return { healed: false }
+  return { healed: true, ...lastHeal }
 }

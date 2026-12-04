@@ -14,6 +14,7 @@ export interface TranslationDocumentWorkspaceProps {
   onBusyChange: (busy: boolean) => void
   onParsingChange?: (parsing: boolean) => void
   onParseProgressChange?: (progress: { completed: number; total: number; percent: number } | null) => void
+  onTranslateProgressChange?: (progress: { completed: number; total: number; percent: number } | null) => void
   onPageSnapshotsChange?: (snapshots: TranslationDocumentPageSnapshot[]) => void
   onErrorChange: (message: string | null) => void
   onPageMetaChange?: (meta: { totalPages: number; currentPage: number }) => void

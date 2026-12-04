@@ -50,9 +50,9 @@ const DocumentPageCard = memo(function DocumentPageCard({
   translationArmed?: boolean
   /** Rich markdown/HTML for the final parse/translate layout. */
   heavyContent: boolean
-  /** Lock text into the PDF page box — shrink type to fontMin, then scroll if needed. */
+  /** Lock text into the PDF page box — 字号 + scale fit; never in-page scrollbars. */
   fitToPage?: boolean
-  /** Clip to the PDF page box without live font-fit (stable while scrolling). */
+  /** Clip to the PDF page box without live font-fit (stable while flipping). */
   clipToPage?: boolean
   savedFit?: DocumentPageFitRecord | null
   onFitPersist?: (pageNumber: number, fit: DocumentPageFitRecord) => void
@@ -74,7 +74,9 @@ const DocumentPageCard = memo(function DocumentPageCard({
   const { boxRef: fitBoxRef, fitStyle } = useFitDocumentPageContent(
     // Fit only after scroll settles on the focused page — never mid-fling.
     fitToPage && heavyContent && !deferFit && Boolean(displayText),
-    `${page.pageNumber}:${displayText.length}:${showRich ? 'rich' : 'plain'}:${fitTable ? 'table' : 'prose'}:${isTranslated ? 'zh' : 'src'}`,
+    // Kind/mode only — never page text length. 字号 locks to the window bucket;
+    // flips must not remasure.
+    `${fitTable ? 'table' : 'prose'}:${isTranslated ? 'zh' : 'src'}`,
     savedFit,
     persistFit,
     fitTable ? DOCUMENT_PAGE_FIT_TABLE_CAPS : undefined,
@@ -138,10 +140,19 @@ const DocumentPageCard = memo(function DocumentPageCard({
       >
         <div className={pageClip ? 'tm-translation-doc-fit' : undefined}>
           {displayText ? (
-            showRich ? (
-              <TranslationDocumentMarkdown text={displayText} />
+            showRich && !(mode === 'parse' && page.layoutBlocks?.length) ? (
+              <TranslationDocumentMarkdown
+                text={displayText}
+                fontLocale={isTranslated ? 'zh' : 'en'}
+              />
             ) : (
-              <TranslationDocumentTranslatedText text={displayText} />
+              <TranslationDocumentTranslatedText
+                text={displayText}
+                fontLocale={isTranslated ? 'zh' : 'en'}
+                layoutBlocks={
+                  mode === 'parse' && !isTranslated ? page.layoutBlocks : undefined
+                }
+              />
             )
           ) : page.status === 'error' ? (
             <p className="tm-translation-doc-page-card-placeholder tm-translation-doc-page-card-placeholder--error">
@@ -153,13 +164,7 @@ const DocumentPageCard = memo(function DocumentPageCard({
             <p className="tm-translation-doc-page-card-placeholder">
               {t(`translationPage.documents.${emptyPageMessageKey(page.error)}`)}
             </p>
-          ) : page.status === 'parsing' || isTranslating ? (
-            <p className="tm-translation-doc-page-card-placeholder">
-              {page.status === 'parsing'
-                ? t('translationPage.documents.pageParsing')
-                : t('translationPage.documents.pageTranslating')}
-            </p>
-          ) : page.status === 'parsed' || page.status === 'done' ? null : (
+          ) : page.status === 'parsing' || isTranslating || page.status === 'parsed' || page.status === 'done' ? null : (
             <p className="tm-translation-doc-page-card-placeholder">
               {mode === 'parse'
                 ? t('translationPage.documents.pageClickParse')
@@ -170,9 +175,6 @@ const DocumentPageCard = memo(function DocumentPageCard({
           )}
         </div>
       </div>
-      <footer className="tm-translation-doc-page-card-foot" aria-hidden="true">
-        {page.pageNumber} / {totalPages || page.pageNumber}
-      </footer>
     </article>
   )
 })

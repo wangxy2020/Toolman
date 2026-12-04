@@ -71,6 +71,8 @@ export function useChatPageInterop(deps: {
   const [agentPrefillAttachments, setAgentPrefillAttachments] = useState<
     PendingAttachment[] | null
   >(null)
+  /** Hidden text injected into the next agent send (e.g. translation parse/translate body). */
+  const agentHiddenContextRef = useRef<string | null>(null)
   const [chatPrefillRevision, setChatPrefillRevision] = useState(0)
   /** Consumed when entering translate view so openDocument wins over enterDocumentsSection. */
   const pendingTranslateKnowledgePathsRef = useRef<string[] | null>(null)
@@ -149,6 +151,27 @@ export function useChatPageInterop(deps: {
   const handlePrefillConsumed = useCallback(() => {
     setAgentPrefillText(null)
     setAgentPrefillAttachments(null)
+  }, [])
+
+  /** Prefill the agent composer (used by translate「去提问」and similar module handoffs). */
+  const prefillAgentChat = useCallback(
+    (
+      text: string,
+      attachments?: PendingAttachment[] | null,
+      hiddenContext?: string | null,
+    ) => {
+      setAgentPrefillAttachments(attachments?.length ? attachments : null)
+      setAgentPrefillText(text)
+      agentHiddenContextRef.current = hiddenContext?.trim() ? hiddenContext : null
+      setChatPrefillRevision((value) => value + 1)
+    },
+    [],
+  )
+
+  const consumeAgentHiddenContext = useCallback((): string | null => {
+    const context = agentHiddenContextRef.current
+    agentHiddenContextRef.current = null
+    return context
   }, [])
 
   const handleEditUserMessage = useCallback(
@@ -337,6 +360,8 @@ export function useChatPageInterop(deps: {
     handleP2pWorkspaceUpdated,
     handleP2pWorkspaceLeft,
     handlePrefillConsumed,
+    prefillAgentChat,
+    consumeAgentHiddenContext,
     handleEditUserMessage,
     handleChatWithNote,
     handleChatWithKnowledgeFiles,

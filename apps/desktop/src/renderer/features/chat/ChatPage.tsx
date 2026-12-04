@@ -110,6 +110,8 @@ export function ChatPage({ appSettings, updateAppSettings }: ChatPageProps) {
               chatPrefillRevision={page.chatPrefillRevision}
               handleEditUserMessage={page.handleEditUserMessage}
               handlePrefillConsumed={page.handlePrefillConsumed}
+              prefillAgentChat={page.prefillAgentChat}
+              consumeAgentHiddenContext={page.consumeAgentHiddenContext}
               updateAppSettings={page.updateAppSettings}
               notes={page.notes}
               setActiveView={page.setActiveView}

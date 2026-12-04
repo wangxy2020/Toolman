@@ -108,7 +108,7 @@ describe('reflowTranslationDisplayLines', () => {
       reflowTranslationDisplayLines(
         ['TBEA', 'No. 23, Chang\'an Road', '8th Sept 2026', 'Dear Sir,'].join('\n'),
       ),
-    ).toBe(['TBEA', "No. 23, Chang'an Road", '8th Sept 2026', 'Dear Sir,'].join('\n'))
+    ).toBe(['TBEA', "No. 23, Chang'an Road", '8th Sept 2026', '', 'Dear Sir,'].join('\n'))
   })
 
   it('merges ODL one-token-per-line title pages into readable prose', () => {
@@ -164,6 +164,65 @@ describe('reflowTranslationDisplayLines', () => {
       .split('\n')
       .filter((line) => line.trim())
     expect(lines).toEqual(outline.split('\n'))
+  })
+
+  it('puts CAR PROTECTOR title above POLICY NO and joins the number on one line', () => {
+    const lines = reflowTranslationDisplayLines(
+      [
+        'POLICY NO :',
+        '100/800/1/000757/2025',
+        'CAR PROTECTOR INSURANCE POLICY',
+        'INSURED NAME: TANZANIA ZOOLOGICAL ASSOCIATION (TAZA)',
+      ].join('\n'),
+    )
+      .split('\n')
+      .filter((line) => line.trim())
+    expect(lines[0]).toMatch(/CAR PROTECTOR INSURANCE POLICY/i)
+    expect(lines[1]).toMatch(/POLICY NO/i)
+    expect(lines[1]).toMatch(/100\/800\/1\/000757\/2025/)
+    expect(lines.some((line) => /^INSURED NAME/i.test(line))).toBe(true)
+  })
+
+  it('zips two-column POLICY NO / INSURED NAME dumps into two rows', () => {
+    const lines = reflowTranslationDisplayLines(
+      [
+        'POLICY NO:',
+        'INSURED NAME:',
+        'IMIS/G/249667/258485/2026',
+        'TBEA CO. LIMITED /',
+      ].join('\n'),
+    )
+      .split('\n')
+      .filter((line) => line.trim())
+    expect(lines).toEqual([
+      'POLICY NO: IMIS/G/249667/258485/2026',
+      'INSURED NAME: TBEA CO. LIMITED /',
+    ])
+  })
+
+  it('keeps Cover sentence + In addition in one paragraph', () => {
+    const reflowed = reflowTranslationDisplayLines(
+      [
+        'Loss of or damage to any motor car described in the schedule and its accessories whilst thereon.',
+        'In addition, if such vehicle is disabled by reason of loss or damage, the Corporation will bear the cost.',
+      ].join('\n'),
+    )
+    expect(reflowed).toContain('thereon. In addition, if such vehicle')
+    expect(reflowed.includes('\n\n')).toBe(false)
+  })
+
+  it('repairs OCR 11) / |||) roman markers beside peers', () => {
+    const lines = reflowTranslationDisplayLines(
+      [
+        '(i) by frost or freezing or by water in the carburettor',
+        '11) puncture punctures or bursts to tyres',
+        '|||) loss of use depreciation wear and tear',
+      ].join('\n'),
+    )
+      .split('\n')
+      .filter((line) => line.trim())
+    expect(lines[1]).toMatch(/^ii\)/)
+    expect(lines[2]).toMatch(/^iii\)/)
   })
 
   it('does not glue a bare top-level marker onto a nested marker line', () => {
@@ -249,6 +308,13 @@ describe('splitContrastParagraphs', () => {
 })
 
 describe('withHtmlTextLineBreaks', () => {
+  it('does not treat > inside quoted attributes as a text-node boundary', () => {
+    const html = '<p title="a>b">Line one\nLine two</p>'
+    const next = withHtmlTextLineBreaks(html)
+    expect(next).toContain('title="a>b"')
+    expect(next).toContain('Line one<br>Line two')
+  })
+
   it('turns newlines inside a paragraph into <br>', () => {
     expect(withHtmlTextLineBreaks('<p>TBEA\nNo. 23\n8th Sept 2026</p>')).toBe(
       '<p>TBEA<br>No. 23<br>8th Sept 2026</p>',

@@ -1,20 +1,23 @@
-/** Default prose size inside the PDF page box (before measure shrinks further). */
-export const DOCUMENT_FIT_FONT_MAX = 15
-/** Readable floor — never crush body text below this for “fit the page”. */
-export const DOCUMENT_FIT_FONT_MIN = 12
-export const DOCUMENT_FIT_LINE_MAX = 1.5
+/**
+ * Paper-like body size for the PDF page box (≈11pt on screen at typical pane scale).
+ * Locked per window bucket — not remesured on page flip / refresh.
+ */
+export const DOCUMENT_FIT_FONT_MAX = 11
+/** Readable floor if a legacy content-fit path still runs. */
+export const DOCUMENT_FIT_FONT_MIN = 9.5
+export const DOCUMENT_FIT_LINE_MAX = 1.45
 export const DOCUMENT_FIT_LINE_MIN = 1.35
-export const DOCUMENT_FIT_PAD_MAX = 14
+export const DOCUMENT_FIT_PAD_MAX = 12
 export const DOCUMENT_FIT_PAD_MIN = 8
 /**
- * Mild last-resort scale only when content almost fits.
- * Below this, keep fontMin and let the page card scroll instead.
+ * Floor for uniform scale when locked 字号 still overflows the PDF box.
+ * Right pane must not scroll — dense pages shrink via scale instead.
  */
-export const DOCUMENT_FIT_SCALE_MIN = 0.85
+export const DOCUMENT_FIT_SCALE_MIN = 0.62
 
-/** Parsed HTML tables need a lower cap so a full grid still fits the PDF page. */
-export const DOCUMENT_FIT_TABLE_FONT_MAX = 12
-export const DOCUMENT_FIT_TABLE_FONT_MIN = 10
+/** Dense schedule grids stay slightly smaller than letter prose. */
+export const DOCUMENT_FIT_TABLE_FONT_MAX = 10
+export const DOCUMENT_FIT_TABLE_FONT_MIN = 9
 export const DOCUMENT_FIT_TABLE_LINE_MAX = 1.35
 export const DOCUMENT_FIT_TABLE_LINE_MIN = 1.2
 export const DOCUMENT_FIT_TABLE_PAD_MAX = 10
@@ -116,14 +119,35 @@ export function tightenDocumentPageFit(
 }
 
 /**
- * Mild uniform scale when the smallest type still slightly overflows.
- * If the page would need more than ~15% shrink, return 1 and let the card scroll.
+ * Uniform scale so content fits the PDF page box without a right-pane scrollbar.
+ * Never returns 1 while overflowing — clip+scroll is forbidden in the target pane.
  */
 export function resolveDocumentPageFitScale(contentHeight: number, boxHeight: number): number {
   if (boxHeight < 1 || contentHeight <= boxHeight + 1) return 1
-  const ratio = boxHeight / contentHeight
-  if (ratio >= DOCUMENT_FIT_SCALE_MIN) return Math.min(1, ratio)
-  return 1
+  return Math.min(1, Math.max(DOCUMENT_FIT_SCALE_MIN, boxHeight / contentHeight))
+}
+
+/**
+ * Collapse leftover layout height after `transform: scale` (origin top-left).
+ * Without this, the unscaled box stays tall inside overflow:hidden and scroll
+ * anchoring can park the viewport at the bottom of the page card.
+ */
+export function resolveDocumentPageFitCollapseMargin(
+  contentHeight: number,
+  scale: number,
+): number {
+  if (contentHeight < 1 || scale >= 0.999) return 0
+  const clamped = Math.min(1, Math.max(DOCUMENT_FIT_SCALE_MIN, scale))
+  return -Math.round(contentHeight * (1 - clamped))
+}
+
+/** Inner content box height — padding must not inflate the fit scale. */
+export function resolveDocumentPageFitAvailableHeight(
+  boxHeight: number,
+  paddingTop: number,
+  paddingBottom: number,
+): number {
+  return Math.max(1, boxHeight - Math.max(0, paddingTop) - Math.max(0, paddingBottom))
 }
 
 export function isSameDocumentPageFit(
@@ -149,23 +173,50 @@ export function isNegligibleDocumentFitBoxChange(
   return Math.abs(boxWidth - measured.boxWidth) < 2 && Math.abs(boxHeight - measured.boxHeight) < 2
 }
 
-/** Remount can reuse a saved fit when the width bucket and height still match. */
+/**
+ * Remount / flip can reuse a saved fit when the window width bucket still matches.
+ * Height is ignored — 字号 is locked to the window, not content density.
+ */
 export function canReuseDocumentPageFit(
   saved: DocumentPageFitRecord | null | undefined,
   boxWidth: number,
-  boxHeight: number,
+  _boxHeight: number,
   caps: DocumentPageFitCaps = DOCUMENT_PAGE_FIT_PROSE_CAPS,
 ): boolean {
-  if (!saved || saved.boxWidth < 1 || saved.boxHeight < 1) return false
+  if (!saved || saved.boxWidth < 1) return false
   if (shouldRemeasureDocumentPageFitForWidth(saved.boxWidth, boxWidth)) return false
-  // Height still needs to be close — overflow fit depends on it.
-  if (Math.abs(boxHeight - saved.boxHeight) >= 24) return false
   const widthCaps = resolveDocumentPageFitCapsForWidth(boxWidth, caps)
+  // Window-locked fits sit at fontMax for the bucket; allow small legacy drift.
   if (saved.fontSize > widthCaps.fontMax + 0.15) return false
   if (saved.fontSize < widthCaps.fontMin - 0.15) return false
   // Old fits that crushed with scale < 0.85 must remeasure for readability.
   if (saved.scale < DOCUMENT_FIT_SCALE_MIN - 0.01) return false
   return true
+}
+
+/**
+ * Stable paper size for the current window bucket — no content-height 字号 shrink.
+ * Dense pages use fit scale (not scrollbars) so flip keeps the same type size.
+ */
+export function resolveDocumentPageLockedFit(
+  boxWidth: number,
+  boxHeight: number,
+  caps: DocumentPageFitCaps = DOCUMENT_PAGE_FIT_PROSE_CAPS,
+  previousWidth?: number | null,
+): DocumentPageFitRecord {
+  const previousBucket =
+    previousWidth != null && previousWidth > 0
+      ? resolveDocumentPageFitWidthBucket(previousWidth)
+      : null
+  const widthCaps = resolveDocumentPageFitCapsForWidth(boxWidth, caps, previousBucket)
+  return {
+    fontSize: widthCaps.fontMax,
+    lineHeight: widthCaps.lineMax,
+    padding: widthCaps.padMax,
+    scale: 1,
+    boxWidth,
+    boxHeight,
+  }
 }
 
 export function applyDocumentPageFitVars(el: HTMLElement, style: DocumentPageFitStyle): void {
@@ -181,7 +232,7 @@ export type DocumentPageFitRecord = DocumentPageFitStyle & {
   boxHeight: number
 }
 
-const FIT_COMMENT_RE = /^<!--\s*tm-doc-fit\b([^>]*)-->\s*/i
+const FIT_COMMENT_RE = /<!--\s*tm-doc-fit\b([^>]*)-->\s*/gi
 const FIT_ATTR_RE = /([a-zA-Z]+)\s*=\s*"([^"]*)"/g
 
 function readFinite(value: string | undefined, fallback: number): number {
@@ -189,13 +240,21 @@ function readFinite(value: string | undefined, fallback: number): number {
   return Number.isFinite(next) ? next : fallback
 }
 
+/** Remove persisted fit metadata so it never paints in the right pane. */
+export function stripDocumentPageFitComment(text: string): string {
+  return text.replace(FIT_COMMENT_RE, '').trim()
+}
+
 export function splitDocumentPageFitMarkdown(text: string): {
   fit: DocumentPageFitRecord | null
   body: string
 } {
   const trimmed = text.trim()
-  const match = trimmed.match(FIT_COMMENT_RE)
-  if (!match) return { fit: null, body: trimmed }
+  const match = FIT_COMMENT_RE.exec(trimmed)
+  FIT_COMMENT_RE.lastIndex = 0
+  if (!match || match.index !== 0) {
+    return { fit: null, body: stripDocumentPageFitComment(trimmed) }
+  }
 
   const attrs = new Map<string, string>()
   const raw = match[1] ?? ''
@@ -211,7 +270,7 @@ export function splitDocumentPageFitMarkdown(text: string): {
     boxWidth: readFinite(attrs.get('boxWidth'), 0),
     boxHeight: readFinite(attrs.get('boxHeight'), 0),
   }
-  const body = trimmed.slice(match[0].length).trim()
+  const body = stripDocumentPageFitComment(trimmed)
   return {
     fit: fit.boxWidth > 0 && fit.boxHeight > 0 ? fit : null,
     body,
@@ -262,8 +321,9 @@ export function resolveDocumentPageFitCapsForWidth(
   if (bucket === 'default') {
     return { ...base }
   }
+  // One step up when maximized — stay close to PDF-like body size.
   return {
-    fontMax: round1(base.fontMax + 2),
+    fontMax: round1(base.fontMax + 1),
     fontMin: round1(base.fontMin + 1),
     lineMax: base.lineMax,
     lineMin: base.lineMin,

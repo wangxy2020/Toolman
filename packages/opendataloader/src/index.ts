@@ -101,14 +101,25 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, message: string):
 }
 
 export { detectJavaRuntime, normalizeJavaToolOptions, resolveJavaHeapOptions, sanitizeProcessJavaToolOptions } from './java-runtime.js'
-export { buildProfileConvertOptions, appendOdlExtraCliArgs, appendOdlHybridCliArgs } from './profiles.js'
+export {
+  buildProfileConvertOptions,
+  appendOdlExtraCliArgs,
+  appendOdlHybridCliArgs,
+  resolveOdlHybridCliMode,
+} from './profiles.js'
 export { parseOpenDataLoaderOutput } from './parse-output.js'
+export {
+  extractLayoutBlocksFromOdlJson,
+  rescaleOdlLayoutBlocks,
+  resolveOdlJsonPageSize,
+} from './odl-json-layout.js'
 export {
   formatPdfPageMarker,
   splitPdfPagesByMarkers,
   formatPageRange,
 } from './page-markers.js'
 export type {
+  DocumentPageLayoutBlock,
   DocumentPageText,
   DocumentParseProfile,
   DocumentParseRequest,

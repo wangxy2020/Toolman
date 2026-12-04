@@ -151,10 +151,10 @@ export function resolveIngestGlmOcrMaxPages(leftoverPages: number): number {
   return Math.max(0, leftoverPages)
 }
 
-function hybridBackendAttempts(settings: OdlHybridSettings): OdlHybridBackend[] {
-  const ordered: OdlHybridBackend[] = ['docling-fast']
-  if (settings.backend !== 'docling-fast') ordered.push(settings.backend)
-  return ordered
+function hybridBackendAttempts(_settings: OdlHybridSettings): OdlHybridBackend[] {
+  // Vendored opendataloader-pdf CLI only accepts hybrid=off|docling-fast.
+  // Passing hancom-ai (or --hybrid-hancom-ai-ocr-strategy) wastes a failed pass.
+  return ['docling-fast']
 }
 
 async function mapWithConcurrency<T>(
@@ -236,10 +236,12 @@ export async function runOdlHybridParseWithFallback(
         return hybrid
       }
       const range = request.pageRange ? `${request.pageRange.start}-${request.pageRange.end}` : 'all'
+      const mode = toOdlHybridParseConfig({ ...settings, backend }).mode
+      // Do not log document body samples — contracts/PII must stay out of diagnostics.
       logStructured(
         'knowledge-ingest',
         'warn',
-        `ODL+Hybrid ${backend} ${range} produced no usable page text (pages=${hybrid.pages.length}, chars=${hybrid.plainText.length})`,
+        `ODL+Hybrid ${backend} mode=${mode} ${range} produced no usable page text (pages=${hybrid.pages.length}, chars=${hybrid.plainText.length})`,
       )
       if (hybrid.pages.length > 0) break
     } catch (error) {
@@ -469,6 +471,7 @@ async function backfillPagesWithGlmOcr(options: {
         )
       } else {
         try {
+          // Single full-page OCR only — do not use recognizePageWithSpatialBands here.
           kept = finalizeGlmOcrText(
             await options.recognizePage({
               png: rendered.png,

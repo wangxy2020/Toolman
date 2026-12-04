@@ -1,5 +1,5 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
-import type { PdfParserBackend, TranslationLanguage } from '@toolman/shared'
+import type { PdfLayoutBlock, PdfParserBackend, TranslationLanguage } from '@toolman/shared'
 import type { TranslationDocumentPageSnapshot } from './translation-storage'
 
 export type DocumentPageStatus =
@@ -17,6 +17,8 @@ export interface DocumentPageState {
   sourceText: string
   translatedText: string
   parsedMarkdown?: string
+  /** Digital PDF native geometry (PDF points). Parse pane positions from these. */
+  layoutBlocks?: PdfLayoutBlock[]
   status: DocumentPageStatus
   error?: string
 }
@@ -41,7 +43,6 @@ export interface DocumentPageRefs {
   translateWorkerRunningRef: MutableRefObject<boolean>
   ocrQueueRef: MutableRefObject<number[]>
   ocrWorkerRunningRef: MutableRefObject<boolean>
-  centralOcrPipelineRef: MutableRefObject<boolean>
   ocrExhaustedRef: MutableRefObject<Set<number>>
 }
 
