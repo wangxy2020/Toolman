@@ -1,5 +1,6 @@
 import { decodeMcpToolName } from '../mcp-tool-utils'
 import { callMcpServerTool } from '../mcp-client-manager.service'
+import { rewriteSketchUpToolArgs } from '../task-runtime/planner/planner-tool-utils'
 import { browserExecute, browserFetch, browserOpen, browserScreenshot } from '../browser-cdp.service'
 import { difyListKnowledges, difySearchKnowledge } from '../dify-knowledge.service'
 import type { ToolExecutionContext } from './types'
@@ -81,7 +82,11 @@ export async function executeToolCall(
   const args = parseArgs(argsJson)
   const mcpTarget = decodeMcpToolName(toolName)
   if (mcpTarget) {
-    return callMcpServerTool(mcpTarget.serverId, mcpTarget.toolName, args)
+    const toolArgs =
+      mcpTarget.serverId === 'sketchup-mcp-server'
+        ? rewriteSketchUpToolArgs(mcpTarget.toolName, args)
+        : args
+    return callMcpServerTool(mcpTarget.serverId, mcpTarget.toolName, toolArgs)
   }
 
   const resolvedName = LEGACY_FS_ALIASES[toolName] ?? toolName

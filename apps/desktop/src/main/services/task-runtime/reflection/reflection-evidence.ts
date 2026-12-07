@@ -1,6 +1,11 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 
-import { isTaskToolStepRecord, type AgentTask, type TaskReflectionResult } from '@toolman/shared'
+import {
+  isTaskToolStepRecord,
+  parseTaskToolStepInput,
+  type AgentTask,
+  type TaskReflectionResult,
+} from '@toolman/shared'
 
 import { collectTaskOutputPathsFromHistory, discoverTaskOutputFilePaths } from '../task-output-files'
 import {
@@ -21,12 +26,34 @@ function readStepOutputText(output: unknown): string {
   return typeof text === 'string' ? text : ''
 }
 
+function isErrorToolOutput(text: string): boolean {
+  return /^\s*Error\s*:/i.test(text.trim())
+}
+
 function hasSubstantialToolOutput(task: AgentTask): boolean {
   return task.history.some((step) => {
     if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
     const text = readStepOutputText(step.output).trim()
     if (text.length < 24) return false
-    if (/^ERROR:/i.test(text)) return false
+    if (isErrorToolOutput(text)) return false
+    return true
+  })
+}
+
+function isSketchupOrCadGoal(goal: string): boolean {
+  return /sketchup|su\b|立方体|墙体|建模|create_box|create_wall|室内|精装修/i.test(goal)
+}
+
+function hasSuccessfulCadMutation(task: AgentTask): boolean {
+  // Prefer batch/project tools (`build_and_execute_*`, `execute_*`) over primitives.
+  const mutate =
+    /create_|delete_|move_|rotate_|scale_|apply_|place_|build_and_execute_|execute_(project_model|bathroom_plan|bridge_operation_batch|component_instance)/i
+  return task.history.some((step) => {
+    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
+    const toolName = parseTaskToolStepInput(step.input).toolName
+    if (!mutate.test(toolName)) return false
+    const text = readStepOutputText(step.output).trim()
+    if (!text || isErrorToolOutput(text)) return false
     return true
   })
 }
@@ -95,7 +122,17 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
     return { ok: true }
   }
 
-  if (/写入|导出|生成|创建|输出|write|export|create|report|csv|xlsx|表格|文件/.test(goal)) {
+  if (isSketchupOrCadGoal(goal)) {
+    if (!hasSuccessfulCadMutation(task)) {
+      return {
+        ok: false,
+        reason: 'SketchUp/CAD 建模步骤未成功（工具报错或未调用创建类工具），不能视为完成',
+      }
+    }
+    return { ok: true }
+  }
+
+  if (/写入|导出|生成|创建|绘制|输出|write|export|create|report|csv|xlsx|表格|文件/.test(goal)) {
     if (verifiedFiles.length === 0 && !hasSubstantialToolOutput(task)) {
       return { ok: false, reason: '任务要求产出文件，但未检测到有效输出' }
     }

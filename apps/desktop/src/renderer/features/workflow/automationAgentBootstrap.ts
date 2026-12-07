@@ -2,11 +2,11 @@ import {
   AUTOMATION_ASSISTANT_NAME,
   buildAutomationAssistantSystemPrompt,
   IpcChannel,
-  isAutomationAssistantName,
   type Assistant,
 } from '@toolman/shared'
 
 import type { useChat } from '../chat/useChat'
+import { resolveAutomationAssistant } from './resolve-automation-assistant'
 
 type ChatApi = ReturnType<typeof useChat>
 
@@ -20,10 +20,6 @@ function pickBootstrapModelId(chat: ChatApi, defaultModelId: string | null): str
   return any?.modelId ?? chat.effectiveModelIds[0] ?? null
 }
 
-export function findAutomationAssistant(assistants: readonly Assistant[]): Assistant | null {
-  return assistants.find((item) => isAutomationAssistantName(item.name)) ?? null
-}
-
 export async function ensureAutomationAssistant(options: {
   workspaceId: string
   chat: ChatApi
@@ -35,7 +31,7 @@ export async function ensureAutomationAssistant(options: {
 
   const promise = (async () => {
     const desiredSystemPrompt = buildAutomationAssistantSystemPrompt()
-    const existing = findAutomationAssistant(chat.assistants)
+    const existing = resolveAutomationAssistant(chat.assistants)
     if (existing) {
       const nameOk = existing.name.trim() === AUTOMATION_ASSISTANT_NAME
       if (existing.systemPrompt === desiredSystemPrompt && existing.isPinned && nameOk) {
@@ -49,7 +45,7 @@ export async function ensureAutomationAssistant(options: {
       })
       if (!updated.ok) return existing
       await chat.loadAssistants()
-      return findAutomationAssistant(chat.assistants) ?? (updated.data as Assistant)
+      return resolveAutomationAssistant(chat.assistants) ?? (updated.data as Assistant)
     }
 
     const modelId = pickBootstrapModelId(chat, defaultModelId)
@@ -73,7 +69,7 @@ export async function ensureAutomationAssistant(options: {
     }
 
     await chat.loadAssistants()
-    return findAutomationAssistant(chat.assistants) ?? (created.data as Assistant)
+    return resolveAutomationAssistant(chat.assistants) ?? (created.data as Assistant)
   })().finally(() => {
     ensureInFlight.delete(workspaceId)
   })

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { IpcChannel, type McpServerConfig, type McpStatusItem } from '@toolman/shared'
+import {
+  IpcChannel,
+  SKETCHUP_MCP_SERVER_ID,
+  type McpServerConfig,
+  type McpStatusItem,
+  type SketchupBridgeStatusOutput,
+} from '@toolman/shared'
 import { useI18n } from '../../i18n/useI18n'
 import { EMPTY_STDIO_DRAFT } from './McpServerEditModal'
 import { withPostgresDefaults } from './mcp-db-connection'
@@ -21,6 +27,9 @@ export function useMcpSettingsPanel() {
   const [draft, setDraft] = useState<McpServerConfig>(EMPTY_STDIO_DRAFT)
   const [testingId, setTestingId] = useState<string | null>(null)
   const [testResults, setTestResults] = useState<Record<string, string>>({})
+  const [bridgeStatus, setBridgeStatus] = useState<SketchupBridgeStatusOutput | null>(null)
+  const [bridgeInstalling, setBridgeInstalling] = useState(false)
+  const [bridgeMessage, setBridgeMessage] = useState<string | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const groupedServers = useMemo(() => groupServers(servers, t), [servers, t])
@@ -51,6 +60,12 @@ export function useMcpSettingsPanel() {
     setStatusMap(Object.fromEntries(data.items.map((item) => [item.id, item])))
   }, [])
 
+  const loadBridgeStatus = useCallback(async () => {
+    const result = await window.api.invoke(IpcChannel.SketchupBridgeStatus, {})
+    if (!result.ok) return
+    setBridgeStatus(result.data as SketchupBridgeStatusOutput)
+  }, [])
+
   useEffect(() => {
     void loadServers()
   }, [loadServers])
@@ -60,6 +75,31 @@ export function useMcpSettingsPanel() {
       void loadStatus(servers)
     }
   }, [servers, loadStatus])
+
+  useEffect(() => {
+    if (servers.some((server) => server.id === SKETCHUP_MCP_SERVER_ID)) {
+      void loadBridgeStatus()
+    }
+  }, [servers, loadBridgeStatus])
+
+  const handleInstallBridge = useCallback(async () => {
+    setBridgeInstalling(true)
+    setBridgeMessage(null)
+    try {
+      const result = await window.api.invoke(IpcChannel.SketchupBridgeInstall, { force: true })
+      if (!result.ok) {
+        setBridgeMessage(
+          t('settings.mcp.cadBridge.installFailed', { message: result.error.message }),
+        )
+        return
+      }
+      const data = result.data as { message: string }
+      setBridgeMessage(t('settings.mcp.cadBridge.installSuccess', { message: data.message }))
+      await loadBridgeStatus()
+    } finally {
+      setBridgeInstalling(false)
+    }
+  }, [loadBridgeStatus, t])
 
   const saveServer = useCallback(
     async (config: McpServerConfig) => {
@@ -218,6 +258,14 @@ export function useMcpSettingsPanel() {
     return { text: t('settings.mcp.status.disconnected'), connected: false, reason: status.reason }
   }
 
+  const bridgeStatusLabel =
+    bridgeMessage ??
+    (bridgeStatus
+      ? bridgeStatus.installed
+        ? t('settings.mcp.cadBridge.statusInstalled')
+        : t('settings.mcp.cadBridge.statusMissing')
+      : null)
+
   return {
     groupedServers,
     loading,
@@ -227,6 +275,8 @@ export function useMcpSettingsPanel() {
     draft,
     testingId,
     testResults,
+    bridgeStatusLabel,
+    bridgeInstalling,
     openCreate,
     openEdit,
     cancelModal,
@@ -235,6 +285,7 @@ export function useMcpSettingsPanel() {
     handleToggle,
     handleTest,
     handleDelete,
+    handleInstallBridge,
     getStatusLabel,
   }
 }

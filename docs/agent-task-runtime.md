@@ -1,7 +1,7 @@
 # Agent Task Runtime 规格（T00）
 
 > 版本：0.1 · 2026-07-01  
-> 状态：M1 实施中（T00–T02）
+> 状态：M1 已完成（T00–T27 ✅）；后续增量见 CAD / 执行器专项文档
 
 本文定义 Toolman **自主任务执行 Runtime** 的数据模型、状态机、持久化策略与分层边界。  
 **不修改**知识库、笔记、群组、社区模块；新能力集中在 `task-runtime` 与聊天侧任务 UI。
@@ -24,6 +24,12 @@
 | L10 | Event System | 生命周期事件 | `task-event.service`（T06+） |
 
 **分流原则**：普通聊天仍走 L1；存在 `taskId` 或用户「升级为自主任务」时进入 L2 编排（T15+）。
+
+**UI 接通（2026-03）**：渲染层在自动化发送与智能体 `autonomousMode` / `longTask` 时会 `ensureLongTaskForSession` 并传入 `options.taskId`，从而真正进入 Orchestrator。对话区有 `LongTaskStatusBar`（步骤 / 暂停继续 / 完成标准）。自动化任务字段 `completionCriteria` / `deliverables` / `constraints` 会同步到 Task metadata 并注入 Planner/Reflection/system hints。
+
+**Computer Use 边界**：仅 **macOS**；工具 `computer_*` 仅在「自动化」助手 + 任务开启 `allowComputerUse` 的会话中挂载。截图以 vision `image_url` 回传，不做截断 base64 文本。Windows 另开迭代。
+
+**CAD MCP**：SketchUp 等 CAD 通过可选 stdio MCP 接入（默认关闭），见 [cad-mcp-modules.md](./cad-mcp-modules.md)。
 
 ---
 
@@ -416,19 +422,20 @@ IPC：`agent:task:reflect`（`TaskReflect`），返回 `{ task, reflection, verd
 
 ## 15. 阶段门禁（T14）
 
-Executor 每完成一个 tool step 后自动进入 Reflection（阶段门禁），并在 step 失败时按任务级重试预算回退。
+Executor 在一批 pending tool steps 跑完后进入 Reflection（阶段门禁），并在 step 失败时按任务级重试预算回退。  
+`reflectAfterStep: true` 表示启用阶段门禁，**不是**每步强制反思（CAD 长任务避免逐步 reflect 拖慢）。
 
 ### 15.1 流程
 
 ```
-execute step → (success) → runStageGateAfterStep → reflection verdict
-                ↓ fail
-         scheduleStepRetry → pending + retryCount++  (或 retryCount≥3 → failed)
+execute pending batch → (success) → runStageGateAfterStep → reflection verdict
+                         ↓ fail
+                  scheduleStepRetry → pending + retryCount++  (或 retryCount≥3 → failed)
 ```
 
 | 能力 | 说明 |
 |------|------|
-| 自动反思 | `runTaskExecutor` 默认 `reflectAfterStep: true`，每步完成后调用 `performTaskReflection` |
+| 自动反思 | `runTaskExecutor` 默认 `reflectAfterStep: true`，批次结束后调用 `performTaskReflection` / stage-gate |
 | replan | Reflection `replan` → `replaceTaskPendingSteps(nextSteps)` → 继续执行循环 |
 | step 重试 | 工具层重试耗尽后，`scheduleStepRetry` 将 step 回退为 `pending`，任务 `retryCount++` |
 | 上限 | `retryCount >= 3`（`TASK_MAX_RETRY_COUNT`）或 `budget.used.total >= maxTotalTokens` → `failed` + `task.finished` |

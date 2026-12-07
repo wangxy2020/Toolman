@@ -9,6 +9,8 @@ export const settingsPagesIntegrationsZhCN = {
         '当用户询问「怎么做 X」「有没有能做 X 的技能」或想扩展智能体能力时，帮助发现并安装合适的技能。',
       'skill-creator':
         '创建新技能、修改并改进现有技能。适用于用户想从零编写技能、编辑或更新已有技能的场景。',
+      sketchup:
+        '在 SketchUp 中用自然语言做室内/空间建模。需本机 SketchUp、安装 SuBridge，并在 MCP 设置中单独启用 sketchup-mcp-server（默认关闭）。',
     },
     delete: {
       confirm: '确定删除技能「{{name}}」？',

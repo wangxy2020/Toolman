@@ -3,8 +3,10 @@ import {
   DEFAULT_MCP_SERVER_IDS,
   LOCAL_DB_MCP_SERVER_ID,
   MCP_SERVER_IDS,
+  SKETCHUP_MCP_SERVER_ID,
   isDefaultEnabledMcpServer,
 } from '@toolman/shared'
+import { resolveSketchupMcpDirectory } from '../cad-mcp-paths'
 import { resolveDocxMcpServerEntryPath } from '../docx-mcp-paths'
 import { resolveExcelMcpServerEntryPath } from '../excel-mcp-paths'
 import { resolveMcpNodeCommand } from '../mcp-node-runtime'
@@ -167,6 +169,27 @@ function defaultExcelMcpServerPreset(): McpServerConfig {
   }
 }
 
+/** CAD contract instance: SketchUp. Copy this block for revit/3dsmax/solidworks. */
+function defaultSketchupMcpServerPreset(): McpServerConfig {
+  const mcpDir = resolveSketchupMcpDirectory()
+  return {
+    id: SKETCHUP_MCP_SERVER_ID,
+    name: 'SketchUp MCP',
+    description:
+      'SketchUp 室内/空间建模（需本机 SketchUp + SuBridge + uv；默认关闭）',
+    type: 'stdio',
+    enabled: isDefaultEnabledMcpServer(SKETCHUP_MCP_SERVER_ID),
+    command: 'uv',
+    args: mcpDir
+      ? ['run', '--directory', mcpDir, 'sketchup-agent-mcp']
+      : ['run', 'sketchup-agent-mcp'],
+    env: {},
+    packageSource: 'default',
+    longRunning: true,
+    timeoutSeconds: 120,
+  }
+}
+
 export function defaultSystemMcpServers(): McpServerConfig[] {
   return [
     defaultLocalDbServer(),
@@ -176,6 +199,7 @@ export function defaultSystemMcpServers(): McpServerConfig[] {
     defaultBraveSearchPreset(),
     defaultDocxMcpServerPreset(),
     defaultExcelMcpServerPreset(),
+    defaultSketchupMcpServerPreset(),
   ]
 }
 

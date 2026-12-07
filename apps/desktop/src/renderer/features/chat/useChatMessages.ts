@@ -43,16 +43,26 @@ export function useChatMessages(
   const loadMessages = useCallback(async (sessionId: string) => {
     const seq = ++loadSeqRef.current
     setMessagesLoading(true)
-    const result = await window.api.invoke(IpcChannel.MessageList, { sessionId })
-    if (seq !== loadSeqRef.current) return
-    setMessagesLoading(false)
-    if (!result.ok) {
-      setError(result.error.message)
-      return
+    try {
+      const result = await window.api.invoke(IpcChannel.MessageList, { sessionId })
+      if (seq !== loadSeqRef.current) return
+      if (!result.ok) {
+        setError(result.error.message)
+        return
+      }
+      const data = result.data as { items: Message[] }
+      setMessages(data.items)
+      setSending(data.items.some((m) => m.status === 'streaming'))
+    } catch (error) {
+      if (seq !== loadSeqRef.current) return
+      setError(error instanceof Error ? error.message : String(error))
+    } finally {
+      // Only the latest in-flight load may clear the spinner. Older requests must
+      // not leave loading=true forever when superseded (restart / automation bind).
+      if (seq === loadSeqRef.current) {
+        setMessagesLoading(false)
+      }
     }
-    const data = result.data as { items: Message[] }
-    setMessages(data.items)
-    setSending(data.items.some((m) => m.status === 'streaming'))
   }, [setError, setSending])
 
   const abortSessionStreaming = useCallback(
@@ -70,8 +80,15 @@ export function useChatMessages(
   )
 
   useEffect(() => {
-    if (!session.initialized || !session.activeSessionId) return
+    if (!session.initialized) return
+    if (!session.activeSessionId) {
+      setMessages([])
+      setMessagesLoading(false)
+      return
+    }
     void loadMessages(session.activeSessionId)
+    // Initial restore only — subsequent switches go through selectSession → loadMessages.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional
   }, [session.initialized])
 
   useEffect(() => {

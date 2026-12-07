@@ -10,6 +10,8 @@ export const settingsPagesIntegrationsEn = {
         'Helps discover and install skills when users ask how to do something, whether a skill exists, or want to extend agent capabilities.',
       'skill-creator':
         'Create new skills and improve existing ones — for writing skills from scratch or editing and updating them.',
+      sketchup:
+        'Natural-language interior/space modeling in SketchUp. Requires SketchUp, SuBridge install, and enabling sketchup-mcp-server in MCP settings (off by default).',
     },
     delete: {
       confirm: 'Delete skill "{{name}}"?',

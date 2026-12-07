@@ -6,6 +6,11 @@ export const settingsPagesMcpEn = {
         description:
           'Connect external tool servers via the Model Context Protocol. Built-in servers use local implementations; custom servers connect via stdio subprocess.',
       },
+      cad: {
+        title: 'Design / CAD',
+        description:
+          'Connect local CAD/DCC apps (SketchUp, etc.). Requires the host app and Bridge; disabled by default — enable per assistant.',
+      },
       database: {
         title: 'Database',
         description: 'Query local SQLite or connect to remote databases such as PostgreSQL',
@@ -15,6 +20,21 @@ export const settingsPagesMcpEn = {
         description:
           'External MCP servers connected via uvx/npx or HTTP transport — add or remove as needed',
       },
+    },
+    cadBridge: {
+      hostAppNotRunning: 'Host app "{{appName}}" is not running. Open it and try again.',
+      bridgeNotLoaded:
+        'Bridge is not loaded. Click "Install / Update SuBridge", or copy su_bridge.rb + su_bridge/ into the Plugins folder.',
+      transportUnavailable:
+        'Cannot reach the Bridge transport (socket/port unavailable). Ensure the Bridge is started inside {{appName}}.',
+      install: 'Install / Update SuBridge',
+      installing: 'Installing…',
+      installSuccess: '{{message}}',
+      installFailed: 'Install failed: {{message}}',
+      statusInstalled: 'SuBridge installed',
+      statusMissing: 'SuBridge not installed in SketchUp Plugins',
+      skillHint:
+        'Enabling the SketchUp skill does not turn this MCP on; enable it here separately (off by default).',
     },
     test: {
       success: 'Connected{{toolCount}}{{serverName}}',
@@ -50,6 +70,8 @@ export const settingsPagesMcpEn = {
           'Word prefers .docx; .doc/.wps/.wpsx convert via format bridge for read/write, comments, and revisions (bundled stdio; not bit-exact lossless)',
         'excel-mcp-server':
           'Excel prefers .xlsx; .xls converts to xlsx for review/cell edits/highlights (style-preserving at cell level; full workbook rewrite is not bit-exact; Node.js 20+)',
+        'sketchup-mcp-server':
+          'SketchUp interior/space modeling. Requires SketchUp 2021+, SuBridge (copy su_bridge.rb + su_bridge/ into Plugins), and uv; disabled by default.',
         dify: 'Search Dify knowledge bases (built-in)',
         hub: 'Unified gateway that aggregates all MCP tools (built-in)',
         'local-db': 'Access local PostgreSQL database',

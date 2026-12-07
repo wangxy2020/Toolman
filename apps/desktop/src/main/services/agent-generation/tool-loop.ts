@@ -17,6 +17,16 @@ import {
 } from './types'
 import { getModelGateway } from './stream-completion'
 import { streamPlainCompletion } from './stream-completion'
+import {
+  compactChatMessagesForLongToolLoop,
+  sanitizeChatMessagesForToolPairing,
+} from './chat-context-fit'
+import {
+  extractComputerUseDataUrl,
+  stripComputerUseImageMarker,
+} from '../computer-use/computer-use.service'
+import { isComputerUseToolName } from '../computer-use/computer-use-tools'
+import { logStructured } from '../structured-log.service'
 
 export async function runToolLoop(options: {
   sessionId: string
@@ -29,6 +39,7 @@ export async function runToolLoop(options: {
   runtime: ReturnType<typeof parseAssistantRuntime>
   effectivePermissionMode: string
   sessionApprovalScopeKey: string
+  computerUseEnabled?: boolean
   signal: AbortSignal
   stream: GenerationStreamContext
   onUsage: (usage: Message['tokenUsage']) => void
@@ -42,9 +53,10 @@ export async function runToolLoop(options: {
     while (round < runtime.sessionRoundLimit) {
       let streamedContent = ''
       let toolCalls: ToolCall[] = []
+      const requestMessages = sanitizeChatMessagesForToolPairing(options.chatMessages)
       for await (const chunk of gateway.chatStream(options.providerConfig, {
         model: options.model,
-        messages: options.chatMessages,
+        messages: requestMessages,
         tools: options.tools,
         temperature: runtime.temperature,
         maxTokens: runtime.maxTokens,
@@ -65,7 +77,10 @@ export async function runToolLoop(options: {
               total: chunk.usage.total,
             })
           }
-          toolCalls = chunk.toolCalls ?? []
+          toolCalls = (chunk.toolCalls ?? []).map((call, callIndex) => ({
+            ...call,
+            id: call.id?.trim() || `call_${round}_${callIndex}_${call.name}`,
+          }))
         }
       }
 
@@ -75,6 +90,10 @@ export async function runToolLoop(options: {
           content: streamedContent || '',
           tool_calls: toolCalls,
         })
+
+        // Screenshots must not sit between tool results of the same assistant
+        // batch — DeepSeek/OpenAI reject that as orphan `role:tool` messages.
+        const pendingScreenshots: ChatMessage[] = []
 
         for (const call of toolCalls) {
           let sqlStatement: string | undefined
@@ -138,11 +157,35 @@ export async function runToolLoop(options: {
             }
           }
 
+          if (isComputerUseToolName(call.name)) {
+            logStructured(
+              'computer-use',
+              'info',
+              `computer tool ${call.name} session=${options.sessionId} ok=${!result.startsWith('Error:')}`,
+            )
+            if (call.name !== 'computer_screenshot') {
+              stream.appendStatus('正在操作桌面…\n')
+            }
+          }
+
+          const dataUrl = extractComputerUseDataUrl(result)
+          const toolContent = stripComputerUseImageMarker(result)
+
           options.chatMessages.push({
             role: 'tool',
             tool_call_id: call.id,
-            content: result,
+            content: toolContent,
           })
+
+          if (dataUrl) {
+            pendingScreenshots.push({
+              role: 'user',
+              content: [
+                { type: 'text', text: '[computer_screenshot 桌面观察图像]' },
+                { type: 'image_url', image_url: { url: dataUrl } },
+              ],
+            })
+          }
 
           const shortToolName = call.name.startsWith('mcp__')
             ? (call.name.split('__').pop() ?? call.name)
@@ -151,7 +194,9 @@ export async function runToolLoop(options: {
             ? LIST_TOOL_RESULT_DISPLAY_LIMIT
             : TOOL_RESULT_DISPLAY_LIMIT
           const snippet =
-            result.length > displayLimit ? `${result.slice(0, displayLimit)}…` : result
+            toolContent.length > displayLimit
+              ? `${toolContent.slice(0, displayLimit)}…`
+              : toolContent
           stream.emitToolUpdate({
             toolCallId: call.id,
             name: call.name,
@@ -161,7 +206,21 @@ export async function runToolLoop(options: {
           })
         }
 
+        if (pendingScreenshots.length > 0) {
+          options.chatMessages.push(...pendingScreenshots)
+        }
+
+        // Keep in-memory history provider-valid for the next round.
+        const paired = sanitizeChatMessagesForToolPairing(options.chatMessages)
+        options.chatMessages.length = 0
+        options.chatMessages.push(...paired)
+
         round += 1
+        if (round >= 8) {
+          const compacted = compactChatMessagesForLongToolLoop(options.chatMessages, round)
+          options.chatMessages.length = 0
+          options.chatMessages.push(...compacted)
+        }
         if (round >= runtime.sessionRoundLimit) {
           hitToolRoundLimit = true
         }
@@ -184,7 +243,7 @@ export async function runToolLoop(options: {
         modelId: options.modelId,
         providerConfig: options.providerConfig,
         model: options.model,
-        chatMessages: options.chatMessages,
+        chatMessages: sanitizeChatMessagesForToolPairing(options.chatMessages),
         temperature: runtime.temperature,
         maxTokens: runtime.maxTokens,
         signal: options.signal,

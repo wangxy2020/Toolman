@@ -168,6 +168,8 @@ export function WorkflowPage(props: WorkflowPageProps) {
         <WorkflowPageHeader
           taskName={breadcrumbName}
           workspace={workspace}
+          workspaceId={workspaceId ?? undefined}
+          sessionId={chat.activeSessionId}
           providers={chat.providers}
           selectedModelIds={workflowModelIds}
           onModelChange={handleModelChange}
@@ -178,6 +180,69 @@ export function WorkflowPage(props: WorkflowPageProps) {
           automationSettingsOpen={showAutomationSettings}
           hasConfiguredProvider={chat.hasConfiguredProvider}
           onOpenSettings={() => handleOpenSettings('model-service')}
+          computerUseActive={Boolean(activeTask?.allowComputerUse || active?.allowComputerUse)}
+          showRunTask
+          runTaskDisabled={!automationAssistant || !activeTask}
+          onRunTask={() => {
+            void (async () => {
+              if (!automationAssistant || !workspaceId) return
+              const taskSource = active?.parentId ? active : activeTask
+              if (!onAutomationSession) {
+                if (active?.parentId) {
+                  await bindAutomationSubTaskSession({
+                    item: active,
+                    automationAssistant,
+                    chat,
+                    linkSession,
+                  })
+                } else {
+                  await ensureActiveAutomationChatSession({
+                    automationAssistant,
+                    chat,
+                    preferredSessionId: null,
+                  })
+                }
+                await new Promise<void>((resolve) => {
+                  requestAnimationFrame(() => resolve())
+                })
+              }
+              const sessionId = chat.activeSessionId
+              if (!sessionId || !taskSource) return
+              const { ensureLongTaskForSession } = await import('../chat/long-task-ensure')
+              const criteriaNotes = [
+                taskSource.description ? `任务描述：${taskSource.description}` : null,
+                taskSource.completionCriteria
+                  ? `完成标准：${taskSource.completionCriteria}`
+                  : null,
+                taskSource.deliverables ? `交付物：${taskSource.deliverables}` : null,
+                taskSource.constraints ? `约束条件：${taskSource.constraints}` : null,
+              ]
+                .filter(Boolean)
+                .join('\n')
+              const taskId = await ensureLongTaskForSession({
+                workspaceId,
+                sessionId,
+                assistantId: automationAssistant.id,
+                title: taskSource.name || '自动化任务',
+                goal: taskSource.description || taskSource.name,
+                notes: criteriaNotes || undefined,
+              })
+              if (!taskId) return
+              const prompt = [
+                `请按任务「${taskSource.name}」执行。`,
+                taskSource.description || null,
+                taskSource.completionCriteria
+                  ? `完成标准：${taskSource.completionCriteria}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join('\n')
+              await sendMessageRef.current(
+                [{ type: 'text', text: prompt }],
+                { longTask: true, taskId },
+              )
+            })()
+          }}
         />
 
         {(chat.error || error) && (
@@ -249,7 +314,37 @@ export function WorkflowPage(props: WorkflowPageProps) {
                 requestAnimationFrame(() => resolve())
               })
             }
-            await sendMessageRef.current(contentBlocks)
+
+            const sessionId = chat.activeSessionId
+            const taskSource = active?.parentId ? active : activeTask
+            let taskId: string | undefined
+            if (workspaceId && sessionId) {
+              const { ensureLongTaskForSession } = await import('../chat/long-task-ensure')
+              const criteriaNotes = [
+                taskSource?.description ? `任务描述：${taskSource.description}` : null,
+                taskSource?.completionCriteria
+                  ? `完成标准：${taskSource.completionCriteria}`
+                  : null,
+                taskSource?.deliverables ? `交付物：${taskSource.deliverables}` : null,
+                taskSource?.constraints ? `约束条件：${taskSource.constraints}` : null,
+              ]
+                .filter(Boolean)
+                .join('\n')
+              taskId =
+                (await ensureLongTaskForSession({
+                  workspaceId,
+                  sessionId,
+                  assistantId: automationAssistant.id,
+                  title: taskSource?.name || '自动化任务',
+                  goal: taskSource?.description || taskSource?.name,
+                  notes: criteriaNotes || undefined,
+                })) ?? undefined
+            }
+
+            await sendMessageRef.current(contentBlocks, {
+              longTask: true,
+              ...(taskId ? { taskId } : {}),
+            })
           }}
           onSaveToNote={(messageId) => {
             const message = chat.messages.find((item) => item.id === messageId)

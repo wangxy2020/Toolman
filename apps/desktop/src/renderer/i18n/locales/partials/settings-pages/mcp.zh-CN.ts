@@ -6,6 +6,11 @@ export const settingsPagesMcpZhCN = {
         description:
           '通过 Model Context Protocol 连接外部工具服务器。内置服务器使用本地实现；自定义服务器通过 stdio 子进程连接。',
       },
+      cad: {
+        title: '设计 / CAD',
+        description:
+          '连接本机 CAD/DCC（SketchUp 等）。需安装对应宿主软件与 Bridge；默认关闭，按助手启用。',
+      },
       database: {
         title: '数据库',
         description: '查询本地 SQLite 或连接 PostgreSQL 等远程数据库',
@@ -14,6 +19,21 @@ export const settingsPagesMcpZhCN = {
         title: '自定义',
         description: '通过 uvx/npx 或 HTTP 传输连接的外部 MCP 服务器，可按需添加或删除',
       },
+    },
+    cadBridge: {
+      hostAppNotRunning: '宿主机「{{appName}}」未运行。请先打开应用后再试。',
+      bridgeNotLoaded:
+        'Bridge 未加载。请先点「安装 / 更新 SuBridge」，或手动复制 su_bridge.rb + su_bridge/ 到插件目录。',
+      transportUnavailable:
+        '无法连接 Bridge 传输（socket/端口不可用）。请确认 {{appName}} 中 Bridge 已 start。',
+      install: '安装 / 更新 SuBridge',
+      installing: '正在安装…',
+      installSuccess: '{{message}}',
+      installFailed: '安装失败：{{message}}',
+      statusInstalled: 'SuBridge 已安装',
+      statusMissing: 'SuBridge 未安装到 SketchUp Plugins',
+      skillHint:
+        '启用 SketchUp 技能不会自动打开本 MCP；请在此单独打开开关（默认关闭）。',
     },
     test: {
       success: '连接成功{{toolCount}}{{serverName}}',
@@ -49,6 +69,8 @@ export const settingsPagesMcpZhCN = {
           'Word 优先 .docx；.doc/.wps/.wpsx 经格式桥转为 docx 后读写、批注、修订与排版（内置 stdio，非位级无损）',
         'excel-mcp-server':
           'Excel 优先 .xlsx；.xls 会转为 xlsx 后审核/改格/高亮（单元格级尽量保样式，整簿重写非位级无损；需 Node.js 20+）',
+        'sketchup-mcp-server':
+          'SketchUp 室内/空间建模。需本机 SketchUp 2021+、SuBridge（复制 su_bridge.rb + su_bridge/ 到 Plugins）与 uv；默认关闭。',
         dify: '检索 Dify 知识库（内置）',
         hub: '聚合所有 MCP 工具的统一入口（内置）',
         'local-db': '访问本地 PostgreSQL 数据库',

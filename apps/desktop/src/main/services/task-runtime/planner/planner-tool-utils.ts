@@ -39,6 +39,32 @@ const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
     'apply_excel_changes',
   ],
   'brave-search': ['brave_web_search', 'brave_local_search'],
+  'sketchup-mcp-server': [
+    'get_bridge_info',
+    'get_scene_info',
+    'create_box',
+    'create_wall',
+    'create_rectangular_room',
+    'execute_bridge_operation_batch',
+    'create_face',
+    'create_door',
+    'create_window',
+    'create_stairs',
+    'move_entity',
+    'rotate_entity',
+    'scale_entity',
+    'apply_material',
+    'set_camera_view',
+    'capture_design',
+    // Batch / project path — prefer over many primitive create_wall steps
+    'init_design_project',
+    'build_and_execute_rectangular_space',
+    'set_project_space',
+    'plan_project_execution',
+    'execute_project_model',
+    'plan_bathroom',
+    'execute_bathroom_plan',
+  ],
 }
 
 const TOOL_NAME_ALIASES: Record<string, string> = {
@@ -144,6 +170,88 @@ export function normalizePlannerToolName(toolName: string): string {
   return trimmed
 }
 
+function shortToolName(toolName: string): string {
+  if (!toolName.includes('__')) return toolName
+  return toolName.split('__').pop() ?? toolName
+}
+
+/** Map short/hallucinated names onto the single matching allowed MCP tool name. */
+export function resolvePlannerToolNameAgainstAllowed(
+  toolName: string,
+  allowed: string[],
+): string {
+  const normalized = normalizePlannerToolName(toolName)
+  if (allowed.includes(normalized)) return normalized
+
+  const short = shortToolName(normalized)
+  const matches = allowed.filter((name) => shortToolName(name) === short)
+  if (matches.length === 1) return matches[0]!
+  if (matches.length > 1) {
+    const sketchup = matches.find((name) => name.includes('sketchup-mcp-server'))
+    if (sketchup) return sketchup
+  }
+  return normalized
+}
+
+function asFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return undefined
+}
+
+function asXyz(value: unknown): [number, number, number] | undefined {
+  if (!Array.isArray(value) || value.length < 3) return undefined
+  const x = asFiniteNumber(value[0])
+  const y = asFiniteNumber(value[1])
+  const z = asFiniteNumber(value[2])
+  if (x === undefined || y === undefined || z === undefined) return undefined
+  return [x, y, z]
+}
+
+/** Rewrite common SketchUp MCP arg hallucinations into schema fields. */
+export function rewriteSketchUpToolArgs(
+  toolName: string,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  const shortName = shortToolName(toolName)
+  const next = { ...args }
+
+  if (shortName === 'create_box') {
+    const corner = asXyz(next.position) ?? asXyz(next.corner)
+    if (corner) {
+      next.corner_x = corner[0]
+      next.corner_y = corner[1]
+      next.corner_z = corner[2]
+      delete next.position
+      delete next.corner
+    }
+  }
+
+  if (shortName === 'create_wall') {
+    const start = asXyz(next.start_point) ?? asXyz(next.start)
+    const end = asXyz(next.end_point) ?? asXyz(next.end)
+    if (start) {
+      next.start_x = start[0]
+      next.start_y = start[1]
+      next.start_z = start[2]
+      delete next.start_point
+      delete next.start
+    }
+    if (end) {
+      next.end_x = end[0]
+      next.end_y = end[1]
+      next.end_z = end[2]
+      delete next.end_point
+      delete next.end
+    }
+  }
+
+  return next
+}
+
 function toPosixPath(value: string): string {
   return value.replace(/\\/g, '/')
 }
@@ -176,8 +284,8 @@ export function normalizePlannerToolArgs(
   args: Record<string, unknown>,
   workingDirectory: string,
 ): Record<string, unknown> {
-  const next = { ...args }
-  const shortName = toolName.includes('__') ? (toolName.split('__').pop() ?? toolName) : toolName
+  const next = rewriteSketchUpToolArgs(toolName, { ...args })
+  const shortName = shortToolName(toolName)
 
   for (const key of PATH_ARG_KEYS) {
     const raw = next[key]
@@ -215,6 +323,7 @@ export function buildPlannerAvailableToolsHint(task: Pick<AgentTask, 'assistantI
   const runtime = parseAssistantRuntime(assistant, task.workspaceId)
   const skillsHint = buildSkillsSystemHint(runtime.skillIds, { compact: true })
   const hasExcelMcp = allowedTools.some((name) => /read_excel|review_excel/i.test(name))
+  const hasSketchUpMcp = allowedTools.some((name) => /sketchup-mcp-server/i.test(name))
 
   return [
     '允许的工具名（禁止使用未列出的名称，如 web_search、create_file）：',
@@ -225,8 +334,19 @@ export function buildPlannerAvailableToolsHint(task: Pick<AgentTask, 'assistantI
     hasExcelMcp
       ? 'Excel 统计/价格表类任务：优先用 mcp__excel-mcp-server__read_excel 读取数据，再用 fs_write 写 summary_report.csv；不要用手写 bash/openpyxl 替代 MCP。'
       : '目录表任务请用单步 bash 自包含完成；若拆成 fs_list + fs_write，write 的 content 可写表头或使用 {{PREV_STEP_OUTPUT}} 占位，执行器会自动注入上一步结果。',
+    hasSketchUpMcp
+      ? [
+          'SketchUp/室内建模（强制快路径）：',
+          '1) 有项目目录时优先 mcp__sketchup-mcp-server__build_and_execute_rectangular_space（内部写 design_model 并一次落模）；',
+          '2) 无项目时用 create_rectangular_room；',
+          '3) 复杂户型：init_design_project → set_project_space/墙体 → execute_project_model；',
+          '禁止把四面墙拆成多步 create_wall，禁止每步 get_scene_info。',
+        ].join(' ')
+      : '',
     '路径参数请使用相对路径（如 "."、"子目录名"、"IPC_Payment_data/xxx.xlsx"），不要写 /test 这类根路径。',
-  ].join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 export function normalizePlannerToolStep(
@@ -234,7 +354,15 @@ export function normalizePlannerToolStep(
   argsJson: string,
   task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
 ): { toolName: string; argsJson: string } {
-  const normalizedName = normalizePlannerToolName(toolName)
+  let normalizedName = normalizePlannerToolName(toolName)
+  try {
+    const allowed = listPlannerToolNamesForTask(task)
+    if (allowed.length > 0) {
+      normalizedName = resolvePlannerToolNameAgainstAllowed(toolName, allowed)
+    }
+  } catch {
+    // Assistant/DB unavailable in unit tests — keep alias normalization only.
+  }
   const workingDirectory = resolveTaskToolWorkingDirectory(task)
   let args: Record<string, unknown>
   try {
@@ -254,12 +382,13 @@ export function isUnsupportedPlannerTool(
   toolName: string,
   task?: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
 ): boolean {
-  const normalized = normalizePlannerToolName(toolName)
   if (task) {
-    const allowed = new Set(listPlannerToolNamesForTask(task))
-    return !allowed.has(normalized)
+    const allowed = listPlannerToolNamesForTask(task)
+    const resolved = resolvePlannerToolNameAgainstAllowed(toolName, allowed)
+    return !allowed.includes(resolved)
   }
 
+  const normalized = normalizePlannerToolName(toolName)
   if (normalized.startsWith('mcp__')) return false
   if ([...CORE_PLANNER_TOOLS, ...OPTIONAL_PLANNER_TOOLS].includes(normalized as (typeof CORE_PLANNER_TOOLS)[number])) {
     return false

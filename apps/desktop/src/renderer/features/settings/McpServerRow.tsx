@@ -1,4 +1,9 @@
-import { LOCAL_DB_MCP_SERVER_ID, type McpServerConfig, type McpStatusItem } from '@toolman/shared'
+import {
+  LOCAL_DB_MCP_SERVER_ID,
+  SKETCHUP_MCP_SERVER_ID,
+  type McpServerConfig,
+  type McpStatusItem,
+} from '@toolman/shared'
 import { IconMinus, IconSliders } from '../../components/icons'
 import { useI18n } from '../../i18n/useI18n'
 import { resolveMcpServerDescription } from '../../i18n/settings-labels'
@@ -10,10 +15,13 @@ interface Props {
   status: { text: string; connected: boolean; reason?: string }
   testLabel?: string
   testing: boolean
+  bridgeStatusLabel?: string | null
+  bridgeInstalling?: boolean
   onEdit: (server: McpServerConfig) => void
   onDelete: (server: McpServerConfig) => void
   onTest: (serverId: string) => void
   onToggle: (server: McpServerConfig, enabled: boolean) => void
+  onInstallBridge?: () => void
 }
 
 export function McpServerRow({
@@ -21,14 +29,18 @@ export function McpServerRow({
   status,
   testLabel,
   testing,
+  bridgeStatusLabel,
+  bridgeInstalling = false,
   onEdit,
   onDelete,
   onTest,
   onToggle,
+  onInstallBridge,
 }: Props) {
   const { t } = useI18n()
   const isBuiltin = server.type === 'builtin'
   const isLocalDb = server.id === LOCAL_DB_MCP_SERVER_ID
+  const isSketchup = server.id === SKETCHUP_MCP_SERVER_ID
   const cmdLine =
     !isBuiltin && !isLocalDb && server.command
       ? [server.command, ...(server.args ?? [])].filter(Boolean).join(' ')
@@ -51,6 +63,10 @@ export function McpServerRow({
           </span>
         </div>
         {description ? <div className="tm-mcp-server-desc">{description}</div> : null}
+        {isSketchup ? (
+          <div className="tm-mcp-server-desc">{t('settings.mcp.cadBridge.skillHint')}</div>
+        ) : null}
+        {bridgeStatusLabel ? <div className="tm-mcp-server-test">{bridgeStatusLabel}</div> : null}
         {cmdLine ? <div className="tm-mcp-server-cmd">{cmdLine}</div> : null}
         {testLabel ? <div className="tm-mcp-server-test">{testLabel}</div> : null}
       </div>
@@ -71,6 +87,18 @@ export function McpServerRow({
             onClick={() => void onDelete(server)}
           >
             <IconMinus size={14} />
+          </button>
+        ) : null}
+        {isSketchup && onInstallBridge ? (
+          <button
+            type="button"
+            className="tm-data-btn"
+            disabled={bridgeInstalling}
+            onClick={() => void onInstallBridge()}
+          >
+            {bridgeInstalling
+              ? t('settings.mcp.cadBridge.installing')
+              : t('settings.mcp.cadBridge.install')}
           </button>
         ) : null}
         <button

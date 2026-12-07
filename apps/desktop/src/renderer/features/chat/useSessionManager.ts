@@ -19,21 +19,26 @@ export function useSessionManager(
 
     const requestId = ++loadSessionsRequest.current
     setLoading(true)
-    const result = await window.api.invoke(IpcChannel.SessionList, {
-      workspaceId,
-      pagination: { limit: 50 },
-    })
-    if (requestId !== loadSessionsRequest.current) return [] as Session[]
-    setLoading(false)
+    try {
+      const result = await window.api.invoke(IpcChannel.SessionList, {
+        workspaceId,
+        pagination: { limit: 50 },
+      })
+      if (requestId !== loadSessionsRequest.current) return [] as Session[]
 
-    if (!result.ok) {
-      setError(result.error.message)
-      return [] as Session[]
+      if (!result.ok) {
+        setError(result.error.message)
+        return [] as Session[]
+      }
+
+      const data = result.data as { items: Session[] }
+      setSessions(data.items)
+      return data.items
+    } finally {
+      if (requestId === loadSessionsRequest.current) {
+        setLoading(false)
+      }
     }
-
-    const data = result.data as { items: Session[] }
-    setSessions(data.items)
-    return data.items
   }, [workspaceId])
 
   const createSession = useCallback(async (assistantId?: string) => {
@@ -115,7 +120,8 @@ export function useSessionManager(
       })
 
       if (activeSessionId !== sessionId) {
-        return { deletedId: sessionId, nextSessionId: activeSessionId }
+        // Active topic unchanged — callers must not reload messages (prune storm).
+        return { deletedId: sessionId, nextSessionId: null }
       }
 
       if (remaining.length > 0) {

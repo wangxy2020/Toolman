@@ -74,4 +74,58 @@ describe('reflection-evidence', () => {
     expect(adjusted.verdict).toBe('fail')
     expect(adjusted.reason).toMatch(/未找到|统计/)
   })
+
+  it('accepts SketchUp goals completed via build_and_execute_rectangular_space', () => {
+    const task = baseTask({
+      goal: '使用 sketchup 建一个 4000x5000 客厅',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: 'space',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__build_and_execute_rectangular_space',
+            argsJson: '{}',
+          },
+          output: { text: '{"ok":true,"executed":true,"space_id":"living"}' },
+          retryCount: 0,
+        },
+      ],
+    })
+
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('rejects SketchUp cube goals when create_box only returned Error text', () => {
+    const task = baseTask({
+      goal: '使用sketchup，绘制一个边长为1000mm的立方体。',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: 'bridge',
+          status: 'completed',
+          input: { toolName: 'mcp__sketchup-mcp-server__get_bridge_info', argsJson: '{}' },
+          output: { text: '{"version":"1.0.0","socket_path":"/tmp/su_bridge.sock"}' },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: 'box',
+          status: 'completed',
+          input: { toolName: 'mcp__sketchup-mcp-server__create_box', argsJson: '{}' },
+          output: { text: 'Error: Error executing tool create_box: validation errors' },
+          retryCount: 0,
+        },
+      ],
+    })
+
+    const result = validateTaskPassEvidence(task)
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.reason).toMatch(/SketchUp|CAD|建模/)
+    }
+  })
 })

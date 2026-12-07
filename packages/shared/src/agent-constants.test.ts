@@ -7,4 +7,9 @@ describe('resolveMcpServerIdsForSkills', () => {
     const result = resolveMcpServerIdsForSkills(['find-skills'], ['filesystem'])
     expect(result).toEqual(['filesystem'])
   })
+
+  it('mounts sketchup MCP when sketchup skill is enabled', () => {
+    const result = resolveMcpServerIdsForSkills(['sketchup'], ['filesystem'])
+    expect(result).toEqual(['filesystem', 'sketchup-mcp-server'])
+  })
 })

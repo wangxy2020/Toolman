@@ -52,7 +52,9 @@ export async function bindAutomationSubTaskSession(options: {
     if (item.sessionId) {
       const existing = await resolveSessionById(chat, item.sessionId)
       if (isAutomationOwnedSession(existing, assistantId)) {
-        await chat.selectSession(existing!.id)
+        if (chat.activeSession?.id !== existing!.id) {
+          await chat.selectSession(existing!.id)
+        }
         return existing
       }
     }
@@ -64,7 +66,9 @@ export async function bindAutomationSubTaskSession(options: {
         session.title.trim() === item.name.trim(),
     )
     if (titled) {
-      await chat.selectSession(titled.id)
+      if (chat.activeSession?.id !== titled.id) {
+        await chat.selectSession(titled.id)
+      }
       if (item.sessionId !== titled.id) {
         await linkSession(item.id, titled.id)
       }
@@ -121,6 +125,63 @@ export async function ensureActiveAutomationChatSession(options: {
   }
 
   return chat.createSession(assistantId)
+}
+
+/**
+ * Keep the linked chat topic title in sync when a workflow subtask is renamed.
+ * Falls back to matching an automation session by the previous title when sessionId is missing.
+ */
+export async function syncWorkflowRenameToChatSession(options: {
+  item: LocalWorkflowItem
+  previousName: string
+  nextName: string
+  automationAssistantId: string
+  sessions: readonly Session[]
+  renameSession: (id: string, title: string) => Promise<unknown> | unknown
+  linkSession: (itemId: string, sessionId: string) => Promise<void>
+}): Promise<string | null> {
+  const {
+    item,
+    previousName,
+    nextName,
+    automationAssistantId,
+    sessions,
+    renameSession,
+    linkSession,
+  } = options
+
+  const trimmedNext = nextName.trim()
+  if (!trimmedNext) return null
+
+  const previous = previousName.trim()
+  let sessionId: string | null = item.sessionId?.trim() || null
+
+  if (sessionId) {
+    const linked = sessions.find(
+      (session) =>
+        session.id === sessionId && session.assistantId === automationAssistantId,
+    )
+    if (!linked) {
+      sessionId = null
+    }
+  }
+
+  if (!sessionId && previous) {
+    const byTitle = sessions.find(
+      (session) =>
+        session.assistantId === automationAssistantId &&
+        session.title.trim() === previous,
+    )
+    sessionId = byTitle?.id ?? null
+  }
+
+  if (!sessionId) return null
+
+  await renameSession(sessionId, trimmedNext)
+  if (item.sessionId !== sessionId) {
+    await linkSession(item.id, sessionId)
+  }
+  return sessionId
 }
 
 /**

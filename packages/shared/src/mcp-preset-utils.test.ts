@@ -71,4 +71,15 @@ describe('mcp-preset-utils official presets', () => {
       }),
     ).toBe('excel-mcp-server')
   })
+
+  it('matches sketchup-mcp-server uv preset', () => {
+    expect(
+      matchOfficialMcpPresetId({
+        id: 'sketchup-mcp-server',
+        type: 'stdio',
+        command: 'uv',
+        args: ['run', '--directory', '/vendor/cad/sketchup/mcp_server', 'sketchup-agent-mcp'],
+      }),
+    ).toBe('sketchup-mcp-server')
+  })
 })

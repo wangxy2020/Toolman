@@ -198,6 +198,9 @@ export enum IpcChannel {
   McpServerTest = 'mcp:server:test',
   McpToolsList = 'mcp:tools:list',
   McpServerInspect = 'mcp:server:inspect',
+  /** Copy SuBridge into the local SketchUp Plugins folder (one-click). */
+  SketchupBridgeInstall = 'cad:sketchup:bridge-install',
+  SketchupBridgeStatus = 'cad:sketchup:bridge-status',
 
   SkillList = 'skill:list',
   SkillInstall = 'skill:install',

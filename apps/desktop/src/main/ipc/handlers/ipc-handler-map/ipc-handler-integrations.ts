@@ -5,6 +5,10 @@ import * as mcpService from '../../../services/mcp.service'
 import * as skillsFacade from '../../../services/skills-facade.service'
 import * as imChannelFacade from '../../../services/im-channel.facade.service'
 import * as providerService from '../../../services/provider.service'
+import {
+  getSketchupBridgeStatus,
+  installSketchupBridge,
+} from '../../../services/sketchup-bridge-install.service'
 import type { HandlerFn } from './types'
 
 export const integrationsIpcHandlers: Partial<Record<IpcChannel, HandlerFn>> = {
@@ -31,6 +35,16 @@ export const integrationsIpcHandlers: Partial<Record<IpcChannel, HandlerFn>> = {
   [IpcChannel.McpServerTest]: async (input) => ipcOk(await mcpService.testServer(input)),
   [IpcChannel.McpToolsList]: async (input) => ipcOk(await mcpService.listTools(input)),
   [IpcChannel.McpServerInspect]: async (input) => ipcOk(await mcpService.inspectServer(input)),
+
+  [IpcChannel.SketchupBridgeStatus]: async () => ipcOk(getSketchupBridgeStatus()),
+  [IpcChannel.SketchupBridgeInstall]: async (input) => {
+    try {
+      return ipcOk(installSketchupBridge(input))
+    } catch (error) {
+      const message = toErrorMessage(error, 'SuBridge 安装失败')
+      return ipcErr({ code: 'INTERNAL_ERROR', message, retryable: false })
+    }
+  },
 
   [IpcChannel.SkillList]: async () => ipcOk(skillsFacade.listInstalledSkills()),
   [IpcChannel.SkillInstall]: async (input) => {

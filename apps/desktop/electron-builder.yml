@@ -33,6 +33,19 @@ extraResources:
     to: mcp-docx
     filter:
       - '**/*'
+  # CAD MCP + host bridges (uv resolves mcp_server at runtime; .venv is never shipped)
+  - from: ../../vendor/cad
+    to: cad
+    filter:
+      - '**/*'
+      - '!**/.git/**'
+      - '!**/.venv/**'
+      - '!**/venv/**'
+      - '!**/__pycache__/**'
+      - '!**/.pytest_cache/**'
+      - '!**/.mypy_cache/**'
+      - '!**/node_modules/**'
+      - '!**/.DS_Store'
 mac:
   target:
     - dmg

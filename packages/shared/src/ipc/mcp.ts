@@ -98,3 +98,37 @@ export const McpServerInspectOutputSchema = z.object({
   prompts: z.array(McpPromptInfoSchema),
   resources: z.array(McpResourceInfoSchema),
 })
+
+export const SketchupBridgeInstallInputSchema = z.object({
+  /** Replace an existing Plugins install (backs up first). Default true for one-click UX. */
+  force: z.boolean().optional().default(true),
+  /** Prefer a specific SketchUp year folder, e.g. "2024". */
+  sketchupVersion: z.string().regex(/^\d{4}$/).optional(),
+  /** Override target Plugins directory (tests / advanced). */
+  pluginsDir: z.string().min(1).optional(),
+})
+
+export const SketchupBridgeInstallOutputSchema = z.object({
+  installed: z.boolean(),
+  pluginsDir: z.string(),
+  target: z.string(),
+  loader: z.string(),
+  backupPath: z.string().nullable(),
+  loaderBackupPath: z.string().nullable(),
+  message: z.string(),
+})
+
+export type SketchupBridgeInstallOutput = z.infer<typeof SketchupBridgeInstallOutputSchema>
+
+export const SketchupBridgeStatusOutputSchema = z.object({
+  sourceReady: z.boolean(),
+  sourceBridgeDir: z.string().nullable(),
+  sourceLoaderPath: z.string().nullable(),
+  pluginsDir: z.string().nullable(),
+  installed: z.boolean(),
+  loaderPresent: z.boolean(),
+  bridgePresent: z.boolean(),
+  sketchupVersions: z.array(z.string()),
+})
+
+export type SketchupBridgeStatusOutput = z.infer<typeof SketchupBridgeStatusOutputSchema>

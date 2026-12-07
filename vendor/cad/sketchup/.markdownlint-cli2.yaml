@@ -1,0 +1,17 @@
+globs:
+  - README.md
+  - INSTALLATION.md
+  - QUICKSTART.md
+  - DESIGNER_GUIDE.md
+  - DEVELOPMENT.md
+  - AGENTS.md
+  - CHANGELOG.md
+  - CONTRIBUTING.md
+  - skills/**/*.md
+  - skills/*.md
+  - docs/roadmap.md
+  - docs/adr/*.md
+  - docs/architecture/*.md
+config:
+  MD024:
+    siblings_only: true

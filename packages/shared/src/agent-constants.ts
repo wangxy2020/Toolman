@@ -13,13 +13,41 @@ export const BUILTIN_SKILLS = [
       '创建新技能、修改并改进现有技能。适用于用户想从零编写技能、编辑或更新已有技能的场景。',
     builtin: true,
   },
+  {
+    id: 'sketchup',
+    name: 'SketchUp',
+    description:
+      '在 SketchUp 中用自然语言做室内/空间建模（需 SketchUp + SuBridge；MCP 须在设置中单独启用，默认关闭）。',
+    builtin: true,
+  },
 ] as const
 
 export const BUILTIN_SKILL_IDS = BUILTIN_SKILLS.map((skill) => skill.id)
 
-/** 启用某技能时默认一并挂载的 MCP 服务器 */
-export const SKILL_DEFAULT_MCP_SERVER_IDS: Readonly<Record<string, readonly string[]>> = {}
+/** CAD MCP apps (contract placeholders; only registered presets appear in settings). */
+export const CAD_MCP_APP_IDS = ['sketchup', 'revit', '3dsmax', 'solidworks'] as const
+export type CadMcpAppId = (typeof CAD_MCP_APP_IDS)[number]
 
+export const CAD_MCP_SERVER_IDS = {
+  sketchup: 'sketchup-mcp-server',
+  revit: 'revit-mcp-server',
+  '3dsmax': '3dsmax-mcp-server',
+  solidworks: 'solidworks-mcp-server',
+} as const
+
+export const SKETCHUP_MCP_SERVER_ID = CAD_MCP_SERVER_IDS.sketchup
+
+/**
+ * Skill → MCP server id hints (candidate merge only).
+ * Enabling a skill NEVER flips the global MCP `enabled` flag — CAD presets stay
+ * opt-in in Settings (default off). Runtime still calls `filterEnabledMcpServerIds`.
+ */
+export const SKILL_DEFAULT_MCP_SERVER_IDS: Readonly<Record<string, readonly string[]>> = {
+  sketchup: [SKETCHUP_MCP_SERVER_ID],
+  // Later: revit / 3dsmax / solidworks → [CAD_MCP_SERVER_IDS.*]
+}
+
+/** Merge skill-associated MCP ids into the assistant list (does not enable servers). */
 export function resolveMcpServerIdsForSkills(
   skillIds: string[],
   mcpServerIds: string[],
@@ -33,8 +61,10 @@ export function resolveMcpServerIdsForSkills(
   return [...merged]
 }
 
+/** Default skills for new assistants — exclude CAD skills (opt-in per assistant). */
 export function getDefaultSkillIds(): string[] {
-  return [...BUILTIN_SKILL_IDS]
+  const cadSkillIds = new Set<string>(CAD_MCP_APP_IDS)
+  return BUILTIN_SKILL_IDS.filter((id) => !cadSkillIds.has(id))
 }
 
 /** 进程内内置 MCP（type: builtin） */
@@ -49,6 +79,7 @@ export const DEFAULT_MCP_SERVER_IDS = [
   'brave-search',
   'docx-mcp-server',
   'excel-mcp-server',
+  SKETCHUP_MCP_SERVER_ID,
 ] as const
 
 export const LOCAL_DB_MCP_SERVER_ID = 'local-db'
@@ -105,6 +136,14 @@ export const MCP_SETTINGS_CATEGORIES = [
       'dify',
       'hub',
     ],
+  },
+  {
+    id: 'cad',
+    title: '设计 / CAD',
+    description:
+      '连接本机 CAD/DCC（SketchUp 等）。需安装对应宿主软件与 Bridge；默认关闭，按助手启用。',
+    // Only registered presets — add revit/3dsmax/solidworks ids when their presets ship.
+    serverIds: [SKETCHUP_MCP_SERVER_ID],
   },
   {
     id: 'database',

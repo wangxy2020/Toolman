@@ -1,3 +1,4 @@
+import { SKETCHUP_MCP_SERVER_ID } from '@toolman/shared'
 import { IconPlus } from '../../components/icons'
 import { useI18n } from '../../i18n/useI18n'
 import { McpServerEditModal } from './McpServerEditModal'
@@ -38,10 +39,21 @@ export function McpSettingsPanel() {
                     status={panel.getStatusLabel(server)}
                     testLabel={panel.testResults[server.id]}
                     testing={panel.testingId === server.id}
+                    bridgeStatusLabel={
+                      server.id === SKETCHUP_MCP_SERVER_ID ? panel.bridgeStatusLabel : null
+                    }
+                    bridgeInstalling={
+                      server.id === SKETCHUP_MCP_SERVER_ID ? panel.bridgeInstalling : false
+                    }
                     onEdit={panel.openEdit}
                     onDelete={panel.handleDelete}
                     onTest={panel.handleTest}
                     onToggle={panel.handleToggle}
+                    onInstallBridge={
+                      server.id === SKETCHUP_MCP_SERVER_ID
+                        ? panel.handleInstallBridge
+                        : undefined
+                    }
                   />
                 ))}
               </div>
