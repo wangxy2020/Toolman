@@ -4,6 +4,7 @@ import type { AgentTask } from '@toolman/shared'
 
 import {
   buildDirectoryCsvFromFsListOutput,
+  extractEntityIdsFromSelectionOutput,
   findPreviousCompletedToolStep,
   injectStepContextIntoToolArgs,
 } from './step-context'
@@ -82,5 +83,53 @@ describe('step-context', () => {
     )
 
     expect(JSON.parse(argsJson).content).toBe('Result:\nhello world')
+  })
+
+  it('injects entity_ids from selection output for move_entity', () => {
+    const selection = JSON.stringify({
+      entities: [{ entityID: 42, bounding_box: { min: [0, 0, 0], max: [100, 200, 300] } }],
+    })
+    expect(extractEntityIdsFromSelectionOutput(selection)).toEqual(['42'])
+
+    const argsJson = injectStepContextIntoToolArgs(
+      'mcp__sketchup-mcp-server__move_entity',
+      JSON.stringify({
+        entity_ids: ['__SELECTION__'],
+        delta_x: -200,
+        delta_y: 0,
+        delta_z: 0,
+      }),
+      selection,
+    )
+    const parsed = JSON.parse(argsJson) as { entity_ids: string[] }
+    expect(parsed.entity_ids).toEqual(['42'])
+  })
+
+  it('injects wall_id for create_window from resolve / selection', () => {
+    const resolved = JSON.stringify({ entity_ids: ['991'] })
+    const fromResolve = injectStepContextIntoToolArgs(
+      'mcp__sketchup-mcp-server__create_window',
+      JSON.stringify({
+        wall_id: '__RESOLVE__',
+        position_x: 1000,
+        width: 1200,
+        height: 1000,
+      }),
+      resolved,
+    )
+    expect(JSON.parse(fromResolve).wall_id).toBe('991')
+
+    const selection = JSON.stringify({
+      entities: [{ entityID: 77 }],
+    })
+    const fromSelection = injectStepContextIntoToolArgs(
+      'mcp__sketchup-mcp-server__create_door',
+      JSON.stringify({
+        wall_id: '<待定墙ID>',
+        right_offset: 705,
+      }),
+      selection,
+    )
+    expect(JSON.parse(fromSelection).wall_id).toBe('77')
   })
 })

@@ -102,6 +102,7 @@ export function ChatPageAgentView({
           hasConfiguredProvider={chat.hasConfiguredProvider}
           onOpenSettings={() => handleOpenSettings('model-service')}
           groupProxyMode={groupProxyMode}
+          sessionId={chat.activeSessionId}
         />
 
         {chat.error && (

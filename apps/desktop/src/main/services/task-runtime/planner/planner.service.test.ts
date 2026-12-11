@@ -118,7 +118,7 @@ describe('runTaskPlanner', () => {
 
     const result = await runTaskPlanner({ taskId: task.id })
 
-    expect(result.status).toBe('pending')
+    expect(result.status).toBe('executing')
     expect(result.history).toHaveLength(1)
     expect(chatComplete).toHaveBeenCalledTimes(1)
     expect(replaceTaskPendingSteps).toHaveBeenCalledTimes(1)

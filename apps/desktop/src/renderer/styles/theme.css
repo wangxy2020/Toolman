@@ -9091,6 +9091,215 @@ html.theme-dark .tm-dedup-error {
   font-size: 13px;
 }
 
+.tm-task-status-menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tm-task-status-menu-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tm-accent, #2563eb);
+  box-shadow: 0 0 0 1.5px var(--tm-bg);
+  pointer-events: none;
+}
+
+.tm-task-status-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(360px, calc(100vw - 32px));
+  background: var(--tm-bg);
+  border: 1px solid var(--tm-border);
+  border-radius: 12px;
+  box-shadow: var(--tm-shadow-md);
+  padding: 12px;
+  z-index: 40;
+  color: var(--tm-text-secondary);
+  font-size: 12px;
+}
+
+.tm-task-status-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.tm-task-status-panel-title {
+  color: var(--tm-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tm-task-status-panel-badge {
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--tm-accent) 12%, var(--tm-bg));
+  color: var(--tm-text);
+  font-size: 11px;
+}
+
+.tm-task-status-panel-badge[data-status='failed'],
+.tm-task-status-panel-badge[data-status='cancelled'] {
+  background: color-mix(in srgb, #b91c1c 14%, var(--tm-bg));
+  color: #b91c1c;
+}
+
+.tm-task-status-panel-badge--idle {
+  background: var(--tm-hover);
+  color: var(--tm-text-muted);
+}
+
+.tm-task-status-panel-run {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.tm-task-status-run-btn {
+  border: 1px solid var(--tm-border);
+  background: color-mix(in srgb, var(--tm-accent) 12%, var(--tm-bg));
+  color: var(--tm-text);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tm-task-status-run-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tm-task-status-cu-hint {
+  color: var(--tm-accent, #2563eb);
+}
+
+.tm-task-status-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tm-task-status-line {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--tm-text-secondary);
+}
+
+.tm-task-status-failure {
+  color: #b91c1c;
+}
+
+.tm-task-status-label {
+  display: inline-block;
+  min-width: 4.5em;
+  margin-right: 6px;
+  color: var(--tm-text-muted);
+}
+
+.tm-task-status-todos {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--tm-border);
+}
+
+.tm-task-status-todos li[data-status='completed'] {
+  opacity: 0.75;
+}
+
+.tm-task-status-todos li[data-status='failed'] {
+  color: #b91c1c;
+}
+
+.tm-task-status-todo-mark {
+  margin-right: 6px;
+}
+
+.tm-task-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.tm-task-status-actions button {
+  border: 1px solid var(--tm-border);
+  background: var(--tm-bg);
+  color: var(--tm-text);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tm-task-status-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tm-task-status-empty {
+  margin: 0;
+  color: var(--tm-text-muted);
+  line-height: 1.45;
+}
+
+.tm-task-status-progress {
+  margin-top: 4px;
+}
+
+.tm-task-status-progress--branch {
+  margin-top: 10px;
+}
+
+.tm-task-status-progress--branch .tm-task-status-todos {
+  border-top-color: color-mix(in srgb, var(--tm-border) 70%, transparent);
+}
+
+.tm-task-status-lane-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-task-status-lane-hint {
+  margin-left: 6px;
+  color: var(--tm-text-muted);
+  font-size: 11px;
+}
+
+.tm-task-continue-row {
+  margin: 8px 0 4px;
+}
+
+.tm-task-continue-btn {
+  border: 1px solid var(--tm-border);
+  background: var(--tm-bg);
+  color: var(--tm-text);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.tm-task-continue-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .tm-error-dismiss {
   border: none;
   background: transparent;
@@ -9610,6 +9819,97 @@ html.theme-dark .tm-dedup-error {
   width: 100%;
 }
 
+.tm-tool-group {
+  margin: 8px 0;
+  border: 1px solid var(--tm-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tm-surface-raised) 88%, transparent);
+  overflow: hidden;
+}
+
+.tm-tool-group--running {
+  border-color: color-mix(in srgb, #2563eb 35%, var(--tm-border));
+  background: var(--tm-tool-card-running-bg);
+}
+
+.tm-tool-group--failed {
+  border-color: color-mix(in srgb, #dc2626 28%, var(--tm-border));
+}
+
+.tm-tool-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  color: var(--tm-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.tm-tool-group-head:hover {
+  background: color-mix(in srgb, var(--tm-text-muted) 6%, transparent);
+}
+
+.tm-tool-group-chevron {
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.tm-tool-group-chevron--open {
+  transform: rotate(90deg);
+}
+
+.tm-tool-group-title {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tm-tool-group-names {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--tm-text-muted);
+}
+
+.tm-tool-group-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--tm-text-muted);
+}
+
+.tm-tool-group-badge--done {
+  color: #16a34a;
+}
+
+.tm-tool-group-badge--failed {
+  color: #dc2626;
+}
+
+.tm-tool-group-badge--running {
+  color: #2563eb;
+}
+
+.tm-tool-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+.tm-tool-group-body .tm-tool-exec {
+  margin: 0;
+}
+
 .tm-tool-exec .tm-tool-card {
   width: 100%;
   box-sizing: border-box;
@@ -9689,6 +9989,11 @@ html.theme-dark .tm-dedup-error {
   font-variant-numeric: tabular-nums;
   color: var(--tm-text-secondary);
   flex-shrink: 0;
+}
+
+.tm-thinking-block--task-progress .tm-thinking-block-body {
+  /* Grow with content — no inner scrollbar (message list scrolls instead). */
+  overflow: visible;
 }
 
 .tm-thinking-heartbeat {
@@ -16696,15 +17001,28 @@ html.theme-dark .tm-channel-config-webhook-copy {
 
 .tm-mcp-server-card {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
   padding: 14px 0;
   border-bottom: 1px solid var(--tm-border-light);
 }
 
 .tm-mcp-server-list .tm-mcp-server-card:last-child {
   border-bottom: none;
+}
+
+.tm-mcp-server-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tm-mcp-server-body {
+  width: 100%;
+  min-width: 0;
 }
 
 .tm-mcp-status-tag {
@@ -16756,8 +17074,14 @@ html.theme-dark .tm-channel-config-webhook-copy {
 .tm-mcp-server-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  flex: 1;
   gap: 8px;
-  margin-bottom: 4px;
+  min-width: 0;
+}
+
+.tm-mcp-server-body > * + * {
+  margin-top: 4px;
 }
 
 .tm-mcp-server-name {
@@ -16789,12 +17113,10 @@ html.theme-dark .tm-channel-config-webhook-copy {
 
 .tm-mcp-server-cmd {
   font-family: var(--tm-font-mono, ui-monospace, monospace);
-  margin-top: 4px;
   word-break: break-all;
 }
 
 .tm-mcp-server-test {
-  margin-top: 6px;
   color: #15803d;
 }
 

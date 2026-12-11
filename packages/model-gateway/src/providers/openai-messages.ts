@@ -5,6 +5,7 @@ import type {
   ToolCall,
 } from '../types.js'
 import { providerSupportsOpenAiVision } from '../model-aliases.js'
+import { sanitizeChatMessagesForToolPairing } from '../sanitize-tool-messages.js'
 
 export function parseToolCalls(message: {
   tool_calls?: Array<{
@@ -106,7 +107,7 @@ export function formatMessagesForOpenAi(
   const supportsVision =
     config && model ? providerSupportsOpenAiVision(config, model) : true
 
-  return messages.map((message) => {
+  return sanitizeChatMessagesForToolPairing(messages).map((message) => {
     const content =
       !supportsVision && Array.isArray(message.content)
         ? flattenVisionContentToText(message.content)

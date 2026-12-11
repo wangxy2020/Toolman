@@ -1,3 +1,5 @@
+import { parseToolArgsJsonLenient } from '@toolman/shared'
+
 export const OUTPUT_FILE_PATTERN = /\.(xlsx|xls|csv|docx|doc|pdf|md|txt)$/i
 
 const FS_WRITE_OUTPUT_RE = /已写入文件:\s*(.+)\s*$/m
@@ -14,15 +16,7 @@ export function readStepOutputText(output: unknown): string {
 }
 
 export function parseToolArgs(argsJson: string): Record<string, unknown> | null {
-  try {
-    const parsed = JSON.parse(argsJson) as unknown
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
-    }
-    return null
-  } catch {
-    return null
-  }
+  return parseToolArgsJsonLenient(argsJson)
 }
 
 export function isTaskOutputWriteTool(toolName: string): boolean {

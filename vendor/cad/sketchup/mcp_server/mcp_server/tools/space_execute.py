@@ -11,16 +11,36 @@ from mcp_server.resources.design_model_schema import load_design_model, save_des
 from mcp_server.resources.project_files import find_design_model_path
 from mcp_server.tools.project_executor import execute_project_execution_plan
 
+# Must match design_model_schema spaces.*.type enum.
 SPACE_TYPES = {
-    "bathroom",
+    "living_room",
     "bedroom",
     "kitchen",
-    "living",
-    "dining",
+    "bathroom",
+    "dining_room",
     "office",
+    "storage",
     "hallway",
+    "balcony",
+    "garden",
     "other",
 }
+
+_SPACE_TYPE_ALIASES = {
+    "living": "living_room",
+    "dining": "dining_room",
+    "lounge": "living_room",
+    "toilet": "bathroom",
+    "wc": "bathroom",
+}
+
+
+def normalize_space_type(space_type: str) -> str:
+    raw = (space_type or "").strip().lower()
+    mapped = _SPACE_TYPE_ALIASES.get(raw, raw)
+    if mapped not in SPACE_TYPES:
+        raise ValueError(f"space_type must be one of: {', '.join(sorted(SPACE_TYPES))}")
+    return mapped
 
 
 def utc_now() -> str:
@@ -54,8 +74,7 @@ def project_space_payload(
     depth: float,
     height: float,
 ) -> dict[str, Any]:
-    if space_type not in SPACE_TYPES:
-        raise ValueError(f"space_type must be one of: {', '.join(sorted(SPACE_TYPES))}")
+    normalized_type = normalize_space_type(space_type)
     if width <= 0 or depth <= 0 or height <= 0:
         raise ValueError("space width, depth, and height must be positive.")
 
@@ -66,7 +85,7 @@ def project_space_payload(
         float(origin_z) + float(height),
     ]
     return {
-        "type": space_type,
+        "type": normalized_type,
         "bounds": {"min": minimum, "max": maximum},
         "center": [
             minimum[0] + float(width) / 2,
@@ -101,7 +120,7 @@ def upsert_rectangular_space(
     origin_x: float = 0.0,
     origin_y: float = 0.0,
     origin_z: float = 0.0,
-    space_type: str = "living",
+    space_type: str = "living_room",
     wall_thickness: float = 120.0,
 ) -> dict[str, Any]:
     """Write/update a rectangular space and wall_thickness metadata."""
@@ -151,6 +170,61 @@ def upsert_rectangular_space(
     }
 
 
+def isolate_rectangular_room_truth(
+    project_path: str,
+    *,
+    space_id: str,
+) -> dict[str, Any]:
+    """Drop leftover CAD walls/openings so a room shell cannot replay a prior floorplan.
+
+    Keeps only ``space_id`` in ``spaces``. Does not touch source_interpretation on disk.
+    """
+    design_model_path = find_design_model_path(project_path)
+    design_model, model_errors = load_design_model(str(design_model_path))
+    if model_errors or design_model is None:
+        raise ValueError("; ".join(model_errors or ["design_model missing"]))
+
+    spaces = design_model.get("spaces", {})
+    target = spaces.get(space_id) if isinstance(spaces, dict) else None
+    if not isinstance(target, dict):
+        raise ValueError(f"space_id not found: {space_id}")
+
+    prior_wall_count = len(design_model.get("walls") or {})
+    prior_opening_count = len(design_model.get("openings") or {})
+    design_model["spaces"] = {space_id: target}
+    design_model["walls"] = {}
+    design_model["openings"] = {}
+    design_model["updated_at"] = utc_now()
+    mark_execution_sync_dirty(
+        design_model,
+        reason="rectangular_room_isolated",
+        source="isolate_rectangular_room_truth",
+        details={
+            "space_id": space_id,
+            "cleared_walls": prior_wall_count,
+            "cleared_openings": prior_opening_count,
+        },
+    )
+    metadata = design_model.setdefault("metadata", {})
+    for key in (
+        "wall_layout_prepared",
+        "geometry_qa",
+        "execution_report",
+        "generation_id",
+    ):
+        metadata.pop(key, None)
+
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    if not saved:
+        raise ValueError("; ".join(save_errors))
+
+    return {
+        "space_id": space_id,
+        "cleared_walls": prior_wall_count,
+        "cleared_openings": prior_opening_count,
+    }
+
+
 def build_and_execute_rectangular_space(
     project_path: str,
     *,
@@ -161,11 +235,15 @@ def build_and_execute_rectangular_space(
     origin_x: float = 0.0,
     origin_y: float = 0.0,
     origin_z: float = 0.0,
-    space_type: str = "living",
+    space_type: str = "living_room",
     wall_thickness: float = 120.0,
-    clean_before_execute: bool = False,
+    clean_before_execute: bool = True,
 ) -> dict[str, Any]:
-    """Ensure project, write space into design_model, then execute_project_model."""
+    """Ensure project, write space into design_model, then execute that room only.
+
+    Must not hydrate leftover ``source_interpretation`` CAD walls — a plain
+    「画一个房间」must not rebuild the whole floorplan from a prior parse.
+    """
     ensured = ensure_design_project(project_path)
     space = upsert_rectangular_space(
         project_path,
@@ -179,6 +257,7 @@ def build_and_execute_rectangular_space(
         space_type=space_type,
         wall_thickness=wall_thickness,
     )
+    isolated = isolate_rectangular_room_truth(project_path, space_id=space_id)
     execution = execute_project_execution_plan(
         project_path,
         stop_on_error=True,
@@ -186,15 +265,18 @@ def build_and_execute_rectangular_space(
         clean_before_execute=clean_before_execute,
         clean_scope="managed",
         include_spaces=True,
-        include_walls=True,
-        include_openings=True,
+        # Only the rectangular space shell — never replay CAD import walls.
+        include_walls=False,
+        include_openings=False,
         include_components=False,
         include_lighting=False,
         include_scene_info=False,
+        hydrate_from_source_interpretation=False,
     )
     return {
         "ensured": ensured,
         "space": space,
+        "isolated": isolated,
         "execution": execution,
         "path": "design_model",
     }

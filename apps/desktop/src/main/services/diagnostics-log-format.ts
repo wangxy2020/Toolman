@@ -43,12 +43,27 @@ function formatBuildSummary(context: Record<string, unknown>): string {
   return parts.length > 0 ? ` (${parts.join(', ')})` : ''
 }
 
+function formatContextValue(value: unknown): string {
+  if (value == null) return String(value)
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value)
+  }
+  if (value instanceof Error) {
+    return value.message || value.name
+  }
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
 function formatContextSummary(context: Record<string, unknown>): string {
   const { buildFingerprint: _bf, buildId: _bi, ...rest } = context
   const keys = Object.keys(rest)
   if (keys.length === 0) return ''
   if (keys.length <= 4) {
-    return keys.map((key) => `${key}=${String(rest[key])}`).join(', ')
+    return keys.map((key) => `${key}=${formatContextValue(rest[key])}`).join(', ')
   }
   return JSON.stringify(rest)
 }

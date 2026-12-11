@@ -109,4 +109,5 @@ export function createModelGateway(): ModelGateway {
 }
 
 export * from './model-aliases.js'
+export * from './sanitize-tool-messages.js'
 export * from './types.js'

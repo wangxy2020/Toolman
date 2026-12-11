@@ -1,5 +1,8 @@
 import { createModelGateway, ProviderError } from '@toolman/model-gateway'
-import { compactChatMessagesForContextRetry } from './chat-context-fit'
+import {
+  compactChatMessagesForContextRetry,
+  sanitizeChatMessagesForToolPairing,
+} from './chat-context-fit'
 import { parseExceedContextSizeError, shrinkChatMessageImages, chatMessagesHaveImages } from './chat-vision-image'
 import type { StreamPlainCompletionOptions } from './types'
 import { logStructured } from '../structured-log.service'
@@ -11,7 +14,7 @@ export async function streamPlainCompletion(opts: StreamPlainCompletionOptions):
     throw new ProviderError('Provider 配置无效')
   }
 
-  let messages = opts.chatMessages
+  let messages = sanitizeChatMessagesForToolPairing(opts.chatMessages)
   let retriedHistory = false
   let retriedSmallerImages = false
 
@@ -47,7 +50,7 @@ export async function streamPlainCompletion(opts: StreamPlainCompletionOptions):
       const compacted = !retriedHistory ? compactChatMessagesForContextRetry(messages) : null
       if (compacted) {
         retriedHistory = true
-        messages = compacted
+        messages = sanitizeChatMessagesForToolPairing(compacted)
         logStructured(
           'agent-generation',
           'warn',
@@ -58,7 +61,7 @@ export async function streamPlainCompletion(opts: StreamPlainCompletionOptions):
 
       if (!retriedSmallerImages && chatMessagesHaveImages(messages)) {
         retriedSmallerImages = true
-        messages = shrinkChatMessageImages(messages, 768)
+        messages = sanitizeChatMessagesForToolPairing(shrinkChatMessageImages(messages, 768))
         logStructured(
           'agent-generation',
           'warn',

@@ -12,6 +12,8 @@ export interface ActiveMcpClient {
   transport: McpTransport
   connected: boolean
   toolCount: number
+  /** Short tool names from the last successful listTools (empty when disconnected). */
+  toolNames: string[]
   serverName?: string
   serverVersion?: string
   lastError?: string

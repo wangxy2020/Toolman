@@ -4,6 +4,7 @@ import {
   assertTaskCancelTransition,
   assertTaskPauseTransition,
   assertTaskResumeTransition,
+  assertTaskRetryTransition,
   resolveResumeTaskStatus,
   TaskStateError,
 } from './state-machine'
@@ -34,5 +35,12 @@ describe('task-runtime state machine', () => {
   it('rejects cancel on terminal tasks', () => {
     expect(() => assertTaskCancelTransition('completed')).toThrow(TaskStateError)
     expect(() => assertTaskCancelTransition('executing')).not.toThrow()
+  })
+
+  it('allows retry from failed, cancelled, or completed', () => {
+    expect(() => assertTaskRetryTransition('failed')).not.toThrow()
+    expect(() => assertTaskRetryTransition('cancelled')).not.toThrow()
+    expect(() => assertTaskRetryTransition('completed')).not.toThrow()
+    expect(() => assertTaskRetryTransition('executing')).toThrow(TaskStateError)
   })
 })

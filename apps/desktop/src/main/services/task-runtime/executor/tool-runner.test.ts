@@ -22,7 +22,7 @@ vi.mock('./checkpoint', async (importOriginal) => {
 })
 
 import { executeToolCall } from '../../tool-executor.service'
-import { runTaskTool } from './tool-runner'
+import { readJsonToolFailureMessage, runTaskTool } from './tool-runner'
 
 describe('runTaskTool', () => {
   beforeEach(() => {
@@ -47,5 +47,102 @@ describe('runTaskTool', () => {
     expect(result.output).toBe('done')
     expect(result.attempts).toBe(2)
     expect(executeToolCall).toHaveBeenCalledTimes(2)
+  })
+
+  it('throws when import_floorplan returns Floorplan import failed prose', async () => {
+    vi.mocked(executeToolCall).mockResolvedValueOnce(
+      'Floorplan import failed: source_path, source_reference, or import_id is required.',
+    )
+    await expect(
+      runTaskTool('mcp__sketchup-mcp-server__import_floorplan_to_model', '{}', {}),
+    ).rejects.toThrow(/Floorplan import failed|source_path/)
+  })
+
+  it('throws when import_source_pipeline soft-fails missing design_model', async () => {
+    vi.mocked(executeToolCall).mockResolvedValueOnce(
+      'Import source pipeline failed: File not found: /tmp/su/design_model.json',
+    )
+    await expect(
+      runTaskTool('mcp__sketchup-mcp-server__import_source_pipeline', '{}', {}),
+    ).rejects.toThrow(/Import source pipeline failed|design_model/)
+  })
+
+  it('throws when execute_project_model soft-fails', async () => {
+    vi.mocked(executeToolCall).mockResolvedValueOnce(
+      'Project execution failed: File not found: /tmp/su/design_model.json',
+    )
+    await expect(
+      runTaskTool('mcp__sketchup-mcp-server__execute_project_model', '{}', {}),
+    ).rejects.toThrow(/Project execution failed|design_model/)
+  })
+
+  it('treats JSON status=failed as a tool error', async () => {
+    vi.mocked(executeToolCall).mockResolvedValueOnce(
+      JSON.stringify({ status: 'failed', error: 'Invalid design model: File not found' }),
+    )
+    await expect(runTaskTool('mcp__sketchup-mcp-server__organize_project_entities', '{}', {})).rejects.toThrow(
+      /Invalid design model/,
+    )
+  })
+
+  it('treats geometry_qa_failed / cleanup_failed as soft tool errors', async () => {
+    vi.mocked(executeToolCall).mockResolvedValueOnce(
+      JSON.stringify({
+        status: 'geometry_qa_failed',
+        reason: 'Wall geometry QA failed before bridge execution.',
+      }),
+    )
+    await expect(
+      runTaskTool('mcp__sketchup-mcp-server__execute_project_model', '{}', {}),
+    ).rejects.toThrow(/geometry_qa_failed|Wall geometry QA failed/)
+
+    vi.mocked(executeToolCall).mockResolvedValueOnce(
+      JSON.stringify({ status: 'cleanup_failed', reason: 'Pre-execution cleanup failed' }),
+    )
+    await expect(
+      runTaskTool('mcp__sketchup-mcp-server__execute_project_model', '{}', {}),
+    ).rejects.toThrow(/cleanup_failed|Pre-execution cleanup failed/)
+  })
+
+  it('does not dump full design_model JSON into soft-failure errors', async () => {
+    const huge = {
+      status: 'geometry_qa_failed',
+      reason: 'Wall geometry QA failed before bridge execution. A_dup=0 B_bad_overlap=2.',
+      execution_qa: { A_dup: 0, B_bad_overlap: 2, C_junction: 43 },
+      geometry_qa: {
+        blockers: [
+          {
+            relation: 'junction_untrimmed',
+            wall_ids: ['import_001_wall_047', 'import_001_wall_050'],
+            detail: 'Centerline T_junction still has solid footprint overlap depth=120.0mm',
+          },
+        ],
+      },
+      design_model: {
+        walls: Object.fromEntries(
+          [...Array(80)].map((_, i) => [`w${i}`, { path: [[0, 0, 0], [1, 0, 0]] }]),
+        ),
+      },
+    }
+    vi.mocked(executeToolCall).mockResolvedValueOnce(JSON.stringify(huge))
+    let message = ''
+    try {
+      await runTaskTool('mcp__sketchup-mcp-server__execute_project_model', '{}', {})
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error)
+    }
+    expect(message).toMatch(/geometry_qa_failed/)
+    expect(message).toMatch(/B=2/)
+    expect(message.length).toBeLessThan(1500)
+    expect(message).not.toMatch(/"design_model"/)
+  })
+})
+
+describe('readJsonToolFailureMessage', () => {
+  it('extracts error from failed status JSON', () => {
+    expect(
+      readJsonToolFailureMessage('{"status":"failed","error":"No entities"}'),
+    ).toBe('No entities')
+    expect(readJsonToolFailureMessage('{"status":"success"}')).toBeNull()
   })
 })

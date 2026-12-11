@@ -130,11 +130,23 @@ export async function runStageGateAfterStep(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    // Billing / auth failures are not recoverable by skipping reflection.
+    if (/Insufficient Balance|余额不足|402|401|403|quota|credit|payment|billing/i.test(message)) {
+      return {
+        task: failTaskWithReason(
+          task,
+          `模型服务余额不足或鉴权失败，无法继续：${message}`,
+        ),
+        terminal: true,
+      }
+    }
+
     logStructured(
       'task-runtime',
       'warn',
       `task stage gate soft-continue: ${task.id} reason=${message}`,
     )
+    const looksLikeJsonParse = /json|解析|parse/i.test(message)
     const resumed = updateAgentTaskRecord(task.id, {
       status: 'executing',
       metadata: {
@@ -142,7 +154,9 @@ export async function runStageGateAfterStep(
         lastReflection: {
           verdict: 'continue',
           reason: `反思跳过（${message}），继续执行剩余步骤。`,
-          summary: '反思未返回有效 JSON，已自动继续。',
+          summary: looksLikeJsonParse
+            ? '反思未返回有效 JSON，已自动继续。'
+            : `反思阶段异常，已自动继续：${message}`,
           at: Date.now(),
         },
       },

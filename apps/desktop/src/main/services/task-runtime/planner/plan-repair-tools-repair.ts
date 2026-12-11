@@ -1,10 +1,12 @@
 import type { TaskPlanStep, TaskPlanToolStep } from '@toolman/shared'
+import { parseToolArgsJsonLenient } from '@toolman/shared'
 import { looksLikeDirectoryListingGoal, looksLikeExcelAnalysisGoal } from './plan-repair-goals.js'
 import {
   buildDirectoryListingBashTool,
   buildExcelAnalysisBashTool,
   extractOutputFileName,
   isCanonicalExcelAnalysisBash,
+  stringifyToolArgs,
 } from './plan-repair-tools-builders.js'
 
 type TaskPlanContext = Pick<import('@toolman/shared').AgentTask, 'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot'>
@@ -34,15 +36,7 @@ export function resolveToolBaseName(toolName: string): string {
 }
 
 export function parseToolArgsJson(argsJson: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(argsJson) as unknown
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
-    }
-  } catch {
-    // ignore
-  }
-  return {}
+  return parseToolArgsJsonLenient(argsJson)
 }
 
 export function isRiskyDirectoryListingBash(command: string): boolean {
@@ -70,16 +64,22 @@ export function repairToolStep(
 
   if (base === 'bash') {
     const command = typeof args.command === 'string' ? args.command : ''
+    if (!command.trim()) {
+      // Empty bash always fails at execute (`缺少 command`); coerce to a safe probe.
+      return {
+        toolName: 'fs_list',
+        argsJson: stringifyToolArgs({ path: '.' }),
+      }
+    }
     if (looksLikeExcelAnalysisGoal(goal)) {
       if (
-        !command.trim() ||
         !isCanonicalExcelAnalysisBash(command) ||
         isRiskyDirectoryListingBash(command) ||
         isDirectoryListingBashCommand(command)
       ) {
         return buildExcelAnalysisBashTool(outputPath)
       }
-    } else if (command.trim() && isRiskyDirectoryListingBash(command)) {
+    } else if (isRiskyDirectoryListingBash(command)) {
       return buildDirectoryListingBashTool(outputPath)
     }
   }

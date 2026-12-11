@@ -63,4 +63,25 @@ describe('TaskPlanSchema', () => {
     expect(plan.steps[0]?.tool?.toolName).toBe('fs_list')
     expect(plan.steps[0]?.tool?.argsJson).toBe('{"path":"."}')
   })
+
+  it('repairs illegal argsJson with spaced DWG paths', () => {
+    const plan = parseTaskPlanFromText(`
+{
+  "goal": "解析 PLY_floor plan.dwg",
+  "steps": [
+    {
+      "kind": "tool",
+      "title": "导入图纸",
+      "tool": {
+        "toolName": "mcp__sketchup-mcp-server__import_source_pipeline",
+        "argsJson": "{project_path: \\".\\", source_path: PLY_floor plan.dwg, import_id: import_001}"
+      }
+    }
+  ]
+}
+`)
+    const argsJson = plan.steps[0]?.tool?.argsJson ?? ''
+    expect(() => JSON.parse(argsJson)).not.toThrow()
+    expect(JSON.parse(argsJson).source_path).toBe('PLY_floor plan.dwg')
+  })
 })

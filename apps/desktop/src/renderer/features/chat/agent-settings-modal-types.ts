@@ -2,6 +2,7 @@ import type { Assistant, Provider, Session, Workspace } from '@toolman/shared'
 
 export type SettingsTab =
   | 'basic'
+  | 'planning'
   | 'prompt'
   | 'permission'
   | 'tools'

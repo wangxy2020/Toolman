@@ -1,4 +1,9 @@
-import { TaskRunInputSchema, isTaskBudgetExhausted, type AgentTask } from '@toolman/shared'
+import {
+  TaskRunInputSchema,
+  isBranchOnlyEditMetadata,
+  isTaskBudgetExhausted,
+  type AgentTask,
+} from '@toolman/shared'
 
 import { logStructured } from '../../structured-log.service'
 import { ExecutorError, runTaskExecutor } from '../executor/executor.service'
@@ -7,9 +12,10 @@ import { getAgentTask, repairTaskWorkspaceRecord, updateAgentTaskRecord } from '
 import { isTerminalTaskStatus } from '../state-machine'
 import { emitTaskFinished } from '../task-event.service'
 import { prepareTaskToolRuntime } from '../task-runtime-tool-context'
+import { syncWorkflowCriteriaOntoTask } from '../workflow-task-criteria'
 
-/** Safety cap for plan → execute loops (e.g. resume + replan edge cases). */
-export const TASK_MAX_ORCHESTRATOR_LOOPS = 8
+/** Safety cap for plan → execute → reflect → replan loops (adaptive short plans). */
+export const TASK_MAX_ORCHESTRATOR_LOOPS = 16
 
 export class OrchestratorError extends Error {
   constructor(
@@ -35,7 +41,20 @@ export function needsTaskPlanning(task: AgentTask, skipPlan = false): boolean {
   if (skipPlan) return false
   if (task.status !== 'pending') return false
   if (hasPendingToolSteps(task)) return false
-  return task.history.length === 0
+  // Small SketchUp edit on completed trunk: one branch micro-plan, then execute.
+  if (isBranchOnlyEditMetadata(task.metadata)) return true
+  // First plan only when history is empty. After reflection continue with no pending
+  // tools, do NOT burn another planner LLM call (was a major token leak).
+  if (task.history.length === 0) return true
+  const last = task.metadata?.lastReflection
+  if (last && typeof last === 'object' && !Array.isArray(last)) {
+    const verdict = (last as { verdict?: unknown }).verdict
+    if (verdict === 'replan') return true
+    // continue / pass / fail with empty queue → orchestrator should finalize, not replan
+    return false
+  }
+  // No reflection yet but history exists (e.g. continue unfinished) — skip fresh plan.
+  return false
 }
 
 export function shouldRunTaskExecution(task: AgentTask): boolean {
@@ -82,6 +101,8 @@ export async function runTaskOrchestrator(
 
   assertTaskOrchestrable(task)
 
+  task = syncWorkflowCriteriaOntoTask(task)
+
   await prepareTaskToolRuntime(task)
 
   const workerId = options.workerId ?? data.workerId ?? `orchestrator-${task.id.slice(0, 8)}`
@@ -118,6 +139,8 @@ export async function runTaskOrchestrator(
       try {
         task = await runTaskExecutor(
           { taskId: task.id, workerId },
+          // Reflect once after the pending tool batch finishes — not after every
+          // step. Per-step reflection dominated SketchUp/CAD wall-clock time.
           { workerId, signal: options.signal, reflectAfterStep: true },
         )
       } catch (error) {

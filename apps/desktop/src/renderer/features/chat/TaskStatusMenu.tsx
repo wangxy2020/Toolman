@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AgentTask } from '@toolman/shared'
-import { IconTaskStatus } from '../../components/icons'
+import { isTerminalTaskStatus, type AgentTask } from '@toolman/shared'
+import { IconApps } from '../../components/icons'
 import { HeaderIconButton } from '../../components/layout/HeaderIconButton'
 import { useI18n } from '../../i18n/useI18n'
 import { useLongTaskStatus } from './useLongTaskStatus'
@@ -55,8 +55,10 @@ function statusLabel(task: AgentTask, locale: 'zh' | 'en'): string {
 }
 
 function isAttentionStatus(status: AgentTask['status'] | undefined): boolean {
+  // Terminal completed should not keep a persistent “live” affordance.
   return (
     status === 'failed' ||
+    status === 'cancelled' ||
     status === 'planning' ||
     status === 'executing' ||
     status === 'reflecting' ||
@@ -83,12 +85,39 @@ export function TaskStatusMenu({
     busy,
     currentStep,
     recentSteps,
+    progressSteps,
+    branchSteps,
+    laneProgress,
     criteria,
     lastReflection,
+    failureReason,
+    actionError,
     pause,
     resume,
     cancel,
+    retry,
   } = useLongTaskStatus(workspaceId, sessionId)
+
+  const renderStepList = (steps: typeof progressSteps) => (
+    <ol className="tm-task-status-todos">
+      {steps.map((step) => (
+        <li key={step.id} data-status={step.status}>
+          <span className="tm-task-status-todo-mark" aria-hidden="true">
+            {step.status === 'completed'
+              ? '✓'
+              : step.status === 'failed'
+                ? '!'
+                : step.status === 'running'
+                  ? '…'
+                  : step.status === 'skipped'
+                    ? '○'
+                    : '·'}
+          </span>
+          {step.title}
+        </li>
+      ))}
+    </ol>
+  )
 
   useEffect(() => {
     if (!open) return
@@ -113,6 +142,9 @@ export function TaskStatusMenu({
     task?.status === 'reflecting' ||
     task?.status === 'retrying'
   const canResume = task?.status === 'paused'
+  const canRetryFailed =
+    task?.status === 'failed' || task?.status === 'cancelled' || task?.status === 'completed'
+  const canAbort = Boolean(task && !isTerminalTaskStatus(task.status))
   const attention = isAttentionStatus(task?.status)
   const menuLabel = t('chat.taskStatusMenu')
 
@@ -125,7 +157,7 @@ export function TaskStatusMenu({
         aria-haspopup="dialog"
         onClick={() => setOpen((value) => !value)}
       >
-        <IconTaskStatus size={16} />
+        <IconApps size={16} />
         {attention ? <span className="tm-task-status-menu-dot" aria-hidden="true" /> : null}
       </HeaderIconButton>
 
@@ -187,23 +219,62 @@ export function TaskStatusMenu({
                   {lastReflection.verdict === 'pass' ? ` · ${t('chat.taskStatusCriteriaPassed')}` : ''}
                 </p>
               ) : null}
+              {failureReason ? (
+                <p className="tm-task-status-line tm-task-status-failure" title={failureReason}>
+                  <span className="tm-task-status-label">{t('chat.taskStatusFailure')}</span>
+                  {failureReason.length > 96 ? `${failureReason.slice(0, 96)}…` : failureReason}
+                </p>
+              ) : null}
+              {actionError ? (
+                <p className="tm-task-status-line tm-task-status-failure" title={actionError}>
+                  {actionError}
+                </p>
+              ) : null}
               {computerUseActive && !showRunTask ? (
                 <p className="tm-task-status-line tm-task-status-cu-hint">
                   {computerUseLabel ?? t('workflowPage.runningDesktop')}
                 </p>
               ) : null}
 
-              {recentSteps.length > 0 ? (
-                <ol className="tm-task-status-todos">
-                  {recentSteps.map((step) => (
-                    <li key={step.id} data-status={step.status}>
-                      <span className="tm-task-status-todo-mark" aria-hidden="true">
-                        {step.status === 'completed' ? '✓' : step.status === 'failed' ? '!' : '·'}
-                      </span>
-                      {step.title}
-                    </li>
-                  ))}
-                </ol>
+              {laneProgress.trunkTotal > 0 || branchSteps.length > 0 ? (
+                <p className="tm-task-status-line tm-task-status-lane-summary">
+                  <span className="tm-task-status-label">
+                    {localeTag === 'en' ? 'Lanes' : '主线/分支'}
+                  </span>
+                  {localeTag === 'en'
+                    ? `Trunk ${laneProgress.trunkCompleted}/${laneProgress.trunkTotal}`
+                    : `主线 ${laneProgress.trunkCompleted}/${laneProgress.trunkTotal}`}
+                  {branchSteps.length > 0
+                    ? localeTag === 'en'
+                      ? ` · Branch ${branchSteps.length}`
+                      : ` · 分支 ${branchSteps.length}`
+                    : ''}
+                </p>
+              ) : null}
+
+              {(progressSteps.length > 0 ? progressSteps : recentSteps).length > 0 ? (
+                <div className="tm-task-status-progress">
+                  <p className="tm-task-status-line">
+                    <span className="tm-task-status-label">
+                      {localeTag === 'en' ? 'Trunk' : '主线步骤'}
+                    </span>
+                  </p>
+                  {renderStepList(progressSteps.length > 0 ? progressSteps : recentSteps)}
+                </div>
+              ) : null}
+
+              {branchSteps.length > 0 ? (
+                <div className="tm-task-status-progress tm-task-status-progress--branch">
+                  <p className="tm-task-status-line">
+                    <span className="tm-task-status-label">
+                      {localeTag === 'en' ? 'Branch' : '分支步骤'}
+                    </span>
+                    <span className="tm-task-status-lane-hint">
+                      {localeTag === 'en' ? 'suggestions / follow-ups' : '建议与追加'}
+                    </span>
+                  </p>
+                  {renderStepList(branchSteps)}
+                </div>
               ) : null}
 
               <div className="tm-task-status-actions">
@@ -217,7 +288,14 @@ export function TaskStatusMenu({
                     {t('chat.taskStatusResume')}
                   </button>
                 ) : null}
-                {task.status !== 'completed' && task.status !== 'cancelled' ? (
+                {canRetryFailed ? (
+                  <button type="button" disabled={busy} onClick={() => void retry()}>
+                    {task?.status === 'completed'
+                      ? t('chat.taskStatusRetryCompleted')
+                      : t('chat.taskStatusRetry')}
+                  </button>
+                ) : null}
+                {canAbort ? (
                   <button type="button" disabled={busy} onClick={() => void cancel()}>
                     {t('chat.taskStatusAbort')}
                   </button>

@@ -67,6 +67,17 @@ describe('formatDiagnosticForConsole', () => {
     ).toBe('[database] ERROR migration failed')
   })
 
+  it('stringifies nested context objects instead of [object Object]', () => {
+    const line = formatDiagnosticForConsole({
+      at: 1,
+      subsystem: 'syncOllama',
+      level: 'error',
+      message: 'Ollama: {"detail":{"retryable":true,"name":"ProviderError"}}',
+    })
+    expect(line).toContain('detail={"retryable":true,"name":"ProviderError"}')
+    expect(line).not.toContain('[object Object]')
+  })
+
   it('dedup key ignores timestamp', () => {
     const message = 'app.renderer.ready {"version":"0.2.0-rc.6"}'
     const a = consoleDedupKey({

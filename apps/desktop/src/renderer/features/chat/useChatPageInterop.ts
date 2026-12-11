@@ -17,6 +17,7 @@ import type { OpenGroupAgentSessionRequest } from '../group/group-agent-open'
 import type { AppView } from '../../types/app-view'
 import type { KnowledgeFilePanelItem } from '../knowledge/KnowledgeBaseFilePanel'
 import { resolveKnowledgeAnalysisModelId } from '../knowledge/resolve-knowledge-analysis-model'
+import { resolveKnowledgeAskAssistant } from '../knowledge/resolve-knowledge-ask-assistant'
 import type { PendingAttachment } from './chat-attachments'
 import { buildChatWithNoteDraft } from '../notes/notes-chat-draft'
 import type { useChat } from './useChat'
@@ -28,6 +29,7 @@ import {
   bindAssistantKnowledgeBase,
   openGroupAgentSession,
   stageKnowledgeFilesForChat,
+  updateAssistantModel,
   updateAssistantWorkingDirectory,
   updateWorkspaceSettings,
 } from './chat-page-handlers'
@@ -209,20 +211,56 @@ export function useChatPageInterop(deps: {
           return
         }
 
-        // Prefer the KB analysis model when chatting with attached knowledge files.
         // Use the KB passed from the knowledge page (covers default-folder virtual IDs);
         // fall back to chat-page active only when the caller did not pass one.
         const resolvedKb =
           knowledgeBase !== undefined ? knowledgeBase : activeKnowledgeBase
-        // Session-only model switch — do not permanently overwrite the assistant.
+
+        // Stay on the current agent-page session when possible; never land on
+        // 项目管理 / 课堂 / 自动化 module agents.
+        const targetAssistant = resolveKnowledgeAskAssistant(
+          chat.assistants,
+          activeAssistant?.id,
+        )
+
+        setActiveView('agent')
+
+        if (targetAssistant) {
+          const activeSession = chat.activeSessionId
+            ? chat.sessions.find((session) => session.id === chat.activeSessionId)
+            : null
+          // Same eligible agent → keep the exact current session.
+          if (activeSession?.assistantId !== targetAssistant.id) {
+            const latest = chat.sessions
+              .filter((session) => session.assistantId === targetAssistant.id)
+              .sort((left, right) => right.updatedAt - left.updatedAt)[0]
+            if (latest) {
+              await chat.selectSession(latest.id)
+            } else {
+              await chat.createSession(targetAssistant.id)
+            }
+          }
+        } else if (!chat.activeSessionId) {
+          await chat.createSession()
+        }
+
+        // Apply KB analysis model after the target agent is active so header/send both use it.
         const analysisModelId = resolveKnowledgeAnalysisModelId(resolvedKb, chat.providers)
-        if (analysisModelId) {
+        if (analysisModelId && targetAssistant) {
           chat.setSelectedModelIds([analysisModelId])
+          if (targetAssistant.modelId !== analysisModelId) {
+            const updated = await updateAssistantModel(targetAssistant, analysisModelId)
+            if (!updated.ok) {
+              chat.setError(updated.error)
+              return
+            }
+            await chat.loadAssistants()
+          }
         }
 
         // Bind the source KB and turn on knowledge search so RAG runs after 去提问.
-        if (activeAssistant && resolvedKb?.id) {
-          const bound = await bindAssistantKnowledgeBase(activeAssistant, resolvedKb.id)
+        if (targetAssistant && resolvedKb?.id) {
+          const bound = await bindAssistantKnowledgeBase(targetAssistant, resolvedKb.id)
           if (!bound.ok) {
             chat.setError(bound.error)
             return
@@ -230,7 +268,7 @@ export function useChatPageInterop(deps: {
           updateAppSettings?.({
             kbEnabledByAssistantId: {
               ...(appSettings?.kbEnabledByAssistantId ?? {}),
-              [activeAssistant.id]: true,
+              [targetAssistant.id]: true,
             },
           })
           if (bound.changed) {
@@ -241,10 +279,6 @@ export function useChatPageInterop(deps: {
         setAgentPrefillAttachments(result.attachments)
         setAgentPrefillText(result.draftText)
         setChatPrefillRevision((value) => value + 1)
-        setActiveView('agent')
-        if (!chat.activeSessionId) {
-          void chat.createSession(activeAssistant?.id)
-        }
       } catch (error) {
         chat.setError(error instanceof Error ? error.message : '准备知识库附件失败')
       }

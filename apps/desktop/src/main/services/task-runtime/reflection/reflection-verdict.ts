@@ -4,8 +4,10 @@ import {
   type TaskReflectionResult,
 } from '@toolman/shared'
 
+import { appendBranchSuggestionSteps } from '../branch-suggestions'
 import { taskPlanToStepRecords } from '../planner/plan-to-steps'
 import { ensureExecutableTaskPlan } from '../planner/plan-repair'
+import { planHasSketchUpPhaseMarkers } from '../planner/plan-repair-sketchup'
 import {
   replaceTaskPendingSteps,
   updateAgentTaskRecord,
@@ -63,16 +65,39 @@ export function applyReflectionVerdict(
 
   if (verdict === 'replan') {
     const nextSteps = reflection.nextSteps ?? []
-    const withSteps =
-      nextSteps.length > 0
-        ? replaceTaskPendingSteps(
-            task.id,
-            taskPlanToStepRecords(
-              ensureExecutableTaskPlan({ goal: task.goal ?? task.title, steps: nextSteps }, task),
-              task,
-            ),
-          )
-        : task
+    if (nextSteps.length === 0) {
+      return updateAgentTaskRecord(task.id, {
+        status: 'pending',
+        metadata,
+      })
+    }
+    const rawPlan = { goal: task.goal ?? task.title, steps: nextSteps }
+    const repaired = ensureExecutableTaskPlan(rawPlan, task)
+    const rawWasPhased = planHasSketchUpPhaseMarkers(rawPlan)
+    const repairedIsPhased = planHasSketchUpPhaseMarkers(repaired)
+    // Short suggestion follow-ups stay on the branch lane. Do not promote a
+    // SketchUp template rewrite of those suggestions into a new trunk wave.
+    const forcedTrunkRewrite =
+      !rawWasPhased && repairedIsPhased && nextSteps.length <= 3 && repaired.steps.length >= 5
+    const lane =
+      rawWasPhased || (repairedIsPhased && nextSteps.length >= 5 && !forcedTrunkRewrite)
+        ? ('trunk' as const)
+        : ('branch' as const)
+    if (lane === 'branch' || forcedTrunkRewrite) {
+      const withBranch = appendBranchSuggestionSteps(
+        updateAgentTaskRecord(task.id, { metadata }),
+        nextSteps,
+      )
+      return updateAgentTaskRecord(withBranch.id, {
+        status: 'pending',
+        metadata: withBranch.metadata,
+      })
+    }
+
+    const withSteps = replaceTaskPendingSteps(
+      task.id,
+      taskPlanToStepRecords(repaired, task, { lane: 'trunk' }),
+    )
     return updateAgentTaskRecord(withSteps.id, {
       status: 'pending',
       metadata,
@@ -80,29 +105,31 @@ export function applyReflectionVerdict(
   }
 
   if (reflection.verdict === 'continue') {
-    if (!hasPendingExecutableWork(task)) {
-      const completed = updateAgentTaskRecord(task.id, {
-        status: 'completed',
-        currentStepId: null,
-        metadata,
-      })
-      emitTaskFinished(completed, 'completed')
-      return completed
-    }
+    // With remaining tools, stay executing so UI does not flash "待规划".
+    // With none left, return to pending so the orchestrator can replan.
     return updateAgentTaskRecord(task.id, {
-      status: 'pending',
+      status: hasPendingExecutableWork(task) ? 'executing' : 'pending',
       metadata,
     })
   }
 
   if (verdict === 'pass' && !hasPendingExecutableWork(task)) {
-    const completed = updateAgentTaskRecord(task.id, {
+    // Persist follow-up suggestions from reflection onto the branch lane for later continue.
+    let nextTask = updateAgentTaskRecord(task.id, {
       status: 'completed',
       currentStepId: null,
       metadata,
     })
-    emitTaskFinished(completed, 'completed')
-    return completed
+    const followUps = reflection.nextSteps ?? []
+    if (followUps.length > 0) {
+      nextTask = appendBranchSuggestionSteps(nextTask, followUps)
+      nextTask = updateAgentTaskRecord(nextTask.id, {
+        status: 'completed',
+        currentStepId: null,
+      })
+    }
+    emitTaskFinished(nextTask, 'completed')
+    return nextTask
   }
 
   return updateAgentTaskRecord(task.id, {

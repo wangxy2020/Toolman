@@ -91,6 +91,17 @@ export function applyStreamDelta(blocks: ContentBlock[], delta: StreamDelta): Co
     return next
   }
 
+  if (delta.type === 'task_progress') {
+    const index = next.findIndex((block) => block.type === 'task_progress')
+    const progressBlock = { type: 'task_progress' as const, progress: delta.progress }
+    if (index >= 0) {
+      next[index] = progressBlock
+    } else {
+      next.push(progressBlock)
+    }
+    return orderContentBlocks(next)
+  }
+
   const index = next.findIndex(
     (block) => block.type === 'tool' && block.toolCallId === delta.toolCallId,
   )
@@ -115,6 +126,7 @@ export function hasStructuredBlocks(blocks: ContentBlock[]): boolean {
     (block) =>
       block.type === 'tool' ||
       block.type === 'thinking' ||
+      block.type === 'task_progress' ||
       block.type === 'kb_sources' ||
       block.type === 'image' ||
       block.type === 'local_file_links' ||

@@ -75,6 +75,7 @@ function resolveBuiltinSkillMarkdownPath(skillId: string): string | null {
     join(process.cwd(), '..', '..', 'skills', skillId, SKILL_FILE),
     join(__dirname, '..', '..', '..', '..', '..', 'skills', skillId, SKILL_FILE),
     join(__dirname, '..', '..', '..', '..', '..', '..', 'skills', skillId, SKILL_FILE),
+    // CAD template copies live under skills/cad/_template — not auto-listed as builtin.
   ]
 
   for (const candidate of candidates) {

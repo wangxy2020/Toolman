@@ -3,6 +3,8 @@ name: natural-commands
 description: Map English and Chinese natural-language design requests to supported SketchUp Agent Harness tools.
 ---
 
+> **Plugin-only.** Toolman 桌面规划器不加载本技能，只执行仓库根目录 `skills/sketchup/SKILL.md`。按图建模须先写识别报告，用户确认后才可 `execute_project_model`。
+
 # Natural Command Mapping
 
 ## Purpose
@@ -37,8 +39,8 @@ This file is user-facing runtime guidance, not maintainer workflow guidance.
   to SketchUp when requested. If the source is a visible chat/CLI attachment
   with no local file path, use `source_reference` with
   `source_reference_type=chat_image_attachment` instead of inventing a text-note
-  source file. Do not ask the designer to confirm routine wall, door, window, or
-  numeric candidates before generating the first model. Claim source-fidelity
+  source file. Do not call `execute_project_model` until the designer confirms
+  the recognition report (`floorplan_parse_report.md`). Claim source-fidelity
   only when structured source constraints exist with honest provenance. Use the
   tool-generated project-local dynamic skill as scoped memory; never add
   source-specific facts to shipped skills.

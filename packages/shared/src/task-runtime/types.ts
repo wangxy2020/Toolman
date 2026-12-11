@@ -44,13 +44,42 @@ export const TaskStepStatusSchema = z.enum([
 ])
 export type TaskStepStatus = z.infer<typeof TaskStepStatusSchema>
 
+/** Trunk = main modeling path; branch = mid-run suggestions / follow-ups. */
+export const TaskStepLaneSchema = z.enum(['trunk', 'branch'])
+export type TaskStepLane = z.infer<typeof TaskStepLaneSchema>
+
+/** Tool / text payload stored on history steps (passthrough for extra keys). */
+export const TaskStepInputSchema = z
+  .object({
+    toolName: z.string().optional(),
+    argsJson: z.string().optional(),
+    toolCallId: z.string().optional(),
+    title: z.string().optional(),
+    text: z.string().optional(),
+    description: z.string().optional(),
+  })
+  .passthrough()
+export type TaskStepInput = z.infer<typeof TaskStepInputSchema>
+
+export const TaskStepOutputSchema = z
+  .object({
+    text: z.string().optional(),
+  })
+  .passthrough()
+export type TaskStepOutput = z.infer<typeof TaskStepOutputSchema>
+
 export const TaskStepRecordSchema = z.object({
   id: z.string().uuid(),
   kind: TaskStepKindSchema,
   title: z.string().min(1),
+  description: z.string().optional(),
   status: TaskStepStatusSchema,
-  input: z.unknown().optional(),
-  output: z.unknown().optional(),
+  /** Main path vs suggestion/follow-up work. Omit = legacy (inferred in UI). */
+  lane: TaskStepLaneSchema.optional(),
+  /** Stable trunk phase key (e.g. SketchUp bridge/import/organize). */
+  trunkKey: z.string().max(64).optional(),
+  input: TaskStepInputSchema.optional(),
+  output: TaskStepOutputSchema.optional(),
   error: z.string().optional(),
   retryCount: z.number().int().nonnegative().default(0),
   startedAt: z.number().int().nonnegative().optional(),

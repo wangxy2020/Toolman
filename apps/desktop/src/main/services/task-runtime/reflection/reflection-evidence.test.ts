@@ -91,6 +91,18 @@ describe('reflection-evidence', () => {
           output: { text: '{"ok":true,"executed":true,"space_id":"living"}' },
           retryCount: 0,
         },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: 'P6 场景验收',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: { text: '{"entities":12,"bbox":[0,0,0,4000,5000,3000]}' },
+          retryCount: 0,
+        },
       ],
     })
 
@@ -126,6 +138,108 @@ describe('reflection-evidence', () => {
     expect(result.ok).toBe(false)
     if (!result.ok) {
       expect(result.reason).toMatch(/SketchUp|CAD|建模/)
+    }
+  })
+
+  it('rejects floorplan parse goals that only ran coarse import_source_pipeline', () => {
+    const task = baseTask({
+      goal: '解析 PLY_floor plan.dwg 图纸并提取可用于建模的结构化信息',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '导入',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__import_source_pipeline',
+            argsJson: '{}',
+          },
+          output: { text: '{"status":"imported","mode":"coarse","import_id":"import_001"}' },
+          retryCount: 0,
+        },
+      ],
+    })
+
+    const result = validateTaskPassEvidence(task)
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.reason).toMatch(/矢量识别|floorplan_parse|coarse/)
+    }
+  })
+
+  it('accepts floorplan parse goals with vector recognition bash output', () => {
+    const task = baseTask({
+      goal: '解析 PLY_floor plan.dwg 图纸并提取可用于建模的结构化信息',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '矢量识别',
+          status: 'completed',
+          input: {
+            toolName: 'bash',
+            argsJson: JSON.stringify({
+              command: 'python3 <<\'PY\'\nimport ezdxf\n# floorplan_parse_report.md\nPY',
+            }),
+          },
+          output: {
+            text: '已写入 scripts/su_phases/floorplan_parse_report.md\n{"rooms":["主卧"],"entity_count":850}',
+          },
+          retryCount: 0,
+        },
+      ],
+    })
+
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('rejects CAD modeling that only executed a coarse import shell', () => {
+    const task = baseTask({
+      goal: '按平面图在SU中建模，注意室内净高和门洞',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '导入',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__import_source_pipeline',
+            argsJson: '{}',
+          },
+          output: { text: '{"status":"imported","mode":"coarse"}' },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: '落模',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__execute_project_model',
+            argsJson: '{}',
+          },
+          output: { text: '{"status":"success","executed":true}' },
+          retryCount: 0,
+        },
+        {
+          id: 'step-3',
+          kind: 'tool',
+          title: 'P6 场景验收',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: { text: '{"entities":12}' },
+          retryCount: 0,
+        },
+      ],
+    })
+
+    const result = validateTaskPassEvidence(task)
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.reason).toMatch(/矢量识别|floorplan_parse|coarse/)
     }
   })
 })

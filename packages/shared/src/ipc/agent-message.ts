@@ -65,6 +65,8 @@ export const MessageSendInputSchema = z.object({
       isHeartbeat: z.boolean().optional(),
       isChannelMessage: z.boolean().optional(),
       taskId: UuidSchema.optional(),
+      /** Explicit long-task / SketchUp CAD path from UI or client. */
+      longTask: z.boolean().optional(),
     })
     .optional(),
 })

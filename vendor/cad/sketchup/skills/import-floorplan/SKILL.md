@@ -3,13 +3,15 @@ name: import-floorplan
 description: Import DWG, DXF, PDF, image, or floor-plan source material into editable project truth with staged evidence and repair.
 ---
 
+> **Plugin-only.** Toolman 桌面规划器不加载本技能，只执行仓库根目录 `skills/sketchup/SKILL.md`。按图建模须先写识别报告，用户确认后才可 `execute_project_model`。
+
 # Import Floor Plan Skill
 
 ## Purpose
 
 Turn an existing plan source into editable `design_model.json` truth and,
-when requested, a SketchUp model. Import is autonomous-first: create a useful
-first working model before asking the designer to inspect low-level candidates.
+when requested, a SketchUp model. Recognize the drawing and write a confirmation
+report before `execute_project_model`. Do not treat a coarse shell as recognition.
 
 This skill does not promise survey-grade conversion or full visual CAD parsing.
 It guides the agent through short observable stages, honest quality flags, and
@@ -62,8 +64,8 @@ proof that the importer recognized the source automatically.
 1. **Read project state**
    - Call `get_project_state`.
    - Ask before destructive overwrite of unrelated existing project truth.
-   - Do not ask the designer to confirm routine walls, doors, windows, or
-     numeric candidates before creating the first model.
+   - Do not call `execute_project_model` until the designer confirms
+     `floorplan_parse_report.md`. A coarse shell is not that confirmation.
 
 2. **Register and prepare the source**
    - For a real file path, call `prepare_import_source`.

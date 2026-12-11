@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { IpcChannel } from '@toolman/shared'
-import type { LocalWorkflowItem } from './workflow-types'
+import type { LocalWorkflowItem, WorkflowTaskSettingsPatch } from './workflow-types'
 
 type WorkflowState = {
   items: LocalWorkflowItem[]
@@ -55,6 +55,10 @@ async function upsertItem(input: {
   id: string
   name: string
   description?: string
+  completionCriteria?: string
+  deliverables?: string
+  constraints?: string
+  allowComputerUse?: boolean
   engine?: string
   parentId?: string | null
   sessionId?: string | null
@@ -139,13 +143,17 @@ export function useWorkflows() {
 
   const rename = useCallback(async (id: string, name: string) => {
     const existing = state.items.find((item) => item.id === id)
-    if (!existing) return
+    if (!existing) return null
     const trimmed = name.trim() || existing.name
     try {
       const workflow = await upsertItem({
         id,
         name: trimmed,
         description: existing.description,
+        completionCriteria: existing.completionCriteria,
+        deliverables: existing.deliverables,
+        constraints: existing.constraints,
+        allowComputerUse: existing.allowComputerUse,
         engine: existing.engine ?? 'langgraph',
         parentId: existing.parentId ?? null,
         sessionId: existing.sessionId ?? null,
@@ -154,36 +162,49 @@ export function useWorkflows() {
         state.items.map((item) => (item.id === id ? workflow : item)),
       )
       setState({ items, error: null })
+      return workflow
     } catch (error) {
       setState({ error: error instanceof Error ? error.message : String(error) })
+      return null
     }
   }, [])
 
-  const updateTask = useCallback(
-    async (id: string, patch: { name?: string; description?: string }) => {
-      const existing = state.items.find((item) => item.id === id)
-      if (!existing) return null
-      try {
-        const workflow = await upsertItem({
-          id,
-          name: patch.name?.trim() || existing.name,
-          description: patch.description ?? existing.description,
-          engine: existing.engine ?? 'langgraph',
-          parentId: existing.parentId ?? null,
-          sessionId: existing.sessionId ?? null,
-        })
-        const items = sortItems(
-          state.items.map((item) => (item.id === id ? workflow : item)),
-        )
-        setState({ items, error: null })
-        return workflow
-      } catch (error) {
-        setState({ error: error instanceof Error ? error.message : String(error) })
-        return null
-      }
-    },
-    [],
-  )
+  const updateTask = useCallback(async (id: string, patch: WorkflowTaskSettingsPatch) => {
+    const existing = state.items.find((item) => item.id === id)
+    if (!existing) return null
+    try {
+      const workflow = await upsertItem({
+        id,
+        name: patch.name?.trim() || existing.name,
+        // Empty string clears; omit (undefined) keeps the previous value.
+        description:
+          patch.description !== undefined ? patch.description : existing.description,
+        completionCriteria:
+          patch.completionCriteria !== undefined
+            ? patch.completionCriteria
+            : existing.completionCriteria,
+        deliverables:
+          patch.deliverables !== undefined ? patch.deliverables : existing.deliverables,
+        constraints:
+          patch.constraints !== undefined ? patch.constraints : existing.constraints,
+        allowComputerUse:
+          patch.allowComputerUse !== undefined
+            ? patch.allowComputerUse
+            : existing.allowComputerUse,
+        engine: existing.engine ?? 'langgraph',
+        parentId: existing.parentId ?? null,
+        sessionId: existing.sessionId ?? null,
+      })
+      const items = sortItems(
+        state.items.map((item) => (item.id === id ? workflow : item)),
+      )
+      setState({ items, error: null })
+      return workflow
+    } catch (error) {
+      setState({ error: error instanceof Error ? error.message : String(error) })
+      return null
+    }
+  }, [])
 
   const linkSession = useCallback(async (id: string, sessionId: string) => {
     const existing = state.items.find((item) => item.id === id)
@@ -193,6 +214,10 @@ export function useWorkflows() {
         id,
         name: existing.name,
         description: existing.description,
+        completionCriteria: existing.completionCriteria,
+        deliverables: existing.deliverables,
+        constraints: existing.constraints,
+        allowComputerUse: existing.allowComputerUse,
         engine: existing.engine ?? 'langgraph',
         parentId: existing.parentId ?? null,
         sessionId,

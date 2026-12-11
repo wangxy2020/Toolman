@@ -31,6 +31,13 @@
 
 **CAD MCP**：SketchUp 等 CAD 通过可选 stdio MCP 接入（默认关闭），见 [cad-mcp-modules.md](./cad-mcp-modules.md)。
 
+**SketchUp 本地优先（增量）**：
+- **Trunk（P1–P8）**：固定模板驱动，**不调用规划 LLM**；执行器只跑 MCP 工具。
+- **Branch 小改**：宏匹配（移/转/材质）优先、零规划 LLM；未命中再走 1–3 步本地微规划。
+- **反思**：有 CAD 证据（成功变异 + `get_scene_info`）时跳过反思 LLM。
+- **L2 不消耗 executor 模型**：`executorModelId` 仅作记录/兼容；真正调 LLM 的是 Planner / Reflection（Ollama 任务调用带 `think: false`）。
+- 规划/反思工具提示按 `listPlannerToolsForPhase(branch|trunk|phaseKey)` 分期裁剪；执行层仍可用已连接 MCP 全量工具。
+
 ---
 
 ## 2. 已确认产品决策
@@ -39,8 +46,8 @@
 |---|------|
 | 1 | **DB 为主 + `task.json` 快照**（`{userData}/toolman/tasks/{taskId}/task.json`） |
 | 2 | **MVP Rollback**：仅文件类工具（`fs_write`/`fs_edit`、Docx/Excel MCP 写操作）；bash/网络 **只 retry，不 rollback** |
-| 3 | **Planner 模型**：设置页单独「规划模型」；任务记录 `plannerModelId`，Executor 可用助手默认 `modelId` |
-| 4 | **Token 预算**：任务级，见 §5；本地 Ollama 偏大，网络 API 中等 |
+| 3 | **Planner / Reflection 模型**：设置页「规划模型」；L2 **Executor 不调用 LLM**（工具执行），勿把 `executorModelId` 当成逐步推理模型 |
+| 4 | **Token 预算**：任务级，见 §5；本地 Ollama 中等偏紧，网络 API 更紧 |
 | 5 | **并发**：MVP **单 Worker 单任务锁**（全局一条 lock 记录） |
 
 ---
@@ -295,7 +302,7 @@ interface TaskTokenBudget {
 ### 10.2 渲染层
 
 `useTaskEvents(taskId)`：加载历史 + 订阅 `TaskStream` 实时更新。  
-`TaskActivityPanel`：绑定话题的自主任务时，在对话区顶部展示最近 5 条事件（T07）。
+长任务进度通过助手气泡 `ContentBlock.task_progress` / `TaskProgressBlock` 展示（不再单独实现顶部 `TaskActivityPanel`）。
 
 ### 10.3 事件总线（T07）
 
@@ -479,30 +486,35 @@ T16 将在聊天发送路径绑定 `TaskRun`（自主任务模式）。
 
 ## 17. 聊天分流（T16）
 
-当 `MessageSend` 携带 `options.taskId`（或 Session 已绑定 `activeTaskId`）时，**不再进入 L1 Tool Loop**，改走 L2 Orchestrator。
+当 `MessageSend` 携带 `options.taskId`（或由统一接入策略自动创建/绑定任务）时，**不再进入 L1 Tool Loop**，改走 L2 Orchestrator。
 
 ### 17.1 流程
 
 ```
-用户发送 → agent-send 持久化 user 消息
+用户发送 → resolveLongTaskAttachment（shared：renderer + main 共用）
+         → 需要时 TaskCreate / 复用 activeTask
+         → agent-send 持久化 user 消息
          → taskId 存在 → runChatTaskOrchestration
                          → prepareTaskForChatSend（终态任务重置 / 更新 goal）
                          → runTaskOrchestrator
-                         → 助手消息写入任务摘要（message.done）
+                         → DomainAdapter.repairPlan / mergeHistoryOnRetry
+                         → 流式 ContentBlock.task_progress + 终态同 schema
          → 无 taskId   → runGeneration（L1 原路径）
 ```
 
 | 行为 | 说明 |
 |------|------|
-| 分流条件 | `options.taskId` 或 Session `activeTaskId` |
-| 自主任务创建 | Renderer `useChatSend` 在开启自主任务时 `TaskCreate`，并随发送传入 `taskId` |
-| 终态任务续跑 | 已完成/失败/取消的任务收到新消息时重置为 `pending` 并清空 history |
+| 分流条件 | `options.taskId`、`autonomousMode`/`longTask`、领域探测器（如 SketchUp）、或「继续」绑定活跃任务 |
+| 接入策略 | `@toolman/shared` `resolveLongTaskAttachment`（禁止 renderer/main 各写一套） |
+| 领域适配 | `task-runtime/domains/`：`sketchup` / `excel-directory` / `generic` |
+| 终态任务续跑 | 已完成/失败/取消的任务收到新消息时重置为 `pending` 并清空 history；「继续」走 adapter merge |
 | 多模型 | 仅首个 assistant 消息承接任务；其余标记 `aborted` |
-| UI | `TaskActivityPanel` 展示任务事件；助手气泡显示最终摘要 |
+| UI | 助手气泡内 `TaskProgressBlock`（阶段 + 步骤清单 + 事件）；Header `TaskStatusMenu` 为遥控镜像 |
 
 ### 17.2 服务入口
 
 - `task-runtime/chat-task-send.service.ts`：`runChatTaskOrchestration`、`prepareTaskForChatSend`、`buildTaskAssistantReply`
+- `task-runtime/task-chat-progress.ts`：流式 `task_progress` delta
 - 挂载点：`agent-send.ts`（在群组代理分流之后）
 
 ---
@@ -601,13 +613,18 @@ heartbeatEnabled 助手 tick
 | 空态 | 引导开启「升级为自主任务」 |
 | E2E | `data-testid` 供 Playwright 选择器使用 |
 
-### 21.2 对话区任务动态（T27）
+### 21.2 对话区任务动态（气泡契约）
+
+独立顶部 `TaskActivityPanel` **不再实现**；进度并入助手气泡。
 
 | 组件 | 说明 |
 |------|------|
-| `TaskActivityPanel` | 话题绑定自主任务时，消息区顶部展示最近 5 条事件 |
-| `TaskTimelineItem` | 事件标签 + 时间戳 + 类型样式（详情与动态共用） |
-| Composer E2E | 工具栏「升级为自主任务」→ 发送 → 侧栏 + 动态面板可见 |
+| `ContentBlock.task_progress` | 结构化阶段 / 步骤 / 事件（流式与终态同一 schema） |
+| `TaskProgressBlock` | 气泡内「任务进度」：Status rail + Step list + 最近事件 |
+| 气泡「继续未完成步骤」 | 带 `metadata.taskId` 的失败/完成消息可直接 `TaskControl.retry` |
+| `TaskStatusMenu` | Header 遥控镜像；步骤清单与气泡同源 |
+| Composer E2E | 工具栏「升级为自主任务」→ 发送 → 侧栏 + 气泡进度可见 |
+
 
 ---
 

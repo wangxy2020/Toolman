@@ -28,6 +28,29 @@ import {
   emitTaskToolFinished,
   emitTaskToolStarted,
 } from '../task-event.service'
+import {
+  looksLikeMcpSoftToolFailure,
+  readMcpSoftToolFailureMessage,
+} from '../soft-tool-failure'
+
+/** Detect MCP JSON bodies that encode failure without an Error: prefix. */
+export function readJsonToolFailureMessage(output: string): string | null {
+  const trimmed = output.trim()
+  if (!trimmed.startsWith('{')) return null
+  try {
+    const parsed = JSON.parse(trimmed) as { status?: unknown; error?: unknown }
+    if (!parsed || typeof parsed !== 'object') return null
+    if (typeof parsed.status !== 'string' || !/^(failed|error)$/i.test(parsed.status)) {
+      return null
+    }
+    if (typeof parsed.error === 'string' && parsed.error.trim()) {
+      return parsed.error.trim()
+    }
+    return trimmed
+  } catch {
+    return null
+  }
+}
 
 export interface TaskToolRunOptions {
   task?: AgentTask
@@ -207,6 +230,20 @@ export async function runTaskTool(
           policy.timeoutMs,
           options.signal,
         )
+
+        // MCP / tools often return failures as prose or JSON status=failed without throwing.
+        const softFailure = readMcpSoftToolFailureMessage(output)
+        if (softFailure) {
+          throw new Error(softFailure)
+        }
+        // Keep JSON helper for callers/tests; soft detector already covers status=failed.
+        if (looksLikeMcpSoftToolFailure(output)) {
+          throw new Error(output.trim())
+        }
+        const jsonFailure = readJsonToolFailureMessage(output)
+        if (jsonFailure) {
+          throw new Error(jsonFailure)
+        }
 
         if (task) {
           maybeRegisterTaskArtifactFromTool(task, toolName, resolvedArgsJson, output)

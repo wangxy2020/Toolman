@@ -1,5 +1,5 @@
-import { BrowserWindow } from 'electron'
 import { IpcChannel, type TaskEvent } from '@toolman/shared'
+import { broadcastToAllWindows } from '../safe-webcontents-send'
 
 type TaskStreamRelayListener = (event: TaskEvent) => void
 
@@ -10,9 +10,5 @@ export function broadcastTaskEvent(event: TaskEvent): void {
     listener(event)
   }
 
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IpcChannel.TaskStream, event)
-    }
-  }
+  broadcastToAllWindows(IpcChannel.TaskStream, event)
 }

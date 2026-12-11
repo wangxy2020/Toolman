@@ -101,7 +101,7 @@ describe('runTaskReflection', () => {
     expect(emitTaskFinished).toHaveBeenCalled()
   })
 
-  it('completes task on continue verdict when no pending steps remain', async () => {
+  it('keeps task pending on continue verdict when no pending steps remain (adaptive replan)', async () => {
     let task = baseTask()
     vi.mocked(getAgentTask).mockImplementation(() => ({ ...task, history: [...task.history] }))
     vi.mocked(updateAgentTaskRecord).mockImplementation((_id, patch) => {
@@ -115,12 +115,13 @@ describe('runTaskReflection', () => {
 
     const result = await runTaskReflection({ taskId: task.id })
 
+    // Normalized event verdict is pass; runtime stays pending so orchestrator can replan.
     expect(result.verdict).toBe('pass')
-    expect(result.task.status).toBe('completed')
-    expect(emitTaskFinished).toHaveBeenCalled()
+    expect(result.task.status).toBe('pending')
+    expect(emitTaskFinished).not.toHaveBeenCalled()
   })
 
-  it('keeps task pending on continue verdict when pending tool steps remain', async () => {
+  it('keeps task executing on continue verdict when pending tool steps remain', async () => {
     let task = baseTask()
     task.history.push({
       id: '550e8400-e29b-41d4-a716-446655440002',
@@ -143,7 +144,7 @@ describe('runTaskReflection', () => {
     const result = await runTaskReflection({ taskId: task.id })
 
     expect(result.verdict).toBe('pass')
-    expect(result.task.status).toBe('pending')
+    expect(result.task.status).toBe('executing')
     expect(emitTaskFinished).not.toHaveBeenCalled()
   })
 

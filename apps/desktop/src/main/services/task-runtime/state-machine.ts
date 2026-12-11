@@ -58,6 +58,19 @@ export function assertTaskCancelTransition(status: TaskStatus): void {
   }
 }
 
+/**
+ * Continue unfinished work from a terminal task.
+ * Includes completed — soft-continue / crash can leave a false "completed" with no resume entry.
+ */
+export function assertTaskRetryTransition(status: TaskStatus): void {
+  if (status !== 'failed' && status !== 'cancelled' && status !== 'completed') {
+    throw new TaskStateError(
+      '只有失败、已取消或已结束的任务可以继续未完成步骤',
+      'INVALID_TRANSITION',
+    )
+  }
+}
+
 export function resolveResumeTaskStatus(
   pausedFromStatus: TaskStatus | undefined,
 ): TaskStatus {

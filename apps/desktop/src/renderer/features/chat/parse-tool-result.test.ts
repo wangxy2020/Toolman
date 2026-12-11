@@ -13,6 +13,12 @@ describe('parseToolResult', () => {
     expect(summarizeToolResult(parsed, raw)).toContain('共2项')
   })
 
+  it('hides trivial ok placeholders from tool summaries', () => {
+    expect(summarizeToolResult({ type: 'text' }, 'ok')).toBeNull()
+    expect(summarizeToolResult({ type: 'text' }, 'OK')).toBeNull()
+    expect(summarizeToolResult({ type: 'text' }, 'done')).toBeNull()
+  })
+
   it('parses docx save_document output paths', () => {
     const raw = JSON.stringify({
       success: true,

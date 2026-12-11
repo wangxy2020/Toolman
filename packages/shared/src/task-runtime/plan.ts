@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { repairToolArgsJson } from './tool-args-json.js'
 import { TaskStepKindSchema } from './types.js'
 
 export const TaskPlanToolStepSchema = z.object({
@@ -56,6 +57,9 @@ function normalizeRawPlanTool(raw: Record<string, unknown>): Record<string, unkn
     } else {
       next.argsJson = '{}'
     }
+  } else {
+    // LLM argsJson is often almost-JSON (spaced paths, single quotes…). Normalize now.
+    next.argsJson = repairToolArgsJson(next.argsJson)
   }
 
   return { toolName: next.toolName, argsJson: next.argsJson }
@@ -79,7 +83,7 @@ function normalizeRawPlanStep(raw: unknown): unknown {
   if (typeof step.toolName === 'string') {
     let argsJson = '{}'
     if (typeof step.argsJson === 'string') {
-      argsJson = step.argsJson
+      argsJson = repairToolArgsJson(step.argsJson)
     } else if (step.args && typeof step.args === 'object') {
       argsJson = JSON.stringify(step.args)
     } else if (step.arguments && typeof step.arguments === 'object') {

@@ -121,7 +121,7 @@ describe('runStageGateAfterStep', () => {
     expect(softSummary).toMatch(/JSON/)
   })
 
-  it('soft-continues with honest summary when provider balance fails', async () => {
+  it('hard-fails when provider balance is insufficient', async () => {
     const task = cloneTask(baseTask())
     vi.mocked(performTaskReflection).mockRejectedValueOnce(
       new Error('Provider 请求失败 (402): Insufficient Balance'),
@@ -129,18 +129,18 @@ describe('runStageGateAfterStep', () => {
     vi.mocked(updateAgentTaskRecord).mockImplementation((_taskId, patch) => ({
       ...task,
       ...patch,
+      metadata: { ...task.metadata, ...patch.metadata },
     }) as AgentTask)
 
     const result = await runStageGateAfterStep(task, {
       stepId: '550e8400-e29b-41d4-a716-446655440001',
     })
 
-    expect(result.terminal).toBe(false)
-    const balanceSummary = String(
-      (result.task.metadata?.lastReflection as { summary?: string } | undefined)?.summary ?? '',
+    expect(result.terminal).toBe(true)
+    expect(result.task.status).toBe('failed')
+    expect(String(result.task.metadata?.stageGateFailureReason ?? '')).toMatch(
+      /402|Insufficient Balance|余额/,
     )
-    expect(balanceSummary).toMatch(/402|Insufficient Balance/)
-    expect(balanceSummary).not.toMatch(/JSON/)
   })
 })
 

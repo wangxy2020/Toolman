@@ -1,6 +1,7 @@
 import { AgentSettingsAdvancedTab } from './AgentSettingsAdvancedTab'
 import { AgentSettingsKnowledgeTab } from './AgentSettingsKnowledgeTab'
 import { AgentSettingsPermissionTab } from './AgentSettingsPermissionTab'
+import { AgentSettingsPlanningTab } from './AgentSettingsPlanningTab'
 import { AgentSettingsSkillsTab } from './AgentSettingsSkillsTab'
 import { AgentSettingsToolsTab } from './AgentSettingsToolsTab'
 import type { useAgentSettingsModal } from './useAgentSettingsModal'
@@ -11,6 +12,8 @@ export function AgentSettingsModalSecondaryTabs({ state }: { state: AgentSetting
   const {
     t,
     assistant,
+    providers,
+    groupProxyMode,
     activeTab,
     systemPrompt,
     setSystemPrompt,
@@ -40,10 +43,35 @@ export function AgentSettingsModalSecondaryTabs({ state }: { state: AgentSetting
     maxTokens,
     setMaxTokens,
     setEnvironmentVariables,
+    plannerModelId,
+    setPlannerModelId,
+    modelOptions,
+    sharedModelLabel,
     displaySystemPrompt,
     getParameters,
     save,
   } = state
+
+  if (activeTab === 'planning') {
+    return (
+      <AgentSettingsPlanningTab
+        providers={providers}
+        modelOptions={modelOptions}
+        plannerModelId={plannerModelId}
+        groupProxyMode={groupProxyMode}
+        sharedModelLabel={sharedModelLabel}
+        onChange={(next) => {
+          setPlannerModelId(next)
+          void save({
+            parameters: {
+              ...getParameters(),
+              plannerModelId: next.trim() || undefined,
+            },
+          })
+        }}
+      />
+    )
+  }
 
   if (activeTab === 'prompt') {
     return (

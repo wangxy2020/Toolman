@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
-import { isActiveTaskStatus, type AgentTask } from '@toolman/shared'
+import {
+  isActiveTaskStatus,
+  resolveTaskStepLane,
+  summarizeTaskLaneProgress,
+  type AgentTask,
+  type TaskStepRecord,
+} from '@toolman/shared'
 
 import { logStructured } from '../../structured-log.service'
 import {
@@ -8,6 +14,12 @@ import {
   runTaskOrchestrator,
   type TaskOrchestratorOptions,
 } from '../orchestrator/orchestrator.service'
+import { resolveDomainAdapter } from '../domains/registry'
+import { describeIncompleteToolArgs } from '../planner/plan-to-steps'
+import {
+  demoteIneffectiveSketchUpCompletedSteps,
+  preserveBranchStepsOnContinue,
+} from '../sketchup-history-merge'
 import { isTerminalTaskStatus } from '../state-machine'
 import {
   getAgentTask,
@@ -67,6 +79,226 @@ export function normalizeInterruptedTask(task: AgentTask): AgentTask {
   }
 
   return task
+}
+
+const FAILURE_METADATA_KEYS = [
+  'orchestratorFailureReason',
+  'stageGateFailureReason',
+  'executorFailureReason',
+] as const
+
+function isEmptyBashStep(step: TaskStepRecord): boolean {
+  if (step.kind !== 'tool' || !step.input || typeof step.input !== 'object') return false
+  const input = step.input as { toolName?: unknown; argsJson?: unknown }
+  const toolName = typeof input.toolName === 'string' ? input.toolName : ''
+  const base = toolName.includes('__') ? (toolName.split('__').pop() ?? toolName) : toolName
+  if (base.toLowerCase() !== 'bash') return false
+  try {
+    const args = JSON.parse(typeof input.argsJson === 'string' ? input.argsJson : '{}') as {
+      command?: unknown
+    }
+    return typeof args.command !== 'string' || !args.command.trim()
+  } catch {
+    return true
+  }
+}
+
+function isBrokenCaptureDesignStep(step: TaskStepRecord): boolean {
+  const toolName = typeof step.input?.toolName === 'string' ? step.input.toolName : ''
+  if (!/capture_design/i.test(toolName)) return false
+  try {
+    const args = JSON.parse(
+      typeof step.input?.argsJson === 'string' ? step.input.argsJson : '{}',
+    ) as { output_path?: unknown }
+    return typeof args.output_path !== 'string' || !args.output_path.trim()
+  } catch {
+    return true
+  }
+}
+
+function repairCaptureDesignArgs(step: TaskStepRecord): TaskStepRecord {
+  return {
+    ...step,
+    status: 'pending',
+    error: undefined,
+    startedAt: undefined,
+    finishedAt: undefined,
+    retryCount: 0,
+      input: {
+        toolName:
+          typeof step.input?.toolName === 'string'
+            ? step.input.toolName
+            : 'mcp__sketchup-mcp-server__capture_design',
+        argsJson: JSON.stringify({
+          output_path: 'p7_capture.png',
+          width: 1920,
+          height: 1080,
+        }),
+      },
+  }
+}
+
+function repairBrokenPendingHistory(task: AgentTask, history: TaskStepRecord[]): TaskStepRecord[] {
+  const patched = history.map((step) => {
+    if (
+      (step.status === 'pending' || step.status === 'failed') &&
+      isBrokenCaptureDesignStep(step)
+    ) {
+      return repairCaptureDesignArgs(step)
+    }
+    return step
+  })
+
+  const broken = patched.some(
+    (step) =>
+      (step.status === 'pending' || step.status === 'failed') &&
+      (isEmptyBashStep(step) || /缺少 command/i.test(step.error ?? '')),
+  )
+  if (!broken) return patched
+
+  const goal = task.goal?.trim() || task.title
+
+  const adapter = resolveDomainAdapter(goal)
+  if (adapter.mergeHistoryOnRetry) {
+    const continuePlan = adapter.repairPlan({ goal, summary: 'retry', steps: [] }, task)
+    try {
+      // Pass full patched history so merge can preserve branch steps.
+      const nextSteps = adapter.mergeHistoryOnRetry(task, continuePlan, patched)
+      logStructured(
+        'task-runtime',
+        'info',
+        `task retry repaired via ${adapter.id} adapter: ${task.id} steps=${nextSteps.length}`,
+      )
+      return nextSteps
+    } catch (error) {
+      logStructured(
+        'task-runtime',
+        'warn',
+        `task retry adapter repair failed: ${task.id} adapter=${adapter.id} error=${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  }
+
+  return patched.map((step) => {
+    if (step.status === 'completed' || !isEmptyBashStep(step)) return step
+    return {
+      ...step,
+      status: 'pending' as const,
+      error: undefined,
+      startedAt: undefined,
+      finishedAt: undefined,
+      retryCount: 0,
+      input: {
+        toolName: 'fs_list',
+        argsJson: JSON.stringify({ path: '.' }),
+      },
+    }
+  })
+}
+
+/**
+ * Reopen a terminal task for continue:
+ * - keep completed steps
+ * - reset failed/running → pending
+ * - repair empty bash / inject SketchUp phased plan when nothing left to run
+ * - clear failure metadata
+ */
+export function prepareFailedTaskForRetry(task: AgentTask): AgentTask {
+  if (task.status !== 'failed' && task.status !== 'cancelled' && task.status !== 'completed') {
+    return task
+  }
+
+  // Soft-failed import/execute marked "completed" must reopen or organize-only retries burn out.
+  let history = demoteIneffectiveSketchUpCompletedSteps(task.history).map((step) => {
+    if (step.status !== 'failed' && step.status !== 'running') {
+      return step
+    }
+    const toolName = typeof step.input?.toolName === 'string' ? step.input.toolName : ''
+    const argsJson = typeof step.input?.argsJson === 'string' ? step.input.argsJson : '{}'
+    // Empty bash / broken capture_design are repaired below — do not skip them here.
+    if (isEmptyBashStep(step) || isBrokenCaptureDesignStep(step)) {
+      return {
+        ...step,
+        status: 'pending' as const,
+        error: undefined,
+        startedAt: undefined,
+        finishedAt: undefined,
+        retryCount: 0,
+      }
+    }
+    const incomplete = describeIncompleteToolArgs(toolName, argsJson)
+    if (incomplete) {
+      return {
+        ...step,
+        status: 'skipped' as const,
+        error: `参数不完整已跳过：${incomplete}`,
+        finishedAt: Date.now(),
+      }
+    }
+    return {
+      ...step,
+      status: 'pending' as const,
+      error: undefined,
+      startedAt: undefined,
+      finishedAt: undefined,
+      retryCount: 0,
+    }
+  })
+  history = repairBrokenPendingHistory(task, history)
+
+  const goal = task.goal?.trim() || task.title
+  const adapter = resolveDomainAdapter(goal)
+  const lanePreview = summarizeTaskLaneProgress({ ...task, history })
+  const trunkDone =
+    lanePreview.trunkTotal > 0 && lanePreview.trunkCompleted >= lanePreview.trunkTotal
+  const branchOpen = history.some(
+    (step) =>
+      resolveTaskStepLane(step) === 'branch' &&
+      (step.status === 'pending' || step.status === 'failed' || step.status === 'running'),
+  )
+
+  if (adapter.mergeHistoryOnRetry && !(trunkDone && branchOpen)) {
+    const continuePlan = adapter.repairPlan({ goal, summary: 'continue', steps: [] }, task)
+    try {
+      history = adapter.mergeHistoryOnRetry(task, continuePlan, history)
+      logStructured(
+        'task-runtime',
+        'info',
+        `task continue merged via ${adapter.id}: ${task.id} steps=${history.length} pending=${history.filter((s) => s.status === 'pending').length}`,
+      )
+    } catch (error) {
+      logStructured(
+        'task-runtime',
+        'warn',
+        `task continue adapter merge failed: ${task.id} adapter=${adapter.id} error=${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+  } else if (trunkDone && branchOpen) {
+    // Only branch work remains — do not rebuild trunk P1–P8 and wipe suggestions.
+    history = [
+      ...history.filter((step) => resolveTaskStepLane(step) !== 'branch'),
+      ...preserveBranchStepsOnContinue(history),
+    ]
+    logStructured(
+      'task-runtime',
+      'info',
+      `task continue branch-only: ${task.id} pending=${history.filter((s) => s.status === 'pending').length}`,
+    )
+  }
+
+  const metadata = { ...task.metadata }
+  for (const key of FAILURE_METADATA_KEYS) {
+    delete metadata[key]
+  }
+  delete metadata.lastReflection
+
+  return updateAgentTaskRecord(task.id, {
+    status: 'pending',
+    history,
+    currentStepId: null,
+    retryCount: 0,
+    metadata,
+  })
 }
 
 export function listResumableTasks(workspaceId: string, limit = 100): AgentTask[] {

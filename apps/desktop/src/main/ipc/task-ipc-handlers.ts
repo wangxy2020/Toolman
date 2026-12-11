@@ -107,10 +107,11 @@ export const taskIpcHandlers: Partial<Record<IpcChannel, HandlerFn>> = {
       if (!task) {
         return ipcErr({ code: 'NOT_FOUND', message: '任务不存在', retryable: false })
       }
+      // Clear stale binding quietly — do not reload messages here.
+      // TaskGet is polled by the header status menu; a reload would wipe
+      // in-flight thinking/tool deltas from a new L2 turn.
       if (task.sessionId && isTerminalTaskStatus(task.status)) {
-        if (clearStaleTerminalSessionBinding(task.sessionId)) {
-          broadcastSessionMessagesReload(task.sessionId)
-        }
+        clearStaleTerminalSessionBinding(task.sessionId)
       }
       return ipcOk(task)
     } catch (error) {

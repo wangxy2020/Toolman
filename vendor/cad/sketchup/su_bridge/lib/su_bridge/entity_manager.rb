@@ -95,6 +95,9 @@ module SuBridge
       { deleted_count: deleted_count, deleted_ids: deleted_ids, tag: tag }
     end
 
+    TOOLMAN_DICT = "Toolman"
+    TOOLMAN_VERSION = "1"
+
     def self.find_by_id(entity_id)
       all_entities = sketchup.active_model.entities.to_a
       all_entities.find { |e| e.entityID.to_s == entity_id }
@@ -105,6 +108,115 @@ module SuBridge
       return [] unless layer
 
       sketchup.active_model.entities.select { |e| e.layer == layer }
+    end
+
+    def self.toolman_attr(entity, key)
+      return nil unless valid_entity?(entity)
+      return nil unless entity.respond_to?(:get_attribute)
+
+      entity.get_attribute(TOOLMAN_DICT, key)
+    rescue
+      nil
+    end
+
+    def self.set_toolman_attrs(entity, attrs)
+      return false unless valid_entity?(entity)
+      return false unless entity.respond_to?(:set_attribute)
+
+      attrs.each do |key, value|
+        next if value.nil?
+
+        entity.set_attribute(TOOLMAN_DICT, key.to_s, value)
+      end
+      true
+    rescue
+      false
+    end
+
+    def self.toolman_generated?(entity)
+      value = toolman_attr(entity, "toolman_generated")
+      value == true || value.to_s == "true" || value.to_s == "1"
+    end
+
+    def self.model_entities
+      model = sketchup.active_model
+      return [] unless model
+      return [] unless model.respond_to?(:entities)
+
+      entities = model.entities
+      return [] unless entities
+      return entities.to_a if entities.respond_to?(:to_a)
+
+      []
+    rescue
+      []
+    end
+
+    def self.find_toolman_walls(wall_id: nil, generation_id: nil)
+      model_entities.select do |entity|
+        next false unless valid_entity?(entity)
+        next false unless toolman_generated?(entity)
+
+        if wall_id
+          next false unless toolman_attr(entity, "toolman_wall_id").to_s == wall_id.to_s
+        end
+        if generation_id
+          next false unless toolman_attr(entity, "toolman_generation_id").to_s == generation_id.to_s
+        end
+        true
+      end
+    end
+
+    # Resolve a wall host for create_door / create_window.
+    # Accepts SketchUp entityID, toolman_wall_id (e.g. living_room_south), or instance name.
+    def self.find_wall_host(wall_ref)
+      ref = wall_ref.to_s.strip
+      return nil if ref.empty?
+
+      by_id = model_entities.find { |entity| valid_entity?(entity) && entity_id_string(entity) == ref }
+      return by_id if by_id
+
+      by_toolman = find_toolman_walls(wall_id: ref)
+      return by_toolman.first if by_toolman.any?
+
+      model_entities.find do |entity|
+        next false unless valid_entity?(entity)
+        name = entity.respond_to?(:name) ? entity.name.to_s : ""
+        name == ref || name.end_with?(ref) || name.include?(ref)
+      end
+    end
+
+    def self.cleanup_toolman_walls(generation_id: nil, keep_generation_id: nil)
+      deleted_count = 0
+      deleted_ids = []
+
+      UndoManager.with_transaction(name: "Cleanup Toolman Walls", rollback_on_failure: true) do
+        model_entities.each do |entity|
+          next unless valid_entity?(entity)
+          next unless toolman_generated?(entity)
+
+          entity_generation = toolman_attr(entity, "toolman_generation_id").to_s
+          if generation_id
+            next unless entity_generation == generation_id.to_s
+          elsif keep_generation_id
+            next if entity_generation == keep_generation_id.to_s
+          end
+
+          entity_id = entity_id_string(entity)
+          if erase_entity(entity)
+            deleted_count += 1
+            deleted_ids << entity_id if entity_id
+          end
+        end
+      end
+
+      {
+        deleted_count: deleted_count,
+        deleted_ids: deleted_ids,
+        toolman_generated: true,
+        generation_id: generation_id,
+        keep_generation_id: keep_generation_id,
+      }
     end
 
     def self.list_ai_layers

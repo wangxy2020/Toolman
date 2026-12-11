@@ -378,6 +378,32 @@ DESIGN_MODEL_SCHEMA: Dict[str, Any] = {
                             "type": "string",
                             "enum": ["Walls", "Other"],
                         },
+                        "source_id": {
+                            "type": "string",
+                            "description": "Stable source member id (defaults to wall_id)",
+                        },
+                        "generation_id": {
+                            "type": "string",
+                            "description": "Id of the execute_project_model generation that owns this wall",
+                        },
+                        "geometry_hash": {
+                            "type": "string",
+                            "description": "Hash of normalized path/height/thickness/alignment/base_elevation",
+                        },
+                        "unit": {
+                            "type": "string",
+                            "description": "Business unit for wall geometry (always mm at design_model boundary)",
+                            "enum": ["mm"],
+                        },
+                        "coordinate_system": {
+                            "type": "string",
+                            "description": "Coordinate frame for path points",
+                            "enum": ["project_world"],
+                        },
+                        "base_elevation": {
+                            "type": "number",
+                            "description": "Wall bottom elevation in mm (project world Z)",
+                        },
                         "source": {
                             "type": "object",
                             "description": "Source import or generation provenance",

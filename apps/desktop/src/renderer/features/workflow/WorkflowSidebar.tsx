@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/useI18n'
 import {
   bindAutomationSubTaskSession,
   pruneOrphanAutomationSessions,
+  syncWorkflowRenameToChatSession,
 } from './automation-session-binding'
 import { resolveAutomationAssistant } from './resolve-automation-assistant'
 import { useWorkflows } from './useWorkflows'
@@ -207,10 +208,22 @@ export function WorkflowSidebar({
           value={item.name}
           className="tm-sidebar-rename-input tm-sidebar-rename-input--note"
           onCommit={(next) => {
-            const name = normalizeName(next, item.name)
-            void rename(item.id, name)
-            if (item.sessionId) void renameSession(item.sessionId, name)
+            const previousName = item.name
+            const name = normalizeName(next, previousName)
             setRenameId(null)
+            void (async () => {
+              const saved = (await rename(item.id, name)) ?? item
+              if (!assistantId) return
+              await syncWorkflowRenameToChatSession({
+                item: saved,
+                previousName,
+                nextName: name,
+                automationAssistantId: assistantId,
+                sessions,
+                renameSession,
+                linkSession,
+              })
+            })()
           }}
           onCancel={() => setRenameId(null)}
         />

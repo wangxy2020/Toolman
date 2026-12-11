@@ -26,32 +26,127 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
 - Bridge 未加载 → 确认 Plugins 里有 `su_bridge.rb` + `su_bridge/`，扩展已启用，或手动 `SuBridge.start`。
 - 传输不可用（通常 `/tmp/su_bridge.sock`）→ Bridge 未监听，重启 SketchUp 或重新 `SuBridge.start`。
 
+## 总原则：按图建模前要先有可靠识别（多数情况的第一步）
+
+按图建模时，**多数情况下第一步是读懂图纸并产出可确认的结构化信息**；若用户已在做局部修改、或已有确认过的识别报告/design_model，则不必重新解析。  
+不要把「识别」当成所有 SketchUp 任务的固定第一步（例如直接画立方体/改家具就跳过）。
+
+`import_source_pipeline` 的 coarse 结果（常见 6×4m / 无门窗）**不等于**识别完成，禁止据此声称已读懂图纸。
+
+源文件可能是：
+
+| 类型 | 扩展名/形态 | 识别手段 |
+|------|-------------|----------|
+| 矢量 CAD | `.dwg` / `.dxf` | `dwg2dxf`（若需要）+ `ezdxf` 读图层/文字/线 |
+| 矢量导出 PDF | `.pdf`（可提取矢量时） | 尽量转/抽矢量；否则当光栅 |
+| 光栅 / 扫描件 | `.png` `.jpg` `.jpeg` `.webp` `.tif` `.tiff` `.bmp` | 视觉读图 + OCR（若可用） |
+| 手绘平面图 | 拍照/扫描的草图 | 同光栅；标注置信度，缺尺寸要问用户 |
+
+识别产物（必须落到工作区，供用户确认）：
+
+- `scripts/su_phases/floorplan_parse_report.md` — 给人看的确认报告（墙壳级；不含完整洞口宿主与家具）  
+- `scripts/su_phases/floorplan_parse.json` — 机器可读摘要  
+- `scripts/su_phases/source_interpretation.json` — 墙段几何（落模真相；禁止用 coarse 6×4 壳替代）  
+
+用户确认前，**不要** `execute_project_model` 落模。  
+确认后 `execute_project_model` 会用 `source_interpretation` 覆盖粗壳、收成一套墙，并**写回** `design_model.json`（磁盘真相须与场景一致）。
+
+### 必须从图纸提取的内容（建模前置清单）
+
+报告至少覆盖下列项（没有就写「未识别 / 需确认」）：
+
+1. **图面构成**  
+   - 几张平面并排？是否同一户型的多版本（如 P1 条件图 / P2 布置 / P3 深化）？  
+   - 以哪一张作为墙体骨架、哪一张作为家具定位？  
+2. **尺度与朝向**  
+   - 面积标注（如 75.83㎡）  
+   - 外接轮廓约宽×深（m）  
+   - 北向 / 坐标约定（建议北向 +Y）  
+   - 室内净高（原文，如 2500mm；禁止默认当成 2800）  
+3. **墙体**  
+   - 墙厚（如 225 / 275 及图层名 FH-…）  
+   - 轴线/外轮廓是否闭合；凹口、阳台、飘窗  
+4. **门窗洞口**  
+   - 门洞高、窗上/中/下、梁下净高；门套/门槛图层  
+5. **房间分区**  
+   - 主卧 / 次卧 / 餐厅 / 厨房 / 卫生间等名称与大致相对位置  
+   - 同一版图里两个「次卧」或两个「卫生间」必须分成次卧1、次卧2（按坐标，北向/上方为 1），禁止按名字合并  
+   - 并排的多版平面是同一户型的家具方案，不是多套房；墙体只取一套，家具按用户指定的那一版  
+   - 多层：按图签或大空白把各层平面拆开，层高叠到对应 Z，不要把二层墙也落在 z=0 
+6. **家具与设备（若图上有）**  
+   - 名称、外形尺寸、大致位置（从图纸文字 + 家具图层轮廓/图块抽取）  
+   - 多版布置时标明选用哪一版  
+   - 业主自购 / 工艺备注  
+7. **水电 / 暖通（有则全抽，无则盘点「未发现图层」）**  
+   - 强电/弱电/给排水/空调等相关图层与点位文字  
+   - 另有专图时放入工作区后重新解析  
+8. **质量与假设**  
+   - 矢量精确 / 视觉估算 / OCR 噪音；哪些尺寸必须人工确认  
+
+### 识别路径（按源类型）
+
+**A. DWG/DXF（优先）**
+
+1. 盘点工作区图纸文件。  
+2. bash：`dwg2dxf`（仅 DWG）→ `ezdxf` 一次抽取墙/房间/家具/门几何/水电图层盘点 → 写 `floorplan_parse_report.md` / `.json` / `source_interpretation.json`。  
+3. 把报告要点展示给用户确认（版本、净高、墙厚、门窗、家具、水电）。  
+
+**B. 图片 / 手绘 / 扫描（含 PDF 光栅页）**
+
+1. 盘点工作区图片（及用户附件图）。  
+2. **必须真正读图**（多模态看图；可用 OCR 辅助文字），禁止只跑 coarse import 冒充识别。  
+3. 按上面清单写入同一份 `floorplan_parse_report.md` / `.json`，并标明 `source_kind: raster|hand_drawn` 与置信度。  
+4. 尺寸不清时，在报告里列出待确认问题，而不是猜一个 6×4m 壳。  
+
+**C. 确认之后才建模**
+
+1. （可选）`import_source_pipeline` / prepare→extract→interpretation — 仅作项目登记或粗壳脚手架。  
+2. 按确认结果写入/修正 `design_model`（墙厚、净高、洞口、空间），再 `execute_project_model(clean_before_execute=true)`。  
+3. 家具按用户确认的版本（如 P3）放置；最后 `get_scene_info` / 分组。  
+
 ## 工作流（强制快路径）
 
-1. 开始最多 **一次** `get_bridge_info` / `get_scene_info` 确认连接。
-2. 坐标：**毫米 (mm)，Z 轴向上**。
-3. **默认首选（有项目目录时）**  
-   `build_and_execute_rectangular_space(project_path, width, depth, height, …)`  
-   → 自动确保 `design_model.json`、写入 space、`execute_project_model` 一次落模。
-4. **无项目目录时**  
-   `create_rectangular_room(...)`（批量四面墙）。
-5. **复杂户型**  
-   `init_design_project` → 写入 spaces/walls/openings → `execute_project_model`。  
-   卫生间可用 `plan_bathroom` → `execute_bathroom_plan`。
-6. **局部修改**才用单次 `create_wall` / `create_door` / `move_entity`。  
-   多条局部操作优先 `execute_bridge_operation_batch`。
-7. 全部完成后再验收 **一次** `get_scene_info`。
+1. 开始最多 **一次** `get_bridge_info` / `get_scene_info` 确认连接；桥未通可用 `launch_sketchup_bridge`。  
+2. 坐标：**毫米 (mm)，Z 轴向上**。数字参数必须是 **number**，不要传 `"1000mm"` 字符串。  
+3. **先按意图选工具（禁止一律房间壳）**  
+   - 立方体 / 盒子 / 长方体占位 → **`create_box`**（不是 `build_and_execute_rectangular_space`）  
+   - 单面墙 → **`create_wall`**  
+   - 门 / 窗 → **`create_door` / `create_window`**（需墙 entity id / 选中墙）  
+   - 楼梯 → **`create_stairs`**  
+   - 床 / 沙发等家具 → **`search_components` → `place_component`**  
+   - 灯具 → **`place_lighting`**  
+   - **仅当用户明确要整房 / 矩形房间 / 四面墙空壳** → `build_and_execute_rectangular_space` 或 `create_rectangular_room`  
+   - **整房且同时要门/窗** → `create_rectangular_room(include_door=true, include_window=true)`（南墙门、北墙窗）；不要拆成「建房再选中墙开门」  
+4. **按图建模** → 见上文「总原则：先识别图纸，再建模」。不要把技能名 `sketchup` / `su` 当成工具名。  
+5. **复杂户型（已有确认数据）**  
+   有 `source_interpretation` 时直接 `execute_project_model`（可缺 `design_model.json`，会建空文件再灌入墙段）。  
+   无矢量墙段时：`init_design_project` → 写入 spaces/walls/openings → `execute_project_model`。  
+   卫生间可用 `plan_bathroom` → `execute_bathroom_plan`。  
+   报告只够墙壳；门窗洞口宽/偏移与家具需另一步或人工，不要宣称「完整室内模型已完成」。  
+
+6. **局部修改（秒级）**  
+   - 优先走桌面分支宏（整理 / 创建类 / 平移 / 旋转 / 改名 / 图层 / 删除 / 缩放 / 复制），**不要**再调 `import_*` / `extract_floorplan_source`。  
+   - 按名定位：`resolve_entities` → `move_entity` / `rename_entity`。  
+   - 多条局部操作优先 `execute_bridge_operation_batch`。  
+   - `extract_floorplan_source` / `review_import_stages` **必须**带 `import_id`（先 `import_source_pipeline` 或 register/prepare）。  
+7. 全部完成后再验收 **一次** `get_scene_info`（变换类应带回 `before_bbox`/`after_bbox`）。
 
 ## 常用工具
 
-- `build_and_execute_rectangular_space` — design_model 编译落模（优先）
-- `create_rectangular_room` — 无项目时的批量房间壳
+- `create_box` / `create_wall` / `create_door` / `create_window` / `create_stairs` — 几何原语  
+- `search_components` / `place_component` / `place_lighting` — 家具与灯具  
+- `import_source_pipeline` / `import_floorplan_to_model` / `execute_project_model` — 登记/落模（**不能替代识别报告**）  
+- `build_and_execute_rectangular_space` — **仅**整房矩形空间  
+- `create_rectangular_room` — 无项目时的批量房间壳（可带门/窗）  
 - `init_design_project` / `set_project_space` / `execute_project_model`
-- `create_wall(..., name?)` / `create_box(corner_x/y/z, …)`
 
 ## 不要做的事
 
-- 不要 Computer Use 点 SketchUp。
-- 不要四面墙拆四步、不要逐步查询。
-- 不要整屋删建；缺信息时再查询。
-- 工具 `Error:` 开头必须改参重试，不可假完成。
+- 不要 Computer Use 点 SketchUp。  
+- 不要把技能名 `sketchup` 写成 `toolName`（必须用 `mcp__sketchup-mcp-server__…`）。
+- 不要执行 `vendor/cad/sketchup/skills` 里的 Harness 技能（插件专用）。桌面只按本文件：按图先识别，用户确认后才 `execute_project_model`。  
+- 不要四面墙拆四步、不要逐步查询。  
+- 不要整屋删建；缺信息时再查询。  
+- 不要把 coarse `import_source_pipeline` 当成「已解析图纸」。  
+- 不要对图片/手绘跳过读图，直接落模。  
+- 工具 `Error:` 开头或 `Floorplan import failed` 必须改参重试，不可假完成。

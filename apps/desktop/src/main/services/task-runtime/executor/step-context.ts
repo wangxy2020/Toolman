@@ -58,6 +58,74 @@ function isPlaceholderWriteContent(content: string): boolean {
   return false
 }
 
+const SELECTION_PLACEHOLDER = '__SELECTION__'
+const RESOLVE_PLACEHOLDER = '__RESOLVE__'
+
+/** Pull entity IDs from get_selection_info / bridge selection JSON. */
+export function extractEntityIdsFromSelectionOutput(text: string): string[] {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>
+    const entities = Array.isArray(parsed.entities)
+      ? parsed.entities
+      : Array.isArray((parsed.selection_info as { entities?: unknown } | undefined)?.entities)
+        ? ((parsed.selection_info as { entities: unknown[] }).entities)
+        : null
+    if (!entities) return []
+    const ids: string[] = []
+    for (const entity of entities) {
+      if (!entity || typeof entity !== 'object') continue
+      const row = entity as { entityID?: unknown; entity_id?: unknown; id?: unknown }
+      const raw = row.entityID ?? row.entity_id ?? row.id
+      if (raw != null && String(raw).trim()) ids.push(String(raw))
+    }
+    return ids
+  } catch {
+    return []
+  }
+}
+
+function needsSelectionEntityIds(args: Record<string, unknown>): boolean {
+  const ids = args.entity_ids
+  if (!Array.isArray(ids) || ids.length === 0) return true
+  return ids.some(
+    (id) => String(id) === SELECTION_PLACEHOLDER || String(id) === RESOLVE_PLACEHOLDER,
+  )
+}
+
+/** True when wall_id is missing, a macro placeholder, or an LLM stub like 「待定墙ID」. */
+export function needsWallIdInjection(wallId: unknown): boolean {
+  if (wallId == null) return true
+  const text = String(wallId).trim()
+  if (!text) return true
+  if (text === SELECTION_PLACEHOLDER || text === RESOLVE_PLACEHOLDER) return true
+  if (/^<.*>$/.test(text)) return true
+  if (/待定|占位|placeholder|TBD|TODO|FIXME/i.test(text)) return true
+  return false
+}
+
+/** Pull entity IDs from resolve_entities / query_entities JSON. */
+export function extractEntityIdsFromResolveOutput(text: string): string[] {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>
+    if (Array.isArray(parsed.entity_ids)) {
+      return parsed.entity_ids.map(String).filter((id) => id.trim())
+    }
+    if (Array.isArray(parsed.entities)) {
+      const ids: string[] = []
+      for (const entity of parsed.entities) {
+        if (!entity || typeof entity !== 'object') continue
+        const row = entity as { entityID?: unknown; entity_id?: unknown; id?: unknown }
+        const raw = row.entityID ?? row.entity_id ?? row.id
+        if (raw != null && String(raw).trim()) ids.push(String(raw))
+      }
+      return ids
+    }
+    return []
+  } catch {
+    return extractEntityIdsFromSelectionOutput(text)
+  }
+}
+
 /** Inject prior tool output into args when planner used placeholders or fs_list → fs_write chains. */
 export function injectStepContextIntoToolArgs(
   toolName: string,
@@ -89,5 +157,92 @@ export function injectStepContextIntoToolArgs(
     }
   }
 
-  return argsJson
+  const selectionTools =
+    /^(move_entity|rotate_entity|scale_entity|apply_material|copy_entity|delete_entity|rename_entity|set_layer|create_group)$/
+
+  if (selectionTools.test(base) && needsSelectionEntityIds(args)) {
+    const ids = args.entity_ids
+    const wantsResolve =
+      Array.isArray(ids) && ids.some((id) => String(id) === RESOLVE_PLACEHOLDER)
+    const fromPrev = wantsResolve
+      ? extractEntityIdsFromResolveOutput(previousOutput)
+      : extractEntityIdsFromSelectionOutput(previousOutput)
+    if (fromPrev.length > 0) {
+      args.entity_ids = fromPrev
+      // rename_entity MCP also accepts singular entity_id
+      if (base === 'rename_entity' && fromPrev[0] && args.entity_id == null) {
+        args.entity_id = fromPrev[0]
+      }
+    }
+  }
+
+  if (
+    (base === 'rotate_entity' || base === 'scale_entity') &&
+    args.use_selection_center === true
+  ) {
+    const center = extractSelectionCenter(previousOutput)
+    if (center) {
+      args.center_x = center[0]
+      args.center_y = center[1]
+      args.center_z = center[2]
+    }
+    delete args.use_selection_center
+  }
+
+  if (
+    selectionTools.test(base) &&
+    Array.isArray(args.entity_ids) &&
+    args.entity_ids.length > 0 &&
+    !args.entity_ids.includes(SELECTION_PLACEHOLDER)
+  ) {
+    return JSON.stringify(args)
+  }
+
+  // create_door / create_window take wall_id, not entity_ids — inject from
+  // get_selection_info or resolve_entities so macros and LLM stubs both work.
+  if ((base === 'create_door' || base === 'create_window') && needsWallIdInjection(args.wall_id)) {
+    const preferResolve =
+      String(args.wall_id ?? '') === RESOLVE_PLACEHOLDER ||
+      /待定|占位|placeholder|TBD/i.test(String(args.wall_id ?? ''))
+    const fromPrev = preferResolve
+      ? extractEntityIdsFromResolveOutput(previousOutput)
+      : extractEntityIdsFromSelectionOutput(previousOutput)
+    const resolved =
+      fromPrev[0] ||
+      (preferResolve ? null : extractEntityIdsFromResolveOutput(previousOutput)[0]) ||
+      (preferResolve ? extractEntityIdsFromSelectionOutput(previousOutput)[0] : null)
+    if (resolved) {
+      args.wall_id = resolved
+    }
+  }
+
+  return JSON.stringify(args)
+}
+
+function extractSelectionCenter(text: string): [number, number, number] | null {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>
+    const entities = Array.isArray(parsed.entities)
+      ? parsed.entities
+      : Array.isArray((parsed.selection_info as { entities?: unknown } | undefined)?.entities)
+        ? ((parsed.selection_info as { entities: unknown[] }).entities)
+        : null
+    const first = entities?.[0]
+    if (!first || typeof first !== 'object') return null
+    const bbox = (first as { bounding_box?: unknown }).bounding_box
+    if (!bbox || typeof bbox !== 'object') return null
+    const box = bbox as { min?: unknown; max?: unknown }
+    if (!Array.isArray(box.min) || !Array.isArray(box.max) || box.min.length < 3 || box.max.length < 3) {
+      return null
+    }
+    const min = box.min.map(Number)
+    const max = box.max.map(Number)
+    return [
+      (min[0]! + max[0]!) / 2,
+      (min[1]! + max[1]!) / 2,
+      (min[2]! + max[2]!) / 2,
+    ]
+  } catch {
+    return null
+  }
 }

@@ -3,6 +3,8 @@ name: designer-workflow
 description: Guide designers through project setup, planning, placement, validation, execution, versioning, and visual review workflows.
 ---
 
+> **Plugin-only.** Toolman 桌面规划器不加载本技能，只执行仓库根目录 `skills/sketchup/SKILL.md`。按图建模须先写识别报告，用户确认后才可 `execute_project_model`。
+
 # Designer Workflow Skill
 
 ## Purpose
@@ -107,11 +109,10 @@ When the designer provides a DWG, DXF, PDF, floor-plan image, scanned plan, or
 photo, use `import_floorplan_to_model` to generate editable working truth
 directly in `design_model.json`.
 
-Import is autonomous-first. Do not ask the designer to confirm every wall, door,
-window, or low-level numeric candidate before generating the first model. If the
-designer gives known dimensions, pass them as `width` and `depth` in
-millimeters. If dimensions are not available, let the tool estimate scale and
-report quality flags.
+Write `floorplan_parse_report.md` and wait for the designer to confirm it before
+`execute_project_model`. If the designer gives known dimensions, pass them as
+`width` and `depth` in millimeters. If dimensions are not available, record that
+in the report instead of executing a coarse shell.
 
 If the import creates source-specific knowledge that should guide later turns
 in the same project, create or update a project/session dynamic runtime skill in

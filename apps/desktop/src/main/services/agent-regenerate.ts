@@ -4,6 +4,8 @@ import {
   ContentBlockSchema,
   MessageEditUserInputSchema,
   MessageRegenerateInputSchema,
+  parseMessageTaskId,
+  resolveLongTaskAttachment,
 } from '@toolman/shared'
 
 import { createMessageRepository, createSessionRepository, runInTransaction } from '@toolman/db'
@@ -19,9 +21,69 @@ import {
   parseAssistantRuntime,
   resolveRuntimeMcpServerIds,
 } from './agent-runtime'
+import { createTask } from './task-runtime/task-runtime.service'
+import { getAgentTask } from './task-runtime/store'
+import { logStructured } from './structured-log.service'
 
-function readMessageTaskId(_metadataJson: string, optionsTaskId?: string): string | undefined {
-  return optionsTaskId
+function readMessageTaskId(metadataJson: string, optionsTaskId?: string): string | undefined {
+  if (optionsTaskId?.trim()) return optionsTaskId.trim()
+  try {
+    const meta =
+      typeof metadataJson === 'string' && metadataJson.trim()
+        ? (JSON.parse(metadataJson) as Record<string, unknown>)
+        : {}
+    return parseMessageTaskId(meta)
+  } catch {
+    return undefined
+  }
+}
+
+function resolveRegenerateTaskId(options: {
+  userText: string
+  metadataJson: string
+  optionsTaskId?: string
+  mcpServerIds: string[]
+  workspaceId: string
+  sessionId: string
+  assistantId?: string
+}): string | undefined {
+  const taskId = readMessageTaskId(options.metadataJson, options.optionsTaskId)
+  if (taskId && getAgentTask(taskId)) return taskId
+
+  const hasSketchUpMcp = options.mcpServerIds.some((id) => /sketchup/i.test(String(id)))
+  const attachment = resolveLongTaskAttachment({
+    userText: options.userText,
+    hasSketchUpMcp,
+    explicitTaskId: taskId,
+  })
+  if (!attachment.attach) return taskId
+
+  if (attachment.preferExistingTaskId && getAgentTask(attachment.preferExistingTaskId)) {
+    return attachment.preferExistingTaskId
+  }
+
+  try {
+    const task = createTask({
+      workspaceId: options.workspaceId,
+      sessionId: options.sessionId,
+      assistantId: options.assistantId,
+      title: options.userText.trim().slice(0, 80) || 'SketchUp 建模',
+      goal: attachment.goal,
+    })
+    logStructured(
+      'task-runtime',
+      'warn',
+      `regenerate auto-attached long task: domain=${attachment.domainId ?? 'generic'} taskId=${task.id}`,
+    )
+    return task.id
+  } catch (error) {
+    logStructured(
+      'task-runtime',
+      'warn',
+      `regenerate auto-attach failed: ${error instanceof Error ? error.message : String(error)}`,
+    )
+    return taskId
+  }
 }
 
 export async function regenerateMessage(input: unknown) {
@@ -130,7 +192,15 @@ export async function regenerateMessage(input: unknown) {
     }
   }
 
-  const taskId = readMessageTaskId(userRow.metadataJson, data.options?.taskId)
+  const taskId = resolveRegenerateTaskId({
+    userText,
+    metadataJson: userRow.metadataJson,
+    optionsTaskId: data.options?.taskId,
+    mcpServerIds,
+    workspaceId: session.workspaceId,
+    sessionId: data.sessionId,
+    assistantId: session.assistantId ?? undefined,
+  })
 
   dispatchAssistantResponse({
     taskId,
@@ -237,7 +307,15 @@ export async function editUserMessage(input: unknown) {
     }
   }
 
-  const taskId = readMessageTaskId(userRow.metadataJson, data.options?.taskId)
+  const taskId = resolveRegenerateTaskId({
+    userText,
+    metadataJson: userRow.metadataJson,
+    optionsTaskId: data.options?.taskId,
+    mcpServerIds,
+    workspaceId: session.workspaceId,
+    sessionId: data.sessionId,
+    assistantId: session.assistantId ?? undefined,
+  })
 
   dispatchAssistantResponse({
     taskId,

@@ -1,6 +1,6 @@
 import { isAbsolute, relative, resolve } from 'node:path'
 
-import { getDefaultMcpServerIds } from '@toolman/shared'
+import { getDefaultMcpServerIds, parseToolArgsJsonLenient, repairToolArgsJson } from '@toolman/shared'
 
 import { encodeMcpToolName } from '../../mcp-tool-utils'
 import { getAssistantRow } from '../../assistant.service'
@@ -42,6 +42,8 @@ const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
   'sketchup-mcp-server': [
     'get_bridge_info',
     'get_scene_info',
+    'get_selection_info',
+    'launch_sketchup_bridge',
     'create_box',
     'create_wall',
     'create_rectangular_room',
@@ -64,8 +66,156 @@ const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
     'execute_project_model',
     'plan_bathroom',
     'execute_bathroom_plan',
+    // CAD / floorplan import → design_model → SketchUp
+    'get_project_state',
+    'prepare_import_source',
+    'register_import_source',
+    'extract_floorplan_source',
+    'import_source_pipeline',
+    'import_floorplan_to_model',
+    'generate_source_interpretation',
+    'get_import_summary',
+    'list_import_sessions',
+    'record_import_stage_timing',
+    'review_import_stages',
+    'review_imported_boundary_coverage',
+    'repair_imported_boundary_coverage',
+    'review_imported_wall_space_consistency',
+    'repair_imported_shell_overreach',
+    'record_import_correction',
+    'organize_project_entities',
+    'list_project_components',
+    'search_components',
+    'search_local_library',
+    'place_component',
+    'place_lighting',
+    'add_component_instance',
+    'add_component_instance_semantic',
+    'add_component_instance_relative',
+    'execute_component_instance',
+    'save_sketchup_model',
+    'copy_entity',
+    'query_entities',
+    'resolve_entities',
+    'rename_entity',
+    'delete_entity',
+    'set_layer',
+    'create_group',
+    'measure_clearance',
+    // Import repair / evidence (trunk)
+    'validate_import_source_constraints',
+    'review_model_against_import_source',
+    'rescale_imported_model',
+    'normalize_imported_wall_alignment',
+    'repair_imported_corner_notch',
+    'repair_imported_region',
   ],
 }
+
+/** Tools never allowed on branch-only SketchUp edits (must not invent import pipelines). */
+export const SKETCHUP_BRANCH_FORBIDDEN_TOOLS = [
+  'prepare_import_source',
+  'register_import_source',
+  'extract_floorplan_source',
+  'import_source_pipeline',
+  'import_floorplan_to_model',
+  'review_import_stages',
+  'validate_import_source_constraints',
+  'review_model_against_import_source',
+  'rescale_imported_model',
+  'normalize_imported_wall_alignment',
+  'repair_imported_corner_notch',
+  'repair_imported_region',
+  'generate_source_interpretation',
+  'get_import_summary',
+  'list_import_sessions',
+  'record_import_stage_timing',
+  'review_imported_boundary_coverage',
+  'repair_imported_boundary_coverage',
+  'review_imported_wall_space_consistency',
+  'repair_imported_shell_overreach',
+  'record_import_correction',
+  'init_design_project',
+  'execute_project_model',
+  'build_and_execute_rectangular_space',
+] as const
+
+/** Short names exposed when planning a branch-only SketchUp tweak. */
+export const SKETCHUP_BRANCH_PHASE_TOOLS = [
+  'get_selection_info',
+  'get_scene_info',
+  'query_entities',
+  'resolve_entities',
+  'move_entity',
+  'rotate_entity',
+  'scale_entity',
+  'copy_entity',
+  'apply_material',
+  'rename_entity',
+  'delete_entity',
+  'set_layer',
+  'create_group',
+  'create_box',
+  'create_wall',
+  'create_door',
+  'create_window',
+  'create_stairs',
+  'search_components',
+  'place_component',
+  'place_lighting',
+  'measure_clearance',
+  'organize_project_entities',
+  'execute_bridge_operation_batch',
+] as const
+
+/** Short names by trunk phase key (for planner/reflection hints only). */
+export const SKETCHUP_TRUNK_PHASE_TOOLS: Record<string, readonly string[]> = {
+  bridge: ['get_bridge_info', 'launch_sketchup_bridge'],
+  inventory: ['get_bridge_info', 'get_project_state'],
+  import: [
+    'import_source_pipeline',
+    'import_floorplan_to_model',
+    'generate_source_interpretation',
+    'get_import_summary',
+    'list_import_sessions',
+    'record_import_stage_timing',
+    'review_import_stages',
+    'prepare_import_source',
+    'extract_floorplan_source',
+    'validate_import_source_constraints',
+    'review_model_against_import_source',
+    'rescale_imported_model',
+    'normalize_imported_wall_alignment',
+    'repair_imported_corner_notch',
+    'repair_imported_region',
+    'review_imported_boundary_coverage',
+    'repair_imported_boundary_coverage',
+    'review_imported_wall_space_consistency',
+    'repair_imported_shell_overreach',
+    'record_import_correction',
+    'add_component_instance_semantic',
+    'add_component_instance_relative',
+  ],
+  shell: [
+    'build_and_execute_rectangular_space',
+    'create_rectangular_room',
+    'execute_project_model',
+    'init_design_project',
+    'set_project_space',
+  ],
+  organize: ['organize_project_entities', 'list_project_components'],
+  scene: ['get_scene_info', 'set_camera_view'],
+  capture: ['capture_design', 'save_sketchup_model'],
+  fitout: [
+    'place_component',
+    'add_component_instance_semantic',
+    'list_project_components',
+    'apply_material',
+  ],
+}
+
+/** Safe fallback when LLM emits skill/product id as toolName — never invent a room shell. */
+const SKETCHUP_SAFE_FALLBACK_TOOL = encodeMcpToolName('sketchup-mcp-server', 'get_bridge_info')
 
 const TOOL_NAME_ALIASES: Record<string, string> = {
   web_search: 'brave_web_search',
@@ -79,12 +229,50 @@ const TOOL_NAME_ALIASES: Record<string, string> = {
   read_excel: encodeMcpToolName('excel-mcp-server', 'read_excel'),
   review_excel: encodeMcpToolName('excel-mcp-server', 'review_excel'),
   modify_excel_cells: encodeMcpToolName('excel-mcp-server', 'modify_excel_cells'),
+  // Skill / product id often hallucinated as a tool name — diagnose bridge, do NOT force room shell.
+  sketchup: SKETCHUP_SAFE_FALLBACK_TOOL,
+  sketchup_mcp: SKETCHUP_SAFE_FALLBACK_TOOL,
+  'sketchup-mcp': SKETCHUP_SAFE_FALLBACK_TOOL,
+  'sketchup-mcp-server': SKETCHUP_SAFE_FALLBACK_TOOL,
+  su: SKETCHUP_SAFE_FALLBACK_TOOL,
 }
 
-const PATH_ARG_KEYS = ['path', 'filePath', 'file_path', 'cwd', 'directory', 'dir'] as const
+const PATH_ARG_KEYS = [
+  'path',
+  'filePath',
+  'file_path',
+  'source_path',
+  'source_file',
+  'output_path',
+  'cwd',
+  'directory',
+  'dir',
+  'project_path',
+] as const
+
+/** SketchUp project tools that require project_path (LLM often sends {}). */
+const SKETCHUP_PROJECT_PATH_TOOLS = new Set([
+  'list_project_components',
+  'organize_project_entities',
+  'execute_project_model',
+  'import_source_pipeline',
+  'import_floorplan_to_model',
+  'init_design_project',
+  'get_project_state',
+  'plan_project_execution',
+  'prepare_import_source',
+  'register_import_source',
+  'extract_floorplan_source',
+  'review_import_stages',
+  'build_and_execute_rectangular_space',
+  'set_project_space',
+  'plan_bathroom',
+  'execute_bathroom_plan',
+  'save_sketchup_model',
+])
 
 function parseToolArgs(argsJson: string): Record<string, unknown> {
-  return JSON.parse(argsJson) as Record<string, unknown>
+  return parseToolArgsJsonLenient(argsJson)
 }
 
 function stringifyToolArgs(args: Record<string, unknown>): string {
@@ -105,12 +293,60 @@ function addRemoteServerPlannerTools(names: Set<string>, serverId: string): void
   }
 }
 
+const SKETCHUP_HINT_ALLOW = new Set(REMOTE_SERVER_PLANNER_TOOLS['sketchup-mcp-server'] ?? [])
+
+export type PlannerToolHintPhase = 'branch' | 'trunk' | string
+
+/**
+ * Planner/reflection hint surface for a SketchUp phase.
+ * Execution may still use the full connected MCP catalog.
+ */
+export function listPlannerToolsForPhase(phase: PlannerToolHintPhase): string[] {
+  if (phase === 'branch') {
+    return SKETCHUP_BRANCH_PHASE_TOOLS.map((short) => encodeMcpToolName('sketchup-mcp-server', short))
+  }
+  if (phase === 'trunk') {
+    const shorts = new Set<string>()
+    for (const list of Object.values(SKETCHUP_TRUNK_PHASE_TOOLS)) {
+      for (const short of list) shorts.add(short)
+    }
+    return [...shorts].map((short) => encodeMcpToolName('sketchup-mcp-server', short))
+  }
+  const keyed = SKETCHUP_TRUNK_PHASE_TOOLS[phase]
+  if (keyed) {
+    return keyed.map((short) => encodeMcpToolName('sketchup-mcp-server', short))
+  }
+  return listPlannerToolsForPhase('trunk')
+}
+
+function filterSketchUpNamesToPhase(toolNames: string[], phase: PlannerToolHintPhase): string[] {
+  const allowedShort = new Set(
+    listPlannerToolsForPhase(phase).map((name) => shortToolName(name)),
+  )
+  const sketchup = toolNames.filter((name) => name.includes('sketchup-mcp-server'))
+  const others = toolNames.filter((name) => !name.includes('sketchup-mcp-server'))
+  const kept = sketchup.filter((name) => allowedShort.has(shortToolName(name)))
+  return [...others, ...kept]
+}
+
+/** Cap MCP tool dump in planner/reflection prompts (full catalog burns huge tokens). */
+export function compactPlannerToolNamesForHint(toolNames: string[]): string[] {
+  const sketchup = toolNames.filter((name) => name.includes('sketchup-mcp-server'))
+  if (sketchup.length <= 28) return toolNames
+  const keptSketchUp = sketchup.filter((name) => {
+    const short = name.includes('__') ? (name.split('__').pop() ?? name) : name
+    return SKETCHUP_HINT_ALLOW.has(short)
+  })
+  const others = toolNames.filter((name) => !name.includes('sketchup-mcp-server'))
+  return [...others, ...keptSketchUp]
+}
+
 export function listPlannerToolNamesForTask(
   task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
 ): string[] {
   const cached = getCachedPlannerToolNames(task)
   if (cached && cached.length > 0) {
-    return cached
+    return compactPlannerToolNamesForHint(cached)
   }
 
   const names = new Set<string>()
@@ -154,7 +390,7 @@ export function listPlannerToolNamesForTask(
     addToolName(names, toolName)
   }
 
-  return [...names].sort()
+  return compactPlannerToolNamesForHint([...names].sort())
 }
 
 export function normalizePlannerToolName(toolName: string): string {
@@ -175,6 +411,36 @@ function shortToolName(toolName: string): string {
   return toolName.split('__').pop() ?? toolName
 }
 
+const SKETCHUP_HALLUCINATION_NAMES = new Set([
+  'sketchup',
+  'sketchup_mcp',
+  'sketchup-mcp',
+  'sketchup-mcp-server',
+  'su',
+])
+
+const SKETCHUP_PREFERRED_SHORT_NAMES = [
+  'get_bridge_info',
+  'get_scene_info',
+  'create_box',
+  'create_wall',
+  'place_component',
+  'import_source_pipeline',
+  'build_and_execute_rectangular_space',
+  'create_rectangular_room',
+  'execute_project_model',
+] as const
+
+function pickPreferredSketchUpTool(allowed: string[]): string | null {
+  for (const short of SKETCHUP_PREFERRED_SHORT_NAMES) {
+    const match = allowed.find(
+      (name) => name.includes('sketchup-mcp-server') && shortToolName(name) === short,
+    )
+    if (match) return match
+  }
+  return allowed.find((name) => name.includes('sketchup-mcp-server')) ?? null
+}
+
 /** Map short/hallucinated names onto the single matching allowed MCP tool name. */
 export function resolvePlannerToolNameAgainstAllowed(
   toolName: string,
@@ -190,6 +456,13 @@ export function resolvePlannerToolNameAgainstAllowed(
     const sketchup = matches.find((name) => name.includes('sketchup-mcp-server'))
     if (sketchup) return sketchup
   }
+
+  // Bare skill/product id "sketchup" → first preferred SketchUp MCP tool still allowed.
+  if (SKETCHUP_HALLUCINATION_NAMES.has(short.toLowerCase()) || SKETCHUP_HALLUCINATION_NAMES.has(toolName.trim().toLowerCase())) {
+    const preferred = pickPreferredSketchUpTool(allowed)
+    if (preferred) return preferred
+  }
+
   return normalized
 }
 
@@ -287,6 +560,14 @@ export function normalizePlannerToolArgs(
   const next = rewriteSketchUpToolArgs(toolName, { ...args })
   const shortName = shortToolName(toolName)
 
+  // Inject task workspace as project_path when the planner omitted it.
+  if (
+    SKETCHUP_PROJECT_PATH_TOOLS.has(shortName) &&
+    (typeof next.project_path !== 'string' || !String(next.project_path).trim())
+  ) {
+    next.project_path = workingDirectory.trim() || '.'
+  }
+
   for (const key of PATH_ARG_KEYS) {
     const raw = next[key]
     if (typeof raw !== 'string') continue
@@ -316,14 +597,39 @@ export function normalizePlannerToolArgs(
   return next
 }
 
-export function buildPlannerAvailableToolsHint(task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>): string {
-  const allowedTools = listPlannerToolNamesForTask(task)
+export function buildPlannerAvailableToolsHint(
+  task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot' | 'metadata'>,
+  options?: { phase?: PlannerToolHintPhase },
+): string {
+  const branchOnly = task.metadata?.branchOnlyEdit === true
+  const phase: PlannerToolHintPhase =
+    options?.phase ?? (branchOnly ? 'branch' : 'trunk')
+  let allowedTools = listPlannerToolNamesForTask(task)
+  if (allowedTools.some((name) => name.includes('sketchup-mcp-server'))) {
+    allowedTools = filterSketchUpNamesToPhase(allowedTools, phase)
+  }
   const workingDirectory = resolveTaskToolWorkingDirectory(task)
   const assistant = task.assistantId ? getAssistantRow(task.assistantId) : null
   const runtime = parseAssistantRuntime(assistant, task.workspaceId)
-  const skillsHint = buildSkillsSystemHint(runtime.skillIds, { compact: true })
+  const skillsHint = buildSkillsSystemHint(runtime.skillIds)
   const hasExcelMcp = allowedTools.some((name) => /read_excel|review_excel/i.test(name))
   const hasSketchUpMcp = allowedTools.some((name) => /sketchup-mcp-server/i.test(name))
+
+  const sketchUpHint = !hasSketchUpMcp
+    ? ''
+    : phase === 'branch'
+      ? [
+          'SketchUp 分支微调：',
+          '先 get_selection_info，再 move/rotate/scale/apply_material/organize；多操作优先 execute_bridge_operation_batch。',
+          'entity_ids 可用 ["__SELECTION__"]。禁止空 {} 的 move_entity/place_component；place_component 必须带 component_name。',
+        ].join(' ')
+      : [
+          'SketchUp：由模型自行选择工具与顺序（不要套固定 P1–P8）。',
+          '路由：立方体/盒子→create_box；单墙→create_wall；门/窗→create_door/create_window；家具→search_components+place_component；灯→place_lighting；仅无图纸的「整房/矩形房间」才用 build_and_execute_rectangular_space。',
+          '按图建模：先写 floorplan_parse_report.md。用户确认前禁止 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。',
+          '常用：get_bridge_info / create_box / create_wall / place_component / import_source_pipeline / organize_project_entities / get_scene_info。',
+          'place_component 必须含 component_name；禁止空 {}；禁止把 skill 名 sketchup/su 当 toolName；禁止用房间壳冒充立方体/单墙/家具。',
+        ].join(' ')
 
   return [
     '允许的工具名（禁止使用未列出的名称，如 web_search、create_file）：',
@@ -334,15 +640,7 @@ export function buildPlannerAvailableToolsHint(task: Pick<AgentTask, 'assistantI
     hasExcelMcp
       ? 'Excel 统计/价格表类任务：优先用 mcp__excel-mcp-server__read_excel 读取数据，再用 fs_write 写 summary_report.csv；不要用手写 bash/openpyxl 替代 MCP。'
       : '目录表任务请用单步 bash 自包含完成；若拆成 fs_list + fs_write，write 的 content 可写表头或使用 {{PREV_STEP_OUTPUT}} 占位，执行器会自动注入上一步结果。',
-    hasSketchUpMcp
-      ? [
-          'SketchUp/室内建模（强制快路径）：',
-          '1) 有项目目录时优先 mcp__sketchup-mcp-server__build_and_execute_rectangular_space（内部写 design_model 并一次落模）；',
-          '2) 无项目时用 create_rectangular_room；',
-          '3) 复杂户型：init_design_project → set_project_space/墙体 → execute_project_model；',
-          '禁止把四面墙拆成多步 create_wall，禁止每步 get_scene_info。',
-        ].join(' ')
-      : '',
+    sketchUpHint,
     '路径参数请使用相对路径（如 "."、"子目录名"、"IPC_Payment_data/xxx.xlsx"），不要写 /test 这类根路径。',
   ]
     .filter(Boolean)
@@ -364,12 +662,8 @@ export function normalizePlannerToolStep(
     // Assistant/DB unavailable in unit tests — keep alias normalization only.
   }
   const workingDirectory = resolveTaskToolWorkingDirectory(task)
-  let args: Record<string, unknown>
-  try {
-    args = parseToolArgs(argsJson)
-  } catch {
-    throw new Error(`工具 ${toolName} 的参数不是合法 JSON`)
-  }
+  // Lenient parse: LLM argsJson often has spaced paths / single quotes / trailing commas.
+  const args = parseToolArgs(typeof argsJson === 'string' ? argsJson : repairToolArgsJson(argsJson))
 
   const normalizedArgs = normalizePlannerToolArgs(normalizedName, args, workingDirectory)
   return {

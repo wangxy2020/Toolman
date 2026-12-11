@@ -3,6 +3,8 @@ name: common-operations
 description: Use implemented SketchUp Agent Harness MCP tools for frequent designer requests while preserving project truth.
 ---
 
+> **Plugin-only.** Toolman 桌面规划器不加载本技能，只执行仓库根目录 `skills/sketchup/SKILL.md`。按图建模须先写识别报告，用户确认后才可 `execute_project_model`。
+
 # Common Operations Skill
 
 ## Purpose

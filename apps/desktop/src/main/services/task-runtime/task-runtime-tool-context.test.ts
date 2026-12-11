@@ -50,6 +50,7 @@ const task = {
   assistantId: 'a1',
   workspaceId: 'w1',
   workspaceRoot: '/tmp/work/.toolman/tasks/task-1',
+  metadata: {},
 }
 
 describe('task-runtime-tool-context', () => {

@@ -1,0 +1,164 @@
+/**
+ * Floorplan drawing discovery — walk workspace roots for DWG/DXF/PDF/images.
+ * Extracted from plan-repair-sketchup for SRP (pure filesystem helpers).
+ */
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { extname, join, relative } from 'node:path'
+
+import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
+
+type TaskPlanContext = Pick<
+  import('@toolman/shared').AgentTask,
+  'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot' | 'metadata'
+>
+
+const FLOORPLAN_EXTS = new Set([
+  '.dwg',
+  '.dxf',
+  '.pdf',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.tif',
+  '.tiff',
+  '.bmp',
+])
+
+const SKIP_FLOORPLAN_DIRS = new Set([
+  'node_modules',
+  '__pycache__',
+  '.git',
+  '.agents',
+  '.claude',
+  '.cursor',
+  'vendor',
+  'skills',
+])
+
+const CAD_EXTS = new Set(['.dwg', '.dxf'])
+
+function walkFloorplanFiles(
+  root: string,
+  options?: { maxFiles?: number; cadOnly?: boolean },
+): string[] {
+  const maxFiles = options?.maxFiles ?? 80
+  const cadOnly = options?.cadOnly === true
+  const found: string[] = []
+  // BFS so project-root drawings beat deep skill/image trees.
+  const queue = [root]
+  let head = 0
+  while (head < queue.length && found.length < maxFiles) {
+    const dir = queue[head++]!
+    let entries: string[]
+    try {
+      entries = readdirSync(dir)
+    } catch {
+      continue
+    }
+    // Prefer files in this directory before descending.
+    const dirs: string[] = []
+    for (const name of entries) {
+      if (name.startsWith('.') || SKIP_FLOORPLAN_DIRS.has(name)) continue
+      const full = join(dir, name)
+      let isDir = false
+      try {
+        isDir = statSync(full).isDirectory()
+      } catch {
+        continue
+      }
+      if (isDir) {
+        dirs.push(full)
+        continue
+      }
+      const ext = extname(name).toLowerCase()
+      if (cadOnly ? CAD_EXTS.has(ext) : FLOORPLAN_EXTS.has(ext)) {
+        found.push(full)
+      }
+    }
+    for (const child of dirs) queue.push(child)
+  }
+  return found
+}
+
+function rankFloorplanPath(path: string): number {
+  const ext = extname(path).toLowerCase()
+  const base = path.split(/[/\\]/).pop() ?? path
+  // Prefer real project drawings over skill samples / nested import copies.
+  if (/imports[/\\].*[/\\]source[/\\]/i.test(path)) return CAD_EXTS.has(ext) ? 1 : 5
+  if (CAD_EXTS.has(ext)) return 0
+  if (ext === '.pdf') return 2
+  if (/PLY|floor\s*plan|户型|平面/i.test(base)) return 3
+  return 4
+}
+
+export function findFirstFloorplanRelativePath(workspaceRoot: string): string | null {
+  const root = workspaceRoot.trim()
+  if (!root || !existsSync(root)) return null
+  // Pass 1: CAD only (avoid skill PNGs exhausting the walk budget).
+  const cad = walkFloorplanFiles(root, { cadOnly: true, maxFiles: 40 })
+  const files = cad.length > 0 ? cad : walkFloorplanFiles(root, { maxFiles: 80 })
+  if (files.length === 0) return null
+  const ranked = [...files].sort(
+    (left, right) => rankFloorplanPath(left) - rankFloorplanPath(right) || left.localeCompare(right),
+  )
+  const absolute = ranked[0]!
+  return relative(root, absolute).split('\\').join('/') || absolute
+}
+
+/** Prefer imports/<id>/source/* when a prior partial import already registered the DWG. */
+function findImportSessionSourceRelativePath(workspaceRoot: string): string | null {
+  const importsRoot = join(workspaceRoot, 'imports')
+  if (!existsSync(importsRoot)) return null
+  let sessions: string[]
+  try {
+    sessions = readdirSync(importsRoot)
+  } catch {
+    return null
+  }
+  for (const session of sessions.sort()) {
+    const sourceDir = join(importsRoot, session, 'source')
+    if (!existsSync(sourceDir)) continue
+    const files = walkFloorplanFiles(sourceDir, { cadOnly: true, maxFiles: 10 })
+    if (files.length === 0) continue
+    return relative(workspaceRoot, files[0]!).split('\\').join('/')
+  }
+  return null
+}
+
+/** Search assistant WD, resolved WD, and parent of `.toolman/tasks/…` for drawings. */
+export function findFloorplanRelativePathForTask(task?: TaskPlanContext): string | null {
+  if (!task) return null
+  const roots: string[] = []
+  try {
+    const wd = resolveTaskToolWorkingDirectory(task)
+    if (wd?.trim()) roots.push(wd.trim())
+  } catch {
+    // ignore
+  }
+  const resolved =
+    typeof task.metadata?.resolvedWorkingDirectory === 'string'
+      ? task.metadata.resolvedWorkingDirectory.trim()
+      : ''
+  if (resolved) roots.push(resolved)
+  const workspaceRoot = task.workspaceRoot?.trim()
+  if (workspaceRoot) {
+    roots.push(workspaceRoot)
+    const parent = workspaceRoot.match(/^(.*)\/\.toolman\/tasks(?:\/|$)/)?.[1]
+    if (parent) roots.push(parent)
+  }
+  const seen = new Set<string>()
+  for (const root of roots) {
+    if (!root || seen.has(root) || !existsSync(root)) continue
+    seen.add(root)
+    const fromImport = findImportSessionSourceRelativePath(root)
+    const fromWalk = findFirstFloorplanRelativePath(root)
+    // Prefer project-root CAD; fall back to already-registered import source.
+    const rel =
+      fromWalk && rankFloorplanPath(join(root, fromWalk)) <= 1
+        ? fromWalk
+        : fromWalk || fromImport
+    if (rel) return rel
+  }
+  return null
+}

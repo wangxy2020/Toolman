@@ -3,4 +3,6 @@ export interface ResolveToolOptions {
   memoryEnabled?: boolean
   localKnowledgeEnabled?: boolean
   notesEnabled?: boolean
+  /** Offer macOS Computer Use tools (automation + allowComputerUse only). */
+  computerUseEnabled?: boolean
 }

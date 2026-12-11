@@ -2,19 +2,21 @@ import type { TaskTokenBudget, TaskTokenBudgetPreset } from './types.js'
 import { TaskTokenBudgetSchema } from './types.js'
 
 export const TASK_TOKEN_BUDGET_LOCAL = {
-  maxPlannerTokens: 32_000,
-  maxExecutorTokensPerStep: 16_000,
-  maxReflectionTokens: 8_000,
-  maxTotalTokens: 500_000,
-  maxSteps: 50,
+  /** Branch micro-plans should stay tiny; trunk SketchUp skips planner LLM. */
+  maxPlannerTokens: 8_000,
+  maxExecutorTokensPerStep: 8_000,
+  maxReflectionTokens: 2_000,
+  maxTotalTokens: 120_000,
+  maxSteps: 32,
 } as const
 
 export const TASK_TOKEN_BUDGET_NETWORK = {
-  maxPlannerTokens: 8_000,
-  maxExecutorTokensPerStep: 4_000,
-  maxReflectionTokens: 4_000,
-  maxTotalTokens: 120_000,
-  maxSteps: 30,
+  maxPlannerTokens: 4_000,
+  maxExecutorTokensPerStep: 2_000,
+  maxReflectionTokens: 2_000,
+  /** Hard stop for cloud runs — edits should not burn millions of tokens. */
+  maxTotalTokens: 60_000,
+  maxSteps: 24,
 } as const
 
 export function parseModelProviderId(modelId: string | undefined | null): string | null {

@@ -61,4 +61,20 @@ describe('message-panel-scroll', () => {
 
     expect(buildStreamScrollKey([base])).not.toBe(buildStreamScrollKey([longer]))
   })
+
+  it('freezes stream key after the message completes', () => {
+    const done = message({
+      id: 'm1',
+      status: 'completed',
+      contentBlocks: [{ type: 'text', text: 'a' }],
+    })
+    const rewritten = message({
+      id: 'm1',
+      status: 'completed',
+      contentBlocks: [{ type: 'text', text: 'abcd-much-longer' }],
+    })
+
+    expect(buildStreamScrollKey([done])).toBe(buildStreamScrollKey([rewritten]))
+  })
 })
+

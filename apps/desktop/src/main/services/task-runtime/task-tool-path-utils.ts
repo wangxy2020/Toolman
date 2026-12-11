@@ -1,8 +1,22 @@
 import { isAbsolute, resolve } from 'node:path'
 
+import { parseToolArgsJsonLenient } from '@toolman/shared'
+
 import { decodeMcpToolName } from '../mcp-tool-utils'
 
-const MCP_PATH_KEYS = ['path', 'filePath', 'file_path', 'outputPath', 'output_path', 'cwd', 'directory', 'dir'] as const
+const MCP_PATH_KEYS = [
+  'path',
+  'filePath',
+  'file_path',
+  'source_path',
+  'source_file',
+  'outputPath',
+  'output_path',
+  'cwd',
+  'directory',
+  'dir',
+  'project_path',
+] as const
 
 export function resolveTaskToolAbsolutePath(pathArg: string, workingDirectory: string): string {
   const trimmed = pathArg.trim()
@@ -19,13 +33,7 @@ export function absolutizeTaskMcpToolArgs(
   const mcpTarget = decodeMcpToolName(toolName)
   if (!mcpTarget) return argsJson
 
-  let args: Record<string, unknown>
-  try {
-    args = JSON.parse(argsJson) as Record<string, unknown>
-  } catch {
-    return argsJson
-  }
-
+  const args = parseToolArgsJsonLenient(argsJson)
   const next = { ...args }
   for (const key of MCP_PATH_KEYS) {
     const raw = next[key]

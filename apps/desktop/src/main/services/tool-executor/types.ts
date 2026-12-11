@@ -1,3 +1,5 @@
+import { parseToolArgsJsonLenient } from '@toolman/shared'
+
 import { FilesystemSandbox } from '../filesystem-sandbox.service'
 
 export interface ToolExecutionContext {
@@ -14,9 +16,5 @@ export function sandboxFor(context: ToolExecutionContext): FilesystemSandbox {
 }
 
 export function parseArgs(raw: string): Record<string, unknown> {
-  try {
-    return JSON.parse(raw) as Record<string, unknown>
-  } catch {
-    throw new Error('工具参数不是合法 JSON')
-  }
+  return parseToolArgsJsonLenient(raw)
 }

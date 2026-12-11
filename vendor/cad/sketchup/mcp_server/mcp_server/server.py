@@ -75,13 +75,18 @@ from mcp_server.tools.project_executor import (
     bridge_operation_for_component_instance,
     build_project_execution_plan,
     execute_project_execution_plan,
+    public_plan_result,
 )
 from mcp_server.tools.room_macro import execute_rectangular_room
 from mcp_server.tools.space_execute import (
     build_and_execute_rectangular_space as run_rectangular_space_pipeline,
     ensure_design_project,
+    project_space_payload as build_project_space_payload,
 )
 from mcp_server.tools.trace_executor import execute_bridge_operations
+from mcp_server.tools.organize_entities import (
+    organize_project_entities as organize_project_entities_impl,
+)
 from mcp_server.project_init import init_project
 from mcp_server.tools.import_pipeline import (
     extract_floorplan_source as extract_floorplan_source_file,
@@ -107,6 +112,7 @@ from mcp_server.tools.import_pipeline import (
     validate_import_source_constraints as validate_import_source_constraints_file,
 )
 from mcp_server.tools.render_brief import build_render_brief
+from mcp_server.tools.visual_compare import compare_floorplan_files
 from mcp_server.tools.export_tools import save_skp_model as save_skp_model_file
 from mcp_server.tools.trace_executor import (
     execute_bridge_operations,
@@ -992,30 +998,19 @@ def project_space_payload(
     depth: float,
     height: float,
 ) -> dict[str, Any]:
-    """Build a normalized rectangular design_model space payload."""
-    if space_type not in SPACE_TYPES:
-        raise ValueError(f"space_type must be one of: {', '.join(sorted(SPACE_TYPES))}")
-    if width <= 0 or depth <= 0 or height <= 0:
-        raise ValueError("space width, depth, and height must be positive.")
+    """Build a normalized rectangular design_model space payload.
 
-    minimum = [float(origin_x), float(origin_y), float(origin_z)]
-    maximum = [
-        float(origin_x) + float(width),
-        float(origin_y) + float(depth),
-        float(origin_z) + float(height),
-    ]
-    return {
-        "type": space_type,
-        "bounds": {
-            "min": minimum,
-            "max": maximum,
-        },
-        "center": [
-            minimum[0] + float(width) / 2,
-            minimum[1] + float(depth) / 2,
-            minimum[2] + float(height) / 2,
-        ],
-    }
+    Accepts aliases like living → living_room via normalize_space_type.
+    """
+    return build_project_space_payload(
+        space_type=space_type,
+        origin_x=origin_x,
+        origin_y=origin_y,
+        origin_z=origin_z,
+        width=width,
+        depth=depth,
+        height=height,
+    )
 
 
 def component_manifest_insertion_offset(
@@ -2412,14 +2407,15 @@ async def build_and_execute_rectangular_space(
     origin_y: float = 0,
     origin_z: float = 0,
     space_id: str = "living_room",
-    space_type: str = "living",
+    space_type: str = "living_room",
     wall_thickness: float = 120,
-    clean_before_execute: bool = False,
+    clean_before_execute: bool = True,
 ) -> TextContent:
-    """Preferred room path: ensure design_model → write space → execute_project_model.
+    """Preferred room path: ensure design_model → write space → execute room shell only.
 
     Use this for living/bedroom shells when a project directory is available.
-    Faster and more stable than many create_wall calls.
+    Does not hydrate source_interpretation / leftover CAD walls into SketchUp.
+    space_type must match design_model enum (e.g. living_room, not living).
     """
     try:
         result = run_rectangular_space_pipeline(
@@ -2536,6 +2532,50 @@ async def set_project_space(
         )
     except Exception as e:
         return TextContent(type="text", text=f"Project space failed: {str(e)}")
+
+
+@mcp.tool()
+async def organize_project_entities(
+    project_path: str,
+    scheme: str = "by_category",
+    max_depth: int = 3,
+    include_structure: bool = True,
+    force: bool = False,
+    dry_run: bool = False,
+    use_scene_fallback: bool = True,
+) -> TextContent:
+    """Group model entities into Outliner folders by type (max 3 levels).
+
+    Default hierarchy (by_category):
+      L1 大类（01_结构 / 02_门窗 / 03_家具 / …）
+      L2 种类（墙体、组件、灯具…）
+      L3 细类/type（sofa、door…）
+
+    Other schemes: by_layer, by_space. Run after execute_project_model.
+    Each level is a SketchUp Group so later ops can target a folder.
+    """
+    try:
+        if scheme not in {"by_category", "by_layer", "by_space"}:
+            return TextContent(
+                type="text",
+                text="Error: scheme must be by_category, by_layer, or by_space",
+            )
+        depth = max(1, min(int(max_depth), 3))
+        result = organize_project_entities_impl(
+            project_path,
+            scheme=scheme,  # type: ignore[arg-type]
+            max_depth=depth,
+            include_structure=include_structure,
+            force=force,
+            dry_run=dry_run,
+            use_scene_fallback=use_scene_fallback,
+        )
+        return TextContent(
+            type="text",
+            text=json.dumps(result, ensure_ascii=False, indent=2),
+        )
+    except Exception as e:
+        return TextContent(type="text", text=f"Organize entities failed: {str(e)}")
 
 
 @mcp.tool()
@@ -2682,12 +2722,21 @@ async def create_rectangular_room(
     height: float,
     thickness: float = 120.0,
     name: str = "Room",
-    alignment: str = "center",
+    alignment: str = "inner",
+    include_door: bool = False,
+    include_window: bool = False,
+    door_width: float = 900.0,
+    door_height: float = 2100.0,
+    window_width: float = 1200.0,
+    window_height: float = 1200.0,
+    window_sill: float = 900.0,
 ) -> TextContent:
     """Create a rectangular room shell (4 walls) in one batch when possible.
 
     Prefer this over four separate create_wall calls for empty rooms.
-    Coordinates are mm, Z-up. origin is the south-west corner on the floor.
+    Coordinates are mm, Z-up. origin is the south-west outer corner on the floor.
+    Walls use inner alignment with butt-joined corners (not centerline gaps).
+    Set include_door / include_window to cut a south door and/or north window.
     """
     try:
         result = execute_rectangular_room(
@@ -2700,6 +2749,13 @@ async def create_rectangular_room(
             thickness=thickness,
             name=name,
             alignment=alignment,
+            include_door=include_door,
+            include_window=include_window,
+            door_width=door_width,
+            door_height=door_height,
+            window_width=window_width,
+            window_height=window_height,
+            window_sill=window_sill,
         )
         if result.get("status") != "success":
             return TextContent(
@@ -3210,6 +3266,36 @@ async def capture_project_snapshot(
 
 
 @mcp.tool()
+async def compare_floorplan_to_screenshot(
+    drawing_path: str,
+    screenshot_path: str,
+) -> TextContent:
+    """Lightweight L5 check: floorplan drawing vs SketchUp screenshot.
+
+    Uses edge density / aspect / grid overlap only — not a heavy CV model.
+    Failures should soft-fail the task; still recommend human review.
+    """
+    try:
+        report = compare_floorplan_files(drawing_path, screenshot_path)
+        return TextContent(
+            type="text",
+            text=json.dumps(report, ensure_ascii=False),
+        )
+    except Exception as error:
+        return TextContent(
+            type="text",
+            text=json.dumps(
+                {
+                    "status": "visual_compare_failed",
+                    "passed": False,
+                    "error": str(error),
+                },
+                ensure_ascii=False,
+            ),
+        )
+
+
+@mcp.tool()
 async def prepare_render_brief(
     project_path: str,
     render_goal: str,
@@ -3628,25 +3714,32 @@ async def cleanup_model(
 @mcp.tool()
 async def create_door(
     wall_id: str,
-    position_x: float,
+    position_x: float = 1000,
     position_y: float = 0,
     width: float = 900,
     height: float = 2100,
     swing_direction: str = "left",
+    offset: float | None = None,
+    left_offset: float | None = None,
 ) -> TextContent:
     """Create a door in a SketchUp wall with frame and swing panel.
 
     Args:
         wall_id: Entity ID of the wall to place door in
-        position_x: Position along the wall from start in mm
+        position_x: Position along the wall from start in mm (default 1000)
         position_y: Position from wall face in mm (default 0)
         width: Door width in mm (default 900mm)
         height: Door height in mm (default 2100mm)
         swing_direction: "left" or "right" swing
+        offset / left_offset: Aliases for position_x when agents omit it
 
     Returns:
         JSON string with entity_id and spatial_delta of created door.
     """
+    along = next(
+        (float(v) for v in (left_offset, offset, position_x) if v is not None),
+        1000.0,
+    )
     bridge = SocketBridge()
     try:
         bridge.connect()
@@ -3657,7 +3750,7 @@ async def create_door(
                 "operation_type": "create_door",
                 "payload": {
                     "wall_id": wall_id,
-                    "position_x": position_x,
+                    "position_x": along,
                     "position_y": position_y,
                     "width": width,
                     "height": height,
@@ -3677,25 +3770,32 @@ async def create_door(
 @mcp.tool()
 async def create_window(
     wall_id: str,
-    position_x: float,
+    position_x: float = 1000,
     position_y: float = 0,
     width: float = 1200,
     height: float = 1000,
     sill_height: float = 900,
+    offset: float | None = None,
+    left_offset: float | None = None,
 ) -> TextContent:
     """Create a window in a SketchUp wall with frame and glass.
 
     Args:
         wall_id: Entity ID of the wall to place window in
-        position_x: Position along the wall from start in mm
+        position_x: Position along the wall from start in mm (default 1000)
         position_y: Position from wall face in mm (default 0)
         width: Window width in mm (default 1200mm)
         height: Window height in mm (default 1000mm)
         sill_height: Height from floor to windowsill in mm (default 900mm)
+        offset / left_offset: Aliases for position_x when agents omit it
 
     Returns:
         JSON string with entity_id and spatial_delta of created window.
     """
+    along = next(
+        (float(v) for v in (left_offset, offset, position_x) if v is not None),
+        1000.0,
+    )
     bridge = SocketBridge()
     try:
         bridge.connect()
@@ -3706,7 +3806,7 @@ async def create_window(
                 "operation_type": "create_window",
                 "payload": {
                     "wall_id": wall_id,
-                    "position_x": position_x,
+                    "position_x": along,
                     "position_y": position_y,
                     "width": width,
                     "height": height,
@@ -4625,7 +4725,7 @@ async def plan_project_execution(
         )
         return TextContent(
             type="text",
-            text=json.dumps(plan, ensure_ascii=False, indent=2),
+            text=json.dumps(public_plan_result(plan), ensure_ascii=False, indent=2),
         )
     except Exception as e:
         return TextContent(type="text", text=f"Project execution failed: {str(e)}")
@@ -4636,7 +4736,7 @@ async def execute_project_model(
     project_path: str,
     stop_on_error: bool = True,
     allow_partial: bool = False,
-    clean_before_execute: bool = False,
+    clean_before_execute: bool = True,
     clean_scope: str = "managed",
     include_spaces: bool = True,
     include_walls: bool = True,
@@ -5139,6 +5239,126 @@ async def get_warehouse_model_info(warehouse_url: str) -> TextContent:
 
     info = get_model_info_from_url(warehouse_url)
     return TextContent(type="text", text=str(info))
+
+
+@mcp.tool()
+async def query_entities(
+    entity_type: str | None = None,
+    layer: str | None = None,
+    name_contains: str | None = None,
+    limit: int = 100,
+    recursive: bool = True,
+    include_components: bool = False,
+) -> TextContent:
+    """Query scene entities with optional filters (layer / type / name substring)."""
+    from mcp_server.tools.entity_ops import dumps_result, query_entities as _query
+
+    try:
+        result = _query(
+            entity_type=entity_type,
+            layer=layer,
+            name_contains=name_contains,
+            limit=limit,
+            recursive=recursive,
+            include_components=include_components,
+        )
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return TextContent(type="text", text=f"Error: {exc}")
+
+
+@mcp.tool()
+async def resolve_entities(
+    name: str | None = None,
+    name_regex: str | None = None,
+    outliner_path: str | None = None,
+    limit: int = 50,
+    include_components: bool = True,
+) -> TextContent:
+    """Resolve entity IDs by name / regex / Outliner path (searches groups; optionally component defs)."""
+    from mcp_server.tools.entity_ops import dumps_result, resolve_entities as _resolve
+
+    try:
+        result = _resolve(
+            name=name,
+            name_regex=name_regex,
+            outliner_path=outliner_path,
+            limit=limit,
+            include_components=include_components,
+        )
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return TextContent(type="text", text=f"Error: {exc}")
+
+
+@mcp.tool()
+async def rename_entity(
+    name: str,
+    entity_ids: list[str] | None = None,
+    entity_id: str | None = None,
+    rename_definition: bool = False,
+) -> TextContent:
+    """Rename a group/component instance by entity id(s)."""
+    from mcp_server.tools.entity_ops import dumps_result, rename_entity as _rename
+
+    ids = list(entity_ids or [])
+    if entity_id and entity_id not in ids:
+        ids.insert(0, entity_id)
+    if not ids:
+        return TextContent(type="text", text="Error: entity_ids or entity_id required")
+    try:
+        result = _rename(entity_ids=ids, name=name, rename_definition=rename_definition)
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return TextContent(type="text", text=f"Error: {exc}")
+
+
+@mcp.tool()
+async def delete_entity(entity_ids: list[str]) -> TextContent:
+    """Delete entities by id."""
+    from mcp_server.tools.entity_ops import dumps_result, delete_entity as _delete
+
+    try:
+        result = _delete(entity_ids=entity_ids)
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return TextContent(type="text", text=f"Error: {exc}")
+
+
+@mcp.tool()
+async def set_layer(entity_ids: list[str], layer: str) -> TextContent:
+    """Assign entities to a layer/tag (creates the layer if missing)."""
+    from mcp_server.tools.entity_ops import dumps_result, set_layer as _set_layer
+
+    try:
+        result = _set_layer(entity_ids=entity_ids, layer=layer)
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return TextContent(type="text", text=f"Error: {exc}")
+
+
+@mcp.tool()
+async def create_group(entity_ids: list[str], name: str | None = None) -> TextContent:
+    """Group existing entities under a named group."""
+    from mcp_server.tools.entity_ops import create_group as _group, dumps_result
+
+    try:
+        result = _group(entity_ids=entity_ids, name=name)
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return TextContent(type="text", text=f"Error: {exc}")
+
+
+@mcp.tool()
+async def measure_clearance(entity_id_a: str, entity_id_b: str) -> TextContent:
+    """Measure axis-aligned clearance (mm) between two entity bounding boxes."""
+    from mcp_server.tools.entity_ops import dumps_result, measure_clearance as _measure
+
+    try:
+        result = _measure(entity_id_a=entity_id_a, entity_id_b=entity_id_b)
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return TextContent(type="text", text=f"Error: {exc}")
 
 
 @mcp.tool()

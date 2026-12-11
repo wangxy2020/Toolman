@@ -2,10 +2,12 @@ import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } fr
 import {
   IpcChannel,
   resolveAssistantLibTeachingRuntime,
+  resolveLongTaskAttachment,
   type Assistant,
   type ContentBlock,
   type Message,
   type Provider,
+  type TaskStatus,
 } from '@toolman/shared'
 import { resolveEffectiveChatModelIds } from './model-utils'
 import { getBlocksText } from './message-utils'
@@ -144,7 +146,10 @@ export function useChatSend(
   )
 
   const sendMessage = useCallback(
-    async (contentBlocks: ContentBlock[], options?: { enableTools?: boolean }) => {
+    async (
+      contentBlocks: ContentBlock[],
+      options?: { enableTools?: boolean; taskId?: string; longTask?: boolean },
+    ) => {
       const text = getBlocksText(contentBlocks)
       const hasImages = contentBlocks.some((block) => block.type === 'image')
       const hasFiles = contentBlocks.some((block) => block.type === 'file')
@@ -200,11 +205,55 @@ export function useChatSend(
       )
 
       const baseOptions = buildSendOptionsForSession(contentBlocks)
+
+      let taskId = options?.taskId
+      const priorAssistant = [...messages].reverse().find((message) => message.role === 'assistant')
+      const priorAssistantText = priorAssistant
+        ? getBlocksText(priorAssistant.contentBlocks)
+        : undefined
+      const hasSketchUpMcp = (sendAssistant?.parameters?.mcpServerIds ?? []).some((id) =>
+        /sketchup/i.test(String(id)),
+      )
+      const workspaceId = session.activeSession?.workspaceId
+      const sessionId = session.activeSessionId
+      let activeTask: { id: string; status: TaskStatus } | null = null
+      if (workspaceId && sessionId) {
+        const { getSessionLongTask } = await import('./long-task-ensure')
+        const existing = await getSessionLongTask(workspaceId, sessionId)
+        if (existing) activeTask = { id: existing.id, status: existing.status }
+      }
+      const attachment = resolveLongTaskAttachment({
+        userText: text,
+        priorAssistantText,
+        hasSketchUpMcp,
+        autonomousMode: Boolean(sendAssistant?.parameters?.autonomousMode),
+        longTaskFlag: options?.longTask === true,
+        explicitTaskId: taskId,
+        activeTask,
+      })
+
+      if (!taskId && attachment.attach && workspaceId && sessionId) {
+        const { ensureLongTaskForSession } = await import('./long-task-ensure')
+        taskId =
+          (await ensureLongTaskForSession({
+            workspaceId,
+            sessionId,
+            assistantId: sendAssistant?.id,
+            title: text.trim().slice(0, 80) || '长任务',
+            goal: attachment.goal || undefined,
+            reuseSessionTask: attachment.reuseSessionTask,
+            preferTaskId: attachment.preferExistingTaskId,
+          })) ??
+          attachment.preferExistingTaskId ??
+          undefined
+      }
+
       // Keep course kbIds from buildSendOptions — do not overwrite with the
       // shared classroom agent's global knowledge bases.
       await sendNewUserMessage(ctx, contentBlocks, {
         ...baseOptions,
         enableTools,
+        ...(taskId ? { taskId } : {}),
       })
     },
     [

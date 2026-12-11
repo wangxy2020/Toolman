@@ -35,6 +35,15 @@ function fromContentBlocks(json: string, plain: string | null): string {
   }
 }
 
+function parseContentBlocks(json: string): ContentBlock[] | undefined {
+  try {
+    const parsed = JSON.parse(json) as unknown
+    return Array.isArray(parsed) ? (parsed as ContentBlock[]) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function toMessage(row: MessageRow): PersistedChatMessage {
   return {
     id: row.id,
@@ -42,6 +51,7 @@ function toMessage(row: MessageRow): PersistedChatMessage {
     role: row.role,
     content: fromContentBlocks(row.contentBlocksJson, row.content),
     timestamp: row.createdAt.getTime(),
+    contentBlocks: parseContentBlocks(row.contentBlocksJson),
   }
 }
 

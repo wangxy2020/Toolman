@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IconCheck, IconChevronRight } from '../../components/icons'
 import { parseToolResult, summarizeToolResult } from './parse-tool-result'
 import {
@@ -29,8 +29,12 @@ function SimpleToolCard({
   const summary =
     status === 'done' && result.trim() ? summarizeToolResult(parsed, result) : null
   const detail = meta.buildCommand(args)
-  // Always start collapsed so long tool/KB output does not expand the thinking stream.
+  // Running tools stay expanded for a one-line summary; others start collapsed.
   const [collapsed, setCollapsed] = useState(defaultCollapsed ?? true)
+  useEffect(() => {
+    if (status === 'running') setCollapsed(false)
+    else if (defaultCollapsed !== false) setCollapsed(true)
+  }, [status, defaultCollapsed])
   const hasResult = result.trim().length > 0
 
   return (
@@ -152,8 +156,12 @@ function CommandToolCard({ name, arguments: argsRaw, result, status, defaultColl
     status === 'done' && result.trim()
       ? summarizeToolResult(parsed, result)
       : null
-  // Command cards used to auto-expand while running and stay open after done.
+  // Command cards expand while running for a live summary.
   const [collapsed, setCollapsed] = useState(defaultCollapsed ?? true)
+  useEffect(() => {
+    if (status === 'running') setCollapsed(false)
+    else if (defaultCollapsed !== false) setCollapsed(true)
+  }, [status, defaultCollapsed])
   const hasResult = result.trim().length > 0
 
   return (

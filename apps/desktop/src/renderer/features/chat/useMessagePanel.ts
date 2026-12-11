@@ -117,8 +117,13 @@ export function useMessagePanel({
   } | null>(null)
   const lastMessageScrollKeyRef = useRef<string | null>(null)
 
+  const lastMessagesLengthRef = useRef(0)
+
   useLayoutEffect(() => {
     if (loading || messages.length === 0) return
+    // Only auto-jump when the list gains messages — not when callback identity churns.
+    if (messages.length === lastMessagesLengthRef.current) return
+    lastMessagesLengthRef.current = messages.length
 
     const scroll = () => scrollMessagesToBottom('auto')
     scroll()
@@ -131,15 +136,21 @@ export function useMessagePanel({
     lastMessageScrollKeyRef.current = messagePanelScrollKey
 
     const hasStreaming = messages.some((message) => message.status === 'streaming')
+    // Completed/failed turns: one smooth settle, then stop. Never keep chasing the bottom.
     scrollMessagesToBottom(hasStreaming || sending ? 'auto' : 'smooth')
-  }, [messagePanelScrollKey, sending, loading, messages.length, messages, scrollMessagesToBottom])
+  }, [messagePanelScrollKey, sending, loading, messages.length, scrollMessagesToBottom])
 
   useLayoutEffect(() => {
     if (loading || messages.length === 0) return
     const tail = messages[messages.length - 1]
     if (!tail || tail.status !== 'streaming') return
 
-    scrollMessagesToBottom('auto', { onlyIfNearBottom: true })
+    // Throttle stick-to-bottom while long-task progress / thinking grows,
+    // so the list does not jitter on every step line. Never runs after stream ends.
+    const timer = window.setTimeout(() => {
+      scrollMessagesToBottom('auto', { onlyIfNearBottom: true })
+    }, 200)
+    return () => window.clearTimeout(timer)
   }, [streamScrollKey, loading, messages.length, scrollMessagesToBottom])
 
   const handleTranslateMessage = useCallback(

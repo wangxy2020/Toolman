@@ -15,6 +15,7 @@ export const agentZhCN = {
   optional: '可选',
   tabs: {
     basic: '基础设置',
+    planning: '规划/反思',
     prompt: '提示词设置',
     permission: '权限模式',
     tools: '工具集成',
@@ -29,6 +30,10 @@ export const agentZhCN = {
       '课堂智能体的默认模型。所有课程对话共用该模型，与智能体页顶栏一致。',
     modelHintCreate: '选择智能体使用的默认模型',
     groupModelLocked: '群组共享智能体的模型由共享者决定',
+    plannerModel: '规划/反思模型',
+    plannerModelHint:
+      '长任务中用于规划与反思的模型；留空则与基础设置中的主模型相同。可选用本地模型以避免云端余额不足。',
+    plannerModelSameAsMain: '与主模型相同',
     workingDirectory: '工作目录',
     workingDirectoryUnset: '未设置工作目录',
     workingDirectoryDefault: '未指定时将自动创建默认工作目录',
@@ -102,6 +107,7 @@ export const agentZhCN = {
       'brave-search': 'Brave Search 官方 MCP（需 API Key）',
       'docx-mcp-server': 'Word（优先 .docx）读写、批注、修订与排版（内置）',
       'excel-mcp-server': 'Excel（优先 .xlsx）审核、改格与高亮（内置，非整簿位级无损）',
+      'sketchup-mcp-server': 'SketchUp 建模（需 SketchUp + SuBridge + uv）',
       dify: '检索 Dify 知识库',
       hub: '聚合所有 MCP 工具',
       'local-db': '访问本地 PostgreSQL 数据库',
@@ -165,6 +171,7 @@ export const agentEn = {
   optional: 'Optional',
   tabs: {
     basic: 'Basic',
+    planning: 'Plan / Reflect',
     prompt: 'Prompt',
     permission: 'Permissions',
     tools: 'Tools',
@@ -179,6 +186,10 @@ export const agentEn = {
       'Default model for the classroom agent. All course chats share this model, matching the agent-page breadcrumb.',
     modelHintCreate: 'Default model for this agent',
     groupModelLocked: 'Model for shared group agents is set by the sharer',
+    plannerModel: 'Planner / reflection model',
+    plannerModelHint:
+      'Used for long-task planning and reflection. Leave empty to follow the main model in Basic. Prefer a local model if cloud quota is low.',
+    plannerModelSameAsMain: 'Same as main model',
     workingDirectory: 'Working directory',
     workingDirectoryUnset: 'No working directory set',
     workingDirectoryDefault: 'A default directory will be created if unset',
@@ -254,6 +265,7 @@ export const agentEn = {
       'brave-search': 'Brave Search official MCP (API key required)',
       'docx-mcp-server': 'Word (.docx first) read/write, comments, revisions (bundled)',
       'excel-mcp-server': 'Excel (.xlsx first) review, cell edits, highlights (built-in)',
+      'sketchup-mcp-server': 'SketchUp modeling (requires SketchUp + SuBridge + uv)',
       dify: 'Query Dify knowledge bases',
       hub: 'Aggregate all MCP tools',
       'local-db': 'Access local PostgreSQL',

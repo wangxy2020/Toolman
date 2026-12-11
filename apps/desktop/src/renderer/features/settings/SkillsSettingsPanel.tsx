@@ -82,26 +82,28 @@ export function SkillsSettingsPanel() {
           <div className="tm-mcp-server-list">
             {sortedSkills.map((skill) => (
               <div key={skill.id} className="tm-mcp-server-card">
-                <div className="tm-mcp-server-main">
+                <div className="tm-mcp-server-top">
                   <div className="tm-mcp-server-head">
                     <span className="tm-mcp-server-name">{skill.name}</span>
                     {skill.builtin ? (
                       <span className="tm-skill-badge">{t('settings.skills.builtinBadge')}</span>
                     ) : null}
                   </div>
-                  <div className="tm-mcp-server-desc">{resolveSkillDescription(skill, t)}</div>
+                  <div className="tm-mcp-server-actions">
+                    {!skill.builtin ? (
+                      <button
+                        type="button"
+                        className="tm-provider-icon-btn tm-provider-icon-btn--danger"
+                        title={t('settings.skills.delete.title')}
+                        onClick={() => void handleDelete(skill)}
+                      >
+                        <IconMinus size={14} />
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="tm-mcp-server-actions">
-                  {!skill.builtin ? (
-                    <button
-                      type="button"
-                      className="tm-provider-icon-btn tm-provider-icon-btn--danger"
-                      title={t('settings.skills.delete.title')}
-                      onClick={() => void handleDelete(skill)}
-                    >
-                      <IconMinus size={14} />
-                    </button>
-                  ) : null}
+                <div className="tm-mcp-server-body">
+                  <div className="tm-mcp-server-desc">{resolveSkillDescription(skill, t)}</div>
                 </div>
               </div>
             ))}

@@ -2,6 +2,8 @@ import { createModelGateway, ProviderError } from '@toolman/model-gateway'
 
 import {
   TaskPlanInputSchema,
+  isBranchOnlyEditMetadata,
+  isTaskBudgetExhausted,
   parseTaskPlanFromText,
   type AgentTask,
   type TaskPlan,
@@ -23,6 +25,15 @@ import { runTaskExecutor } from '../executor/executor.service'
 import { buildPlannerSystemPrompt, buildPlannerUserPrompt } from './planner-prompt'
 import { countExecutablePlanSteps, taskPlanToStepRecords } from './plan-to-steps'
 import { ensureExecutableTaskPlan } from './plan-repair'
+import {
+  looksLikeSketchUpConfirmUtterance,
+  looksLikeSketchUpFloorplanParseOnlyGoal,
+} from './plan-repair-goals'
+import {
+  buildCanonicalFloorplanParsePlan,
+  buildConfirmedFloorplanExecutePlan,
+} from './plan-repair-sketchup'
+import { tryMatchSketchUpBranchEditMacro } from '../branch-edit-macros'
 
 const gateway = createModelGateway()
 
@@ -79,6 +90,94 @@ async function callPlannerModelWithId(
   modelId: string,
   options: TaskPlannerOptions,
 ): Promise<{ plan: TaskPlan; task: AgentTask }> {
+  if (isTaskBudgetExhausted(task.budget)) {
+    throw new PlannerError('Token 预算已耗尽，无法继续规划', 'INVALID_STATE')
+  }
+
+  const branchOnly = isBranchOnlyEditMetadata(task.metadata)
+  const macroApplied = task.metadata?.branchMacroApplied === true
+  const goal = task.goal?.trim() || task.title
+
+  // Safety net: even if prepare did not stamp branchMacroApplied (new trunk goal),
+  // still prefer deterministic macros over weak local LLM inventing room tools.
+  if (!macroApplied) {
+    const liveMacro = tryMatchSketchUpBranchEditMacro(goal)
+    if (liveMacro?.steps.length) {
+      const plan: TaskPlan = {
+        goal,
+        summary: liveMacro.summary,
+        steps: liveMacro.steps,
+      }
+      logStructured(
+        'task-runtime',
+        'info',
+        `task planning skipped (live macro ${liveMacro.intent}): ${task.id} steps=${plan.steps.length}`,
+      )
+      return { plan, task }
+    }
+  }
+
+  // Deterministic branch macro already appended pending tool steps — skip LLM.
+  if (macroApplied) {
+    const pending = task.history.filter(
+      (step) =>
+        step.kind === 'tool' &&
+        step.status === 'pending' &&
+        typeof step.input?.toolName === 'string' &&
+        step.input.toolName.trim(),
+    )
+    if (pending.length > 0) {
+      const plan: TaskPlan = {
+        goal,
+        summary:
+          typeof task.metadata?.branchMacroSummary === 'string'
+            ? task.metadata.branchMacroSummary
+            : '分支宏步骤（跳过规划）',
+        steps: pending.map((step) => ({
+          kind: 'tool' as const,
+          title: step.title,
+          description: step.description,
+          tool: {
+            toolName: String(step.input?.toolName ?? ''),
+            argsJson:
+              typeof step.input?.argsJson === 'string' ? step.input.argsJson : '{}',
+          },
+        })),
+      }
+      logStructured(
+        'task-runtime',
+        'info',
+        `task planning skipped (branch macro): ${task.id} steps=${plan.steps.length}`,
+      )
+      return { plan, task }
+    }
+  }
+
+  // "确认" after a report must model. The pasted report contains 图纸/解析 and
+  // would otherwise be classified as another recognition pass.
+  if (!branchOnly && looksLikeSketchUpConfirmUtterance(goal || task.title)) {
+    const plan = buildConfirmedFloorplanExecutePlan(goal)
+    logStructured(
+      'task-runtime',
+      'info',
+      `task planning skipped (floorplan confirm): ${task.id} steps=${plan.steps.length}`,
+    )
+    return { plan, task }
+  }
+
+  // Local planners emit the recognition script as JSON and break on regex escapes.
+  // Parse-only goals run the canonical parser directly.
+  if (!branchOnly && looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
+    const plan = buildCanonicalFloorplanParsePlan(goal)
+    logStructured(
+      'task-runtime',
+      'info',
+      `task planning skipped (floorplan parse): ${task.id} steps=${plan.steps.length}`,
+    )
+    return { plan, task }
+  }
+
+  // SketchUp and all other domains: LLM decides steps (no fixed P1–P8 template).
   const { providerId, model } = parseModelId(modelId)
   const providerConfig = getProviderConfig(providerId)
   if (!providerConfig) {
@@ -92,8 +191,10 @@ async function callPlannerModelWithId(
       { role: 'user', content: buildPlannerUserPrompt(task) },
     ],
     temperature: 0.2,
-    maxTokens: Math.min(task.budget.maxPlannerTokens, 4096),
+    maxTokens: Math.min(task.budget.maxPlannerTokens, branchOnly ? 768 : 2048),
     signal: options.signal,
+    // Local thinking models must not burn context on chain-of-thought for JSON plans.
+    ...(providerConfig.type === 'ollama' ? { extraBody: { think: false } } : {}),
   })
 
   let plan: TaskPlan
@@ -102,6 +203,10 @@ async function callPlannerModelWithId(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     throw new PlannerError(`规划结果解析失败：${message}`, 'PLAN_PARSE_FAILED')
+  }
+
+  if (branchOnly && plan.steps.length > 3) {
+    plan = { ...plan, steps: plan.steps.slice(0, 3) }
   }
 
   if (plan.steps.length > task.budget.maxSteps) {
@@ -200,14 +305,42 @@ export async function runTaskPlanner(input: unknown, options: TaskPlannerOptions
     logStructured('task-runtime', 'info', `task planning started: ${plannedTask.id}`)
 
     const planned = await callPlannerModel(plannedTask, options)
-    const stepRecords = taskPlanToStepRecords(planned.plan, planned.task)
-    plannedTask = replaceTaskPendingSteps(planned.task.id, stepRecords)
-    plannedTask = updateAgentTaskRecord(plannedTask.id, { status: 'pending' })
+    const branchOnly = isBranchOnlyEditMetadata(planned.task.metadata)
+    const macroApplied = planned.task.metadata?.branchMacroApplied === true
+    const pendingMacroSteps =
+      macroApplied &&
+      planned.task.history.some(
+        (step) => step.kind === 'tool' && step.status === 'pending',
+      )
+
+    // Macro path: pending branch steps already on the task — do not replace with trunk.
+    if (!pendingMacroSteps) {
+      const stepRecords = taskPlanToStepRecords(planned.plan, planned.task, {
+        lane: branchOnly ? 'branch' : 'trunk',
+      })
+      plannedTask = replaceTaskPendingSteps(planned.task.id, stepRecords)
+    } else {
+      plannedTask = planned.task
+    }
+
+    // Prefer executing once tool steps exist so UI does not linger on "待规划" (pending).
+    const nextStatus =
+      countExecutablePlanSteps(planned.plan) > 0 || pendingMacroSteps
+        ? ('executing' as const)
+        : ('pending' as const)
+    const metadata = { ...(plannedTask.metadata ?? {}) }
+    if (branchOnly || macroApplied) {
+      delete metadata.branchOnlyEdit
+    }
+    plannedTask = updateAgentTaskRecord(plannedTask.id, {
+      status: nextStatus,
+      metadata,
+    })
 
     logStructured(
       'task-runtime',
       'info',
-      `task planning completed: ${plannedTask.id} steps=${stepRecords.length} executable=${countExecutablePlanSteps(planned.plan)}`,
+      `task planning completed: ${plannedTask.id} lane=${branchOnly || macroApplied ? 'branch' : 'trunk'} steps=${planned.plan.steps.length} executable=${countExecutablePlanSteps(planned.plan)} status=${nextStatus}${macroApplied ? ' macro=1' : ''}`,
     )
   } catch (error) {
     if (error instanceof ProviderError) {

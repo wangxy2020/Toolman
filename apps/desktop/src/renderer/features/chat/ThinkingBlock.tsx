@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IconChevronRight, IconThinking } from '../../components/icons'
 import { ThinkingHeartbeat } from './ThinkingHeartbeat'
 
@@ -7,6 +7,9 @@ interface Props {
   defaultCollapsed?: boolean
   active?: boolean
   durationSeconds?: number
+  /** Long-task step log: keep open while streaming so users see progress. */
+  preferExpanded?: boolean
+  title?: string
 }
 
 export function ThinkingBlock({
@@ -14,8 +17,15 @@ export function ThinkingBlock({
   defaultCollapsed = true,
   active = false,
   durationSeconds = 0,
+  preferExpanded = false,
+  title = '思考过程',
 }: Props) {
-  const [collapsed, setCollapsed] = useState(defaultCollapsed)
+  const [collapsed, setCollapsed] = useState(preferExpanded ? false : defaultCollapsed)
+
+  useEffect(() => {
+    if (preferExpanded && active) setCollapsed(false)
+  }, [preferExpanded, active])
+
   if (!text.trim()) return null
 
   const showDuration = active || durationSeconds > 0
@@ -26,6 +36,7 @@ export function ThinkingBlock({
         'tm-thinking-block',
         collapsed ? 'tm-thinking-block--collapsed' : '',
         active ? 'tm-thinking-block--active' : '',
+        preferExpanded ? 'tm-thinking-block--task-progress' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -35,7 +46,7 @@ export function ThinkingBlock({
         className="tm-thinking-block-head"
         onClick={() => setCollapsed((value) => !value)}
         aria-expanded={!collapsed}
-        title={collapsed ? '展开思考过程' : '折叠思考过程'}
+        title={collapsed ? `展开${title}` : `折叠${title}`}
       >
         <IconChevronRight
           className={['tm-thinking-block-chevron', collapsed ? '' : 'tm-thinking-block-chevron--open'].join(
@@ -45,7 +56,7 @@ export function ThinkingBlock({
         <span className="tm-thinking-block-icon" aria-hidden="true">
           <IconThinking size={14} className={active ? 'tm-thinking-icon--active' : undefined} />
         </span>
-        <span className="tm-thinking-block-title">思考过程</span>
+        <span className="tm-thinking-block-title">{title}</span>
         {showDuration ? (
           <span className="tm-thinking-block-duration">{durationSeconds}s</span>
         ) : null}

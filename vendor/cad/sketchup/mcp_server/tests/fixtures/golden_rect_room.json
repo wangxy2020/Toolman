@@ -1,0 +1,56 @@
+{
+  "name": "golden_rect_room",
+  "expected": {
+    "wall_count": 4,
+    "min_face_count": 1,
+    "max_face_count": 1,
+    "area_mm2_min": 11000000,
+    "area_mm2_max": 13000000,
+    "opening_hosts": ["wall_south", "wall_north"],
+    "opening_count": 2
+  },
+  "walls": {
+    "wall_south": {
+      "path": [[0, 0, 0], [4000, 0, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_east": {
+      "path": [[4000, 0, 0], [4000, 3000, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_north": {
+      "path": [[4000, 3000, 0], [0, 3000, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_west": {
+      "path": [[0, 3000, 0], [0, 0, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    }
+  },
+  "openings": {
+    "door_south": {
+      "type": "door",
+      "host_wall": "wall_south",
+      "offset": 1500,
+      "width": 900,
+      "height": 2100,
+      "sill_height": 0
+    },
+    "window_north": {
+      "type": "window",
+      "host_wall": "wall_north",
+      "offset": 1200,
+      "width": 1500,
+      "height": 1400,
+      "sill_height": 900
+    }
+  }
+}

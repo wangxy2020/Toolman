@@ -71,11 +71,19 @@ export function markStepRunning(task: AgentTask, step: TaskStepRecord): AgentTas
   return updated
 }
 
+const MAX_STEP_OUTPUT_CHARS = 1200
+
+function truncateStepOutput(output: string): string {
+  const text = output ?? ''
+  if (text.length <= MAX_STEP_OUTPUT_CHARS) return text
+  return `${text.slice(0, MAX_STEP_OUTPUT_CHARS)}\n…（已截断，原文 ${text.length} 字；完整结果见任务日志）`
+}
+
 export function markStepCompleted(task: AgentTask, step: TaskStepRecord, output: string): AgentTask {
   const now = Date.now()
   const history = updateStepInHistory(task.history, step.id, {
     status: 'completed',
-    output: { text: output },
+    output: { text: truncateStepOutput(output) },
     finishedAt: now,
     error: undefined,
   })
@@ -114,9 +122,53 @@ export async function executeToolStep(
 
   const previousStep = findPreviousCompletedToolStep(runningTask, step.id)
   const previousOutput = previousStep ? summarizeStepOutputText(previousStep) : undefined
+  let argsJson = payload.argsJson
+  // Fill SketchUp project_path when planner/LLM left {}.
+  {
+    const short = payload.toolName.includes('__')
+      ? (payload.toolName.split('__').pop() ?? payload.toolName)
+      : payload.toolName
+    if (
+      /^(list_project_components|organize_project_entities|execute_project_model|import_source_pipeline|import_floorplan_to_model|init_design_project|get_project_state|plan_project_execution|prepare_import_source|register_import_source|extract_floorplan_source|review_import_stages|build_and_execute_rectangular_space|set_project_space|plan_bathroom|execute_bathroom_plan|save_sketchup_model)$/i.test(
+        short,
+      )
+    ) {
+      try {
+        const args = JSON.parse(argsJson || '{}') as Record<string, unknown>
+        if (typeof args.project_path !== 'string' || !String(args.project_path).trim()) {
+          args.project_path = resolveTaskToolWorkingDirectory(task) || '.'
+          argsJson = JSON.stringify(args)
+        }
+      } catch {
+        argsJson = JSON.stringify({
+          project_path: resolveTaskToolWorkingDirectory(task) || '.',
+        })
+      }
+    }
+  }
+  // Defensive: older plans may still ship capture_design with {}.
+  if (/capture_design/i.test(payload.toolName)) {
+    try {
+      const args = JSON.parse(argsJson || '{}') as { output_path?: unknown }
+      if (typeof args.output_path !== 'string' || !args.output_path.trim()) {
+        argsJson = JSON.stringify({
+          ...args,
+          output_path: 'p7_capture.png',
+          width: 1920,
+          height: 1080,
+        })
+      }
+    } catch {
+      argsJson = JSON.stringify({
+        output_path: 'p7_capture.png',
+        width: 1920,
+        height: 1080,
+      })
+    }
+  }
   const resolvedArgsJson = injectStepContextIntoToolArgs(
     payload.toolName,
-    payload.argsJson,
+    argsJson,
     previousOutput,
   )
 
@@ -155,6 +207,21 @@ export function hasRemainingPendingToolSteps(task: AgentTask): boolean {
 export function finalizeExecutorCompletion(task: AgentTask): AgentTask {
   if (countCompletedToolSteps(task.history) === 0) {
     return failTask(task, '没有成功执行任何工具步骤')
+  }
+  const reflection = task.metadata?.lastReflection
+  const verdict =
+    reflection && typeof reflection === 'object' && !Array.isArray(reflection)
+      ? (reflection as { verdict?: unknown }).verdict
+      : undefined
+  const softComplete = task.metadata?.softComplete === true
+  // Explicit fail without soft-complete should not auto-complete when the queue is empty.
+  if (verdict === 'fail' && !softComplete) {
+    return failTask(
+      task,
+      typeof (reflection as { reason?: unknown }).reason === 'string'
+        ? String((reflection as { reason: string }).reason)
+        : '阶段验收未通过',
+    )
   }
   return completeTask(task)
 }

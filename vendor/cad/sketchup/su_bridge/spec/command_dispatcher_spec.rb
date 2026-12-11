@@ -145,7 +145,7 @@ RSpec.describe SuBridge::CommandDispatcher do
         }
       )
 
-      expect(result).to eq(builder_result)
+      expect(result).to eq(builder_result.merge(idempotent_action: "created"))
       expect(SuBridge::Entities::WallBuilder).to have_received(:create_with_openings)
         .with(
           start: [5000, 0, 0],
@@ -293,6 +293,76 @@ RSpec.describe SuBridge::CommandDispatcher do
       expect(result[:cleanup_info][:deleted_count]).to eq(3)
       expect(result[:cleanup_info][:layers_cleaned]).to eq(["*"])
       expect(result[:cleanup_info][:all_entities]).to be(true)
+    end
+
+    it "cleans Toolman-generated walls by generation" do
+      allow(SuBridge::EntityManager).to receive(:cleanup_toolman_walls)
+        .with(generation_id: "gen-1", keep_generation_id: nil)
+        .and_return(
+          {
+            deleted_count: 1,
+            deleted_ids: ["201"],
+            toolman_generated: true,
+            generation_id: "gen-1",
+            keep_generation_id: nil,
+          }
+        )
+
+      result = dispatcher.send(
+        :handle_cleanup_model,
+        { "toolman_generated" => true, "generation_id" => "gen-1" }
+      )
+
+      expect(result[:entity_ids]).to eq(["201"])
+      expect(result[:cleanup_info][:toolman_generated]).to be(true)
+      expect(result[:cleanup_info][:generation_id]).to eq("gen-1")
+    end
+  end
+
+  describe "#resolve_wall_idempotency" do
+    it "skips recreate when geometry hash matches" do
+      existing = double("wall", entityID: 42)
+      allow(SuBridge::EntityManager).to receive(:find_toolman_walls)
+        .with(wall_id: "wall_a")
+        .and_return([existing])
+      allow(SuBridge::EntityManager).to receive(:toolman_attr)
+        .with(existing, "toolman_geometry_hash")
+        .and_return("abc123")
+      allow(SuBridge::Entities::WallBuilder).to receive(:spatial_delta)
+        .with(existing)
+        .and_return({})
+
+      result = dispatcher.send(
+        :resolve_wall_idempotency,
+        {
+          "toolman_wall_id" => "wall_a",
+          "toolman_geometry_hash" => "abc123",
+        }
+      )
+
+      expect(result[:idempotent_action]).to eq("skipped")
+      expect(result[:entity_ids]).to eq(["42"])
+    end
+
+    it "deletes stale walls when geometry hash changes" do
+      existing = double("wall", entityID: 42)
+      allow(SuBridge::EntityManager).to receive(:find_toolman_walls)
+        .with(wall_id: "wall_a")
+        .and_return([existing])
+      allow(SuBridge::EntityManager).to receive(:toolman_attr)
+        .with(existing, "toolman_geometry_hash")
+        .and_return("old-hash")
+      allow(SuBridge::EntityManager).to receive(:delete).with(["42"]).and_return(["42"])
+
+      result = dispatcher.send(
+        :resolve_wall_idempotency,
+        {
+          "toolman_wall_id" => "wall_a",
+          "toolman_geometry_hash" => "new-hash",
+        }
+      )
+
+      expect(result).to be_nil
     end
   end
 
@@ -738,11 +808,14 @@ RSpec.describe SuBridge::Entities::WallBuilder do
         options: { "wall_id" => "east_wall", "wall_segment_id" => "east_wall" }
       )
 
-      expect(result[:entity_ids]).to eq(%w[1 2 3 5])
+      expect(result[:entity_ids]).to eq(%w[1 2 3 4 5])
       expect(result[:opening_results][0][:entity_ids]).to eq(["4"])
       expect(create_calls.map { |call| call[:height] }).to eq([2800, 900.0, 700.0, 1200.0, 2800])
       expect(create_calls[3][:options]["layer"]).to eq("Windows")
+      expect(create_calls[3][:options]["name"]).to eq("窗")
+      expect(create_calls[3][:default_prefix]).to eq("Window")
       expect(create_calls[3][:thickness]).to eq(20.0)
+      expect(create_calls[0][:options]["name"]).to eq("east_wall_左段")
     end
 
     it "cuts a generic passage opening without adding a blocking marker" do
@@ -832,6 +905,8 @@ RSpec.describe SuBridge::Entities::WallBuilder do
       expect(door_call[:end_point]).to eq([1900.0, 900.0, 0.0])
       expect(door_call[:options]["swing_direction"]).to eq("right")
       expect(door_call[:options]["opening_type"]).to eq("door")
+      expect(door_call[:options]["name"]).to eq("门")
+      expect(door_call[:default_prefix]).to eq("Door")
     end
 
     it "uses open_side to draw a hosted door leaf on the opposite wall side" do

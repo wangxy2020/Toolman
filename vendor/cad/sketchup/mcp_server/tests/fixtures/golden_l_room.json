@@ -1,0 +1,49 @@
+{
+  "name": "golden_l_room",
+  "expected": {
+    "wall_count": 6,
+    "min_face_count": 1,
+    "max_face_count": 2,
+    "area_mm2_min": 15000000,
+    "area_mm2_max": 28000000
+  },
+  "walls": {
+    "wall_a": {
+      "path": [[0, 0, 0], [6000, 0, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_b": {
+      "path": [[6000, 0, 0], [6000, 3000, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_c": {
+      "path": [[6000, 3000, 0], [3000, 3000, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_d": {
+      "path": [[3000, 3000, 0], [3000, 6000, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_e": {
+      "path": [[3000, 6000, 0], [0, 6000, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_f": {
+      "path": [[0, 6000, 0], [0, 0, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    }
+  },
+  "openings": {}
+}

@@ -33,8 +33,10 @@ module SuBridge
       private
 
       def self.find_entities(entity_ids)
-        all_entities = sketchup.active_model.entities.to_a
-        all_entities.select { |e| entity_ids.include?(e.entityID.to_s) }
+        # create_group requires members in the same Entities collection (top-level here).
+        # Nested regrouping must be done bottom-up while child groups are still top-level.
+        wanted = entity_ids.map(&:to_s)
+        sketchup.active_model.entities.to_a.select { |e| wanted.include?(e.entityID.to_s) }
       end
     end
   end

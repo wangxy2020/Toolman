@@ -1,0 +1,314 @@
+"""Imported sheet copies must replay as one plan at the local origin."""
+
+from mcp_server.tools.wall_geometry_qa import assess_wall_geometry
+from mcp_server.tools.wall_layout_normalize import (
+    align_orthogonal_wall_butts,
+    drop_thickness_spanning_stubs,
+    fit_import_spaces_to_walls,
+    normalize_imported_wall_layout,
+)
+
+
+def _wall(path, thickness=120.0, cad_layer="0-墙体"):
+    return {
+        "path": path,
+        "height": 2500.0,
+        "thickness": thickness,
+        "alignment": "center",
+        "layer": "Walls",
+        "cad_layer": cad_layer,
+        "source": {"kind": "import_floorplan", "import_id": "import_001"},
+    }
+
+
+def test_side_by_side_copies_collapse_to_one_plan_at_origin():
+    # 4m x 5m rectangle, plus the same rectangle 25.7m to the right (second sheet copy).
+    # South side is a double line 200mm apart.
+    walls = {
+        "a_south_outer": _wall([[0, 0, 0], [4000, 0, 0]]),
+        "a_south_inner": _wall([[0, 200, 0], [4000, 200, 0]]),
+        "a_east": _wall([[4000, 0, 0], [4000, 5000, 0]]),
+        "a_north": _wall([[4000, 5000, 0], [0, 5000, 0]]),
+        "a_west": _wall([[0, 5000, 0], [0, 0, 0]]),
+        "a_tick": _wall([[100, 100, 0], [140, 100, 0]]),
+        "b_south_outer": _wall([[25700, 0, 0], [29700, 0, 0]]),
+        "b_south_inner": _wall([[25700, 200, 0], [29700, 200, 0]]),
+        "b_east": _wall([[29700, 0, 0], [29700, 5000, 0]]),
+        "b_north": _wall([[29700, 5000, 0], [25700, 5000, 0]]),
+        "b_west": _wall([[25700, 5000, 0], [25700, 0, 0]]),
+    }
+    openings = {
+        "door": {"type": "door", "host_wall": "a_south_inner", "offset": 500, "width": 900, "height": 2100}
+    }
+
+    normalized, next_openings = normalize_imported_wall_layout(walls, openings)
+
+    ids = set(normalized)
+    assert "b_south_outer" not in ids
+    assert "b_east" not in ids
+    assert "a_tick" not in ids
+    assert "a_east" in ids
+    assert "a_north" in ids
+    assert "a_west" in ids
+    # Double line becomes one centerline. One of the south ids survives.
+    south_ids = [wall_id for wall_id in ids if "south" in wall_id]
+    assert len(south_ids) == 1
+    south = normalized[south_ids[0]]
+    path = south["path"]
+    ys = {path[0][1], path[1][1]}
+    assert ys == {100.0}
+    assert south["thickness"] == 200.0
+    xs = [point[0] for wall in normalized.values() for point in wall["path"]]
+    ys_all = [point[1] for wall in normalized.values() for point in wall["path"]]
+    # South double-line collapses to y=100; E/W butt to that face so min Y is the
+    # south centerline (not the pre-butt outer y=0).
+    assert min(xs) == 0.0
+    assert min(ys_all) == 100.0
+    assert max(xs) < 10000
+    assert next_openings["door"]["host_wall"] in south_ids
+
+
+def test_single_room_at_origin_is_unchanged():
+    walls = {
+        "south": _wall([[0, 0, 0], [4000, 0, 0]]),
+        "east": _wall([[4000, 0, 0], [4000, 5000, 0]]),
+        "north": _wall([[4000, 5000, 0], [0, 5000, 0]]),
+        "west": _wall([[0, 5000, 0], [0, 0, 0]]),
+    }
+    normalized, openings = normalize_imported_wall_layout(walls, {})
+    assert set(normalized) == set(walls)
+    assert normalized["south"]["path"] == walls["south"]["path"]
+    assert openings == {}
+
+
+def test_sheet_sized_space_shrinks_to_wall_bbox():
+    walls = {
+        "south": _wall([[0, 0, 0], [8000, 0, 0]]),
+        "east": _wall([[8000, 0, 0], [8000, 6000, 0]]),
+        "north": _wall([[8000, 6000, 0], [0, 6000, 0]]),
+        "west": _wall([[0, 6000, 0], [0, 0, 0]]),
+    }
+    spaces = {
+        "import_001_space_001": {
+            "type": "other",
+            "bounds": {"min": [0, 0, 0], "max": [51385.7, 47109.5, 2500]},
+            "source": {"kind": "import_floorplan", "import_id": "import_001"},
+        }
+    }
+    fitted = fit_import_spaces_to_walls(spaces, walls)
+    assert fitted["import_001_space_001"]["bounds"]["max"][0] == 8000
+    assert fitted["import_001_space_001"]["bounds"]["max"][1] == 6000
+
+
+def test_hand_built_walls_are_not_rebased():
+    walls = {
+        "box": {
+            "path": [[1000, 2000, 0], [2000, 2000, 0]],
+            "height": 1000,
+            "thickness": 100,
+            "source": {"kind": "primitive"},
+        }
+    }
+    normalized, _openings = normalize_imported_wall_layout(walls, {})
+    assert normalized["box"]["path"][0] == [1000, 2000, 0]
+
+
+def test_near_coincident_pair_keeps_declared_thickness():
+    # Two CAD lines 40mm apart with declared 120mm thickness must not become a 40mm wall.
+    walls = {
+        "south_a": _wall([[0, 0, 0], [4000, 0, 0]], thickness=120.0),
+        "south_b": _wall([[0, 40, 0], [4000, 40, 0]], thickness=120.0),
+        "east": _wall([[4000, 0, 0], [4000, 5000, 0]]),
+        "north": _wall([[4000, 5000, 0], [0, 5000, 0]]),
+        "west": _wall([[0, 5000, 0], [0, 0, 0]]),
+    }
+    normalized, _ = normalize_imported_wall_layout(walls, {})
+    south_ids = [wall_id for wall_id in normalized if "south" in wall_id]
+    assert len(south_ids) == 1
+    assert normalized[south_ids[0]]["thickness"] == 120.0
+
+
+def test_thin_noise_beside_thick_wall_is_culled():
+    # After a thin centerline (60mm) sits 150mm from a 275mm wall, keep only the thick one.
+    walls = {
+        "thick": _wall([[0, 0, 0], [8000, 0, 0]], thickness=275.0, cad_layer="FH-275C-3F$0$WALL"),
+        "thin": _wall([[0, 150, 0], [8000, 150, 0]], thickness=60.0),
+        "east": _wall([[8000, 0, 0], [8000, 5000, 0]]),
+        "north": _wall([[8000, 5000, 0], [0, 5000, 0]]),
+        "west": _wall([[0, 5000, 0], [0, 0, 0]]),
+    }
+    normalized, _ = normalize_imported_wall_layout(walls, {})
+    southish = [
+        wall_id
+        for wall_id, wall in normalized.items()
+        if abs(wall["path"][0][1] - wall["path"][1][1]) < 1.0
+        and max(wall["path"][0][1], wall["path"][1][1]) < 500
+    ]
+    assert len(southish) == 1
+    assert normalized[southish[0]]["thickness"] == 275.0
+
+
+def test_coincident_drafting_and_fh_layers_merge_to_one():
+    # Same physical wall drawn on 0-墙体 and FH-275 at distance ≈0.
+    walls = {
+        "draft": _wall([[0, 0, 0], [6000, 0, 0]], thickness=120.0, cad_layer="0-墙体"),
+        "fh": _wall([[0, 0, 0], [6000, 0, 0]], thickness=275.0, cad_layer="FH-275C-3F$0$WALL"),
+        "east": _wall([[6000, 0, 0], [6000, 4000, 0]]),
+        "north": _wall([[6000, 4000, 0], [0, 4000, 0]]),
+        "west": _wall([[0, 4000, 0], [0, 0, 0]]),
+    }
+    normalized, _ = normalize_imported_wall_layout(walls, {})
+    southish = [
+        wall_id
+        for wall_id, wall in normalized.items()
+        if abs(wall["path"][0][1] - wall["path"][1][1]) < 1.0
+        and max(abs(wall["path"][0][1]), abs(wall["path"][1][1])) < 1.0
+    ]
+    assert len(southish) == 1
+    assert normalized[southish[0]]["thickness"] == 275.0
+
+
+def test_leader_like_diagonals_dropped_when_plan_is_orthogonal():
+    walls = {
+        "south": _wall([[0, 0, 0], [5000, 0, 0]]),
+        "east": _wall([[5000, 0, 0], [5000, 4000, 0]]),
+        "north": _wall([[5000, 4000, 0], [0, 4000, 0]]),
+        "west": _wall([[0, 4000, 0], [0, 0, 0]]),
+        "leader": _wall([[100, 100, 0], [4200, 900, 0]], thickness=120.0),
+    }
+    normalized, _ = normalize_imported_wall_layout(walls, {})
+    assert "leader" not in normalized
+    assert len(normalized) == 4
+
+
+def test_collinear_abutting_segments_stitch_into_one():
+    walls = {
+        "a": _wall([[0, 0, 0], [2000, 0, 0]], thickness=120.0),
+        "b": _wall([[2000, 0, 0], [5000, 0, 0]], thickness=120.0),
+        "east": _wall([[5000, 0, 0], [5000, 4000, 0]]),
+        "north": _wall([[5000, 4000, 0], [0, 4000, 0]]),
+        "west": _wall([[0, 4000, 0], [0, 0, 0]]),
+    }
+    normalized, _ = normalize_imported_wall_layout(walls, {})
+    southish = [
+        wall_id
+        for wall_id, wall in normalized.items()
+        if abs(wall["path"][0][1] - wall["path"][1][1]) < 1.0
+        and max(abs(wall["path"][0][1]), abs(wall["path"][1][1])) < 1.0
+    ]
+    assert len(southish) == 1
+    xs = [normalized[southish[0]]["path"][0][0], normalized[southish[0]]["path"][1][0]]
+    assert min(xs) == 0.0
+    assert max(xs) == 5000.0
+
+
+def test_orthogonal_l_corner_short_butts_long():
+    # Horizontal south is longer; east retracts at the shared corner.
+    walls = {
+        "south": _wall([[0, 0, 0], [5000, 0, 0]], thickness=200.0),
+        "east": _wall([[5000, 0, 0], [5000, 3000, 0]], thickness=200.0),
+    }
+    aligned = align_orthogonal_wall_butts(walls)
+    south = aligned["south"]["path"]
+    east = aligned["east"]["path"]
+    assert south[0][:2] == [0.0, 0.0]
+    assert south[1][:2] == [5000.0, 0.0]
+    # center alignment → inset = thickness/2 = 100
+    ys = sorted([east[0][1], east[1][1]])
+    assert ys[0] == 100.0
+    assert ys[1] == 3000.0
+
+
+def test_orthogonal_rectangle_ew_sit_between_sn():
+    walls = {
+        "south": _wall([[0, 0, 0], [4000, 0, 0]], thickness=120.0),
+        "east": _wall([[4000, 0, 0], [4000, 5000, 0]], thickness=120.0),
+        "north": _wall([[4000, 5000, 0], [0, 5000, 0]], thickness=120.0),
+        "west": _wall([[0, 5000, 0], [0, 0, 0]], thickness=120.0),
+    }
+    aligned = align_orthogonal_wall_butts(walls)
+    # S/N keep full length (longer / horizontal preference).
+    assert aligned["south"]["path"][0][:2] == [0.0, 0.0]
+    assert aligned["south"]["path"][1][:2] == [4000.0, 0.0]
+    assert aligned["north"]["path"][0][:2] == [4000.0, 5000.0]
+    assert aligned["north"]["path"][1][:2] == [0.0, 5000.0]
+    # E/W retract by 60mm at both ends.
+    east_ys = sorted([aligned["east"]["path"][0][1], aligned["east"]["path"][1][1]])
+    west_ys = sorted([aligned["west"]["path"][0][1], aligned["west"]["path"][1][1]])
+    assert east_ys == [60.0, 4940.0]
+    assert west_ys == [60.0, 4940.0]
+
+
+def test_t_junction_branch_butts_main():
+    walls = {
+        "main": _wall([[0, 0, 0], [6000, 0, 0]], thickness=200.0),
+        "branch": _wall([[3000, 0, 0], [3000, 2500, 0]], thickness=120.0),
+    }
+    aligned = align_orthogonal_wall_butts(walls)
+    assert aligned["main"]["path"][0][:2] == [0.0, 0.0]
+    assert aligned["main"]["path"][1][:2] == [6000.0, 0.0]
+    branch_ys = sorted([aligned["branch"]["path"][0][1], aligned["branch"]["path"][1][1]])
+    assert branch_ys[0] == 100.0  # inset = main thickness/2
+    assert branch_ys[1] == 2500.0
+
+
+def test_diagonal_junction_left_unchanged():
+    walls = {
+        "a": _wall([[0, 0, 0], [4000, 0, 0]], thickness=200.0),
+        "diag": _wall([[4000, 0, 0], [7000, 3000, 0]], thickness=200.0),
+    }
+    aligned = align_orthogonal_wall_butts(walls)
+    assert aligned["a"]["path"] == walls["a"]["path"]
+    assert aligned["diag"]["path"] == walls["diag"]["path"]
+
+
+def test_butt_align_is_idempotent():
+    walls = {
+        "south": _wall([[0, 0, 0], [5000, 0, 0]], thickness=200.0),
+        "east": _wall([[5000, 0, 0], [5000, 3000, 0]], thickness=200.0),
+    }
+    once = align_orthogonal_wall_butts(walls)
+    twice = align_orthogonal_wall_butts(once)
+    assert twice["east"]["path"] == once["east"]["path"]
+    assert twice["south"]["path"] == once["south"]["path"]
+
+
+def test_normalize_applies_butt_align_on_rectangle():
+    walls = {
+        "south": _wall([[0, 0, 0], [5000, 0, 0]], thickness=200.0),
+        "east": _wall([[5000, 0, 0], [5000, 4000, 0]], thickness=200.0),
+        "north": _wall([[5000, 4000, 0], [0, 4000, 0]], thickness=200.0),
+        "west": _wall([[0, 4000, 0], [0, 0, 0]], thickness=200.0),
+    }
+    normalized, _ = normalize_imported_wall_layout(walls, {})
+    east_ys = sorted(
+        [normalized["east"]["path"][0][1], normalized["east"]["path"][1][1]]
+    )
+    assert east_ys[0] == 100.0
+    assert east_ys[1] == 3900.0
+
+
+def test_drop_thickness_spanning_stubs_clears_false_b():
+    # Live failure: short stubs only span host wall thickness (280mm).
+    walls = {
+        "host": _wall([[6130.0, 8162.3, 0.0], [6130.0, 6314.8, 0.0]], thickness=280.0),
+        "stub_a": _wall([[6270.0, 7674.8, 0.0], [5990.0, 7674.8, 0.0]], thickness=120.0),
+        "stub_b": _wall([[6270.0, 6834.8, 0.0], [5990.0, 6834.8, 0.0]], thickness=120.0),
+    }
+    assert assess_wall_geometry(walls)["B_bad_overlap"] == 2
+    kept, _ = drop_thickness_spanning_stubs(walls)
+    assert set(kept) == {"host"}
+    assert assess_wall_geometry(kept)["passed"] is True
+
+
+def test_dedupe_parallel_wall_solids_drops_double_line_bodies():
+    from mcp_server.tools.wall_layout_normalize import dedupe_parallel_wall_solids
+
+    # Two centerlines 120mm apart, each thickened 200mm → solid interpenetration.
+    walls = {
+        "outer": _wall([[0, 0, 0], [4000, 0, 0]], thickness=200.0),
+        "inner": _wall([[0, 120, 0], [4000, 120, 0]], thickness=200.0),
+    }
+    kept, _ = dedupe_parallel_wall_solids(walls)
+    assert len(kept) == 1
+    assert assess_wall_geometry(kept)["passed"] is True

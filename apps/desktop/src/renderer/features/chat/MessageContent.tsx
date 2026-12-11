@@ -4,6 +4,7 @@ import { MessageImageBlock } from './MessageImageBlock'
 import { MessageMarkdown } from './MessageMarkdown'
 import { parseMessageSegments } from './parse-message-content'
 import { ToolCallCard } from './ToolCallCard'
+import { ToolCallGroup } from './ToolCallGroup'
 import { StreamingPlaceholder } from './StreamingPlaceholder'
 import { ThinkingBlock } from './ThinkingBlock'
 import { KnowledgeSourcesBlock } from './KnowledgeSourcesBlock'
@@ -11,7 +12,12 @@ import { LocalFileLinksBlock } from './LocalFileLinksBlock'
 import { DocxReviewSummaryBlock } from './DocxReviewSummaryBlock'
 import { hasStructuredBlocks } from './apply-stream-delta'
 import {
+  groupContentBlocksForDisplay,
+  groupMessageSegmentsForDisplay,
+} from './group-message-tools'
+import {
   getBlocksText,
+  isTaskProgressThinkingText,
   orderContentBlocks,
   sanitizeAssistantTextForDisplay,
 } from './message-utils'
@@ -24,7 +30,9 @@ interface Props {
 }
 
 export function MessageContent({ contentBlocks, streaming, settings }: Props) {
-  const orderedBlocks = orderContentBlocks(contentBlocks)
+  // Task progress UI belongs in the header TaskStatusMenu — never render bubble task_progress panels.
+  const visibleBlocks = contentBlocks.filter((block) => block.type !== 'task_progress')
+  const orderedBlocks = orderContentBlocks(visibleBlocks)
   const text = sanitizeAssistantTextForDisplay(getBlocksText(orderedBlocks))
   const structured = hasStructuredBlocks(orderedBlocks)
   const { active: thinkingActive, durationSeconds: liveDurationSeconds } = useThinkingMetrics(
@@ -37,7 +45,9 @@ export function MessageContent({ contentBlocks, streaming, settings }: Props) {
       (block) =>
         block.type === 'image' ||
         block.type === 'local_file_links' ||
-        block.type === 'docx_review_summary',
+        block.type === 'docx_review_summary' ||
+        block.type === 'thinking' ||
+        block.type === 'tool',
     )
 
   if (!structured && !hasVisibleContent) {
@@ -49,20 +59,33 @@ export function MessageContent({ contentBlocks, streaming, settings }: Props) {
     const hasRunningTool = orderedBlocks.some(
       (block) => block.type === 'tool' && block.status === 'running',
     )
+    const parts = groupContentBlocksForDisplay(orderedBlocks)
 
     return (
       <div className="tm-message-content">
-        {orderedBlocks.map((block, index) => {
+        {parts.map((part, partIndex) => {
+          if (part.kind === 'tool_group') {
+            return (
+              <ToolCallGroup
+                key={`tool-group-${part.tools[0]?.key ?? partIndex}`}
+                tools={part.tools}
+                streaming={streaming}
+              />
+            )
+          }
+
+          const { block, index } = part
+
           if (block.type === 'thinking') {
             const storedDuration = block.durationSeconds ?? 0
-            // Monotonic: never let a shorter finalized value replace a longer live reading.
             const displayDuration = Math.max(storedDuration, liveDurationSeconds)
-
             return (
               <ThinkingBlock
                 key={`thinking-${index}`}
                 text={block.text}
                 defaultCollapsed={settings.autoCollapseThinking}
+                preferExpanded={false}
+                title="思考过程"
                 active={thinkingActive}
                 durationSeconds={displayDuration}
               />
@@ -70,6 +93,7 @@ export function MessageContent({ contentBlocks, streaming, settings }: Props) {
           }
 
           if (block.type === 'tool') {
+            const running = block.status === 'running'
             return (
               <ToolCallCard
                 key={`tool-${block.toolCallId}`}
@@ -77,13 +101,9 @@ export function MessageContent({ contentBlocks, streaming, settings }: Props) {
                 arguments={block.arguments}
                 result={block.result ?? ''}
                 status={
-                  block.status === 'running'
-                    ? 'running'
-                    : block.status === 'failed'
-                      ? 'failed'
-                      : 'done'
+                  running ? 'running' : block.status === 'failed' ? 'failed' : 'done'
                 }
-                defaultCollapsed
+                defaultCollapsed={!running}
               />
             )
           }
@@ -107,6 +127,11 @@ export function MessageContent({ contentBlocks, streaming, settings }: Props) {
           if (block.type === 'text' && block.text.trim()) {
             const displayText = sanitizeAssistantTextForDisplay(block.text)
             if (!displayText.trim()) return null
+            // Streaming status copy duplicates thinking — hide when thinking already shows it.
+            if (isTaskProgressThinkingText(displayText)) {
+              const hasThinking = orderedBlocks.some((item) => item.type === 'thinking')
+              if (hasThinking) return null
+            }
             return (
               <MessageMarkdown
                 key={`md-${index}`}
@@ -137,7 +162,10 @@ export function MessageContent({ contentBlocks, streaming, settings }: Props) {
 
           return null
         })}
-        {streaming && !hasRunningTool && text.trim() ? (
+        {streaming &&
+        !hasRunningTool &&
+        text.trim() &&
+        !isTaskProgressThinkingText(text) ? (
           <span className="tm-stream-cursor" aria-hidden="true" />
         ) : null}
       </div>
@@ -145,28 +173,26 @@ export function MessageContent({ contentBlocks, streaming, settings }: Props) {
   }
 
   const segments = parseMessageSegments(text, streaming)
-  const hasToolCards = segments.some((segment) => segment.type === 'tool')
+  const parts = groupMessageSegmentsForDisplay(segments)
+  const hasToolCards = parts.some((part) => part.kind === 'tool_group')
 
   return (
     <div className="tm-message-content">
-      {segments.map((segment, index) => {
-        if (segment.type === 'tool') {
+      {parts.map((part, index) => {
+        if (part.kind === 'tool_group') {
           return (
-            <ToolCallCard
-              key={`tool-${segment.name}-${index}`}
-              name={segment.name}
-              arguments={segment.arguments}
-              result={segment.result}
-              status={segment.status}
-              defaultCollapsed
+            <ToolCallGroup
+              key={`legacy-tool-group-${part.tools[0]?.key ?? index}`}
+              tools={part.tools}
+              streaming={streaming}
             />
           )
         }
 
         return (
           <MessageMarkdown
-            key={`md-${index}`}
-            text={segment.text}
+            key={`md-${part.index}`}
+            text={part.text}
             settings={settings}
             sanitizeAssistant
             streaming={streaming}

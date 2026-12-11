@@ -39,5 +39,19 @@ coverage/
 # EPC commercial test scratch
 apps/desktop/src/main/services/epc-commercial/__tests__/.tmp-*/
 
+# Python / MCP local caches (never commit)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Accidental CAD drops in mcp_server root (fixtures live under tests/fixtures/)
+vendor/cad/sketchup/mcp_server/*.dxf
+vendor/cad/sketchup/mcp_server/*.dwg
+vendor/cad/sketchup/mcp_server/*.skp
+
 # pnpm content-addressable store (local)
 .pnpm-store/

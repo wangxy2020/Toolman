@@ -94,6 +94,10 @@ export async function executeGenerationStrategy(options: {
     return
   }
 
+  const computerUseEnabled = options.tools.some(
+    (tool) => tool.function.name === 'computer_screenshot',
+  )
+
   await runToolLoop({
     sessionId: options.sessionId,
     assistantMessageId: options.assistantMessageId,
@@ -105,6 +109,7 @@ export async function executeGenerationStrategy(options: {
     runtime,
     effectivePermissionMode: options.effectivePermissionMode,
     sessionApprovalScopeKey: options.sessionApprovalScopeKey,
+    computerUseEnabled,
     signal: options.signal,
     stream,
     onUsage: options.onUsage,

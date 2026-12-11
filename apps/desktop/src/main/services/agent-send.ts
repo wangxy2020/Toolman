@@ -6,6 +6,8 @@ import {
   MessageSendInputSchema,
   isAssistantLibSession,
   isDefaultSessionTitle,
+  parseSessionActiveTaskId,
+  resolveLongTaskAttachment,
 } from '@toolman/shared'
 import { createMessageRepository, createSessionRepository, runInTransaction } from '@toolman/db'
 
@@ -27,6 +29,38 @@ import {
   skipExtraAssistantMessages,
 } from './task-runtime/chat-task-send.service'
 import { clearStaleTerminalSessionBinding } from './task-runtime/session-bind'
+import { createTask } from './task-runtime/task-runtime.service'
+import { getAgentTask } from './task-runtime/store'
+
+function readPriorAssistantText(sessionId: string): string | null {
+  const rows = getMessageRepository().list({ sessionId, limit: 60 })
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const message = rows[index]
+    if (!message || message.role !== 'assistant') continue
+    const fromContent = String(message.content ?? '').trim()
+    if (fromContent) return fromContent
+    const blocks = message.contentBlocks
+    if (!Array.isArray(blocks)) continue
+    const parts: string[] = []
+    for (const block of blocks) {
+      if (!block || typeof block !== 'object') continue
+      const typed = block as { type?: string; text?: string; progress?: { summaryLine?: string } }
+      if (typed.type === 'text' && typeof typed.text === 'string' && typed.text.trim()) {
+        parts.push(typed.text.trim())
+      } else if (
+        typed.type === 'task_progress' &&
+        typeof typed.progress?.summaryLine === 'string' &&
+        typed.progress.summaryLine.trim()
+      ) {
+        parts.push(typed.progress.summaryLine.trim())
+      }
+      // Omit thinking from prior context — it inflates SketchUp long-task goals.
+    }
+    const joined = parts.join('\n').trim()
+    if (joined) return joined
+  }
+  return null
+}
 import {
   deriveSessionTitle,
   parseAssistantRuntime,
@@ -93,7 +127,85 @@ export async function sendMessage(input: unknown) {
     ? relayGenerationMcpServerIds(resolvedMcpServerIds, stagedBlocks)
     : resolvedMcpServerIds
 
-  const taskId = data.options?.taskId
+  let taskId = data.options?.taskId
+  let orchestrationUserText = userText
+  const priorAssistantText = readPriorAssistantText(data.sessionId)
+  const hasSketchUpMcp = resolvedMcpServerIds.some((id) =>
+    /sketchup/i.test(String(id)),
+  )
+  let sessionMetadata: Record<string, unknown> = {}
+  try {
+    sessionMetadata =
+      typeof session.metadataJson === 'string' && session.metadataJson.trim()
+        ? (JSON.parse(session.metadataJson) as Record<string, unknown>)
+        : {}
+  } catch {
+    sessionMetadata = {}
+  }
+  const boundTaskId = parseSessionActiveTaskId(sessionMetadata)
+  const boundTask = boundTaskId ? getAgentTask(boundTaskId) : null
+  const attachment = resolveLongTaskAttachment({
+    userText,
+    priorAssistantText,
+    hasSketchUpMcp,
+    autonomousMode: Boolean(
+      assistant?.parameters &&
+        typeof assistant.parameters === 'object' &&
+        (assistant.parameters as { autonomousMode?: unknown }).autonomousMode,
+    ),
+    longTaskFlag: data.options?.longTask === true,
+    explicitTaskId: taskId,
+    activeTask: boundTask ? { id: boundTask.id, status: boundTask.status } : null,
+  })
+  if (attachment.attach) {
+    orchestrationUserText = attachment.goal
+    if (!taskId && attachment.preferExistingTaskId) {
+      taskId = attachment.preferExistingTaskId
+    }
+    // Fresh SketchUp modeling must not stay glued to a prior failed/completed binding.
+    if (!attachment.reuseSessionTask) {
+      clearStaleTerminalSessionBinding(data.sessionId)
+    }
+    if (!taskId) {
+      try {
+        const task = createTask({
+          workspaceId: session.workspaceId,
+          sessionId: data.sessionId,
+          assistantId: session.assistantId ?? undefined,
+          title: userText.trim().slice(0, 80) || (attachment.domainId === 'sketchup' ? 'SketchUp 建模' : '长任务'),
+          goal: orchestrationUserText,
+        })
+        taskId = task.id
+        logStructured(
+          'task-runtime',
+          'warn',
+          `auto-attached long task on send: domain=${attachment.domainId ?? 'generic'} taskId=${taskId} sessionId=${data.sessionId}`,
+        )
+      } catch (error) {
+        logStructured(
+          'task-runtime',
+          'warn',
+          `auto-attach long task failed: ${toErrorMessage(error, 'createTask failed')}`,
+        )
+      }
+    } else {
+      logStructured(
+        'task-runtime',
+        'warn',
+        `long task attach using existing taskId=${taskId} domain=${attachment.domainId ?? 'generic'} continue=${Boolean(attachment.continueIntent)} branchOnly=${Boolean(attachment.branchOnlyEdit)} sessionId=${data.sessionId}`,
+      )
+    }
+  } else {
+    logStructured(
+      'task-runtime',
+      'info',
+      `long task not attached (L1): hasSketchUpMcp=${hasSketchUpMcp} autonomous=${Boolean(
+        assistant?.parameters &&
+          typeof assistant.parameters === 'object' &&
+          (assistant.parameters as { autonomousMode?: unknown }).autonomousMode,
+      )} sessionId=${data.sessionId}`,
+    )
+  }
   if (!taskId && clearStaleTerminalSessionBinding(data.sessionId)) {
     broadcastSessionMessagesReload(data.sessionId)
   }
@@ -191,7 +303,7 @@ export async function sendMessage(input: unknown) {
       sessionId: data.sessionId,
       assistantMessageId: assistantMessageIds[0]!,
       modelId: modelIds[0]!,
-      userText,
+      userText: orchestrationUserText,
       abortControllers,
     }),
     )

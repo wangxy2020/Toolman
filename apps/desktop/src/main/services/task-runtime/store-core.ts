@@ -5,7 +5,10 @@ import {
   type LegacyAgentTaskStatus,
   type TaskStatus,
   type TaskStepRecord,
+  dedupeSketchUpHistory,
   legacyTaskStatusToTaskStatus,
+  normalizeSketchUpStepKey,
+  resolveTaskStepLane,
   taskStatusToLegacyStatus,
 } from '@toolman/shared'
 import { AgentTaskRepository } from '@toolman/db'
@@ -13,6 +16,7 @@ import { AgentTaskRepository } from '@toolman/db'
 import { getDatabase } from '../../bootstrap/database'
 import { getAssistantRow } from '../assistant.service'
 import { syncTaskSnapshotFromDb } from './snapshot'
+import { wasSketchUpOrganizeEffective } from './sketchup-history-merge'
 import { buildTaskWorkspacePatch } from './task-workspace.service'
 
 export function finalizeTaskWorkspace(
@@ -175,6 +179,7 @@ export function appendTaskToolSteps(
     kind: 'tool',
     title: step.title?.trim() || step.toolName,
     status: 'pending',
+    lane: 'branch' as const,
     input: {
       toolName: step.toolName,
       argsJson: step.argsJson,
@@ -188,15 +193,101 @@ export function appendTaskToolSteps(
   })
 }
 
+function trunkMetadataPatch(
+  task: AgentTask,
+  trunkSteps: TaskStepRecord[],
+): Record<string, unknown> {
+  const prevVersion =
+    typeof task.metadata?.trunkPlanVersion === 'number' ? task.metadata.trunkPlanVersion : 0
+  return {
+    ...task.metadata,
+    trunkPlanVersion: prevVersion + 1,
+    trunkStepIds: trunkSteps.map((step) => step.id),
+    trunkTitles: trunkSteps.map((step) => step.title),
+  }
+}
+
+function looksLikeSketchUpHistory(task: AgentTask, steps: TaskStepRecord[]): boolean {
+  const goal = task.goal?.trim() || task.title
+  if (/sketchup|\bsu\b|建模|平面图|户型|落模|门窗|吊顶/i.test(goal)) return true
+  const sample = [...task.history, ...steps]
+  return sample.some((step) =>
+    /P[1-8]\b|桥接检查|三级分组|场景验收|截图存档|导入\s*design_model/i.test(step.title),
+  )
+}
+
+/**
+ * Replace pending plan steps.
+ * - Trunk waves (SketchUp P1–P8): merge into one trunk checklist; keep branch history.
+ * - Branch waves (suggestions): append after preserving non-pending work.
+ */
 export function replaceTaskPendingSteps(taskId: string, steps: TaskStepRecord[]): AgentTask {
   const task = getAgentTask(taskId)
   if (!task) {
     throw new Error('任务不存在')
   }
 
+  const incomingTrunk = steps.filter((step) => resolveTaskStepLane(step) === 'trunk')
+  const incomingBranch = steps.filter((step) => resolveTaskStepLane(step) === 'branch')
+  const isTrunkWave =
+    incomingTrunk.length > 0 && incomingTrunk.length >= incomingBranch.length
+
+  if (
+    isTrunkWave &&
+    looksLikeSketchUpHistory(task, steps) &&
+    steps.some((step) => step.kind === 'tool')
+  ) {
+    const completedByKey = new Map<string, TaskStepRecord>()
+    for (const step of task.history) {
+      if (step.kind !== 'tool' || step.status !== 'completed') continue
+      if (resolveTaskStepLane(step) === 'branch') continue
+      if (!wasSketchUpOrganizeEffective(step)) continue
+      completedByKey.set(step.trunkKey || normalizeSketchUpStepKey(step.title), step)
+    }
+    const mergedTrunk = steps.map((step) => {
+      const tagged =
+        step.lane === 'trunk'
+          ? step
+          : {
+              ...step,
+              lane: 'trunk' as const,
+              trunkKey: step.trunkKey || normalizeSketchUpStepKey(step.title),
+            }
+      if (tagged.kind !== 'tool' || tagged.status !== 'pending') return tagged
+      const prev = completedByKey.get(tagged.trunkKey || normalizeSketchUpStepKey(tagged.title))
+      if (!prev) return tagged
+      return {
+        ...tagged,
+        status: 'completed' as const,
+        output: prev.output,
+        error: undefined,
+        startedAt: prev.startedAt,
+        finishedAt: prev.finishedAt ?? Date.now(),
+        retryCount: 0,
+      }
+    })
+    const preservedBranches = task.history.filter(
+      (step) => resolveTaskStepLane(step) === 'branch' && step.status !== 'pending',
+    )
+    const trunkHistory = dedupeSketchUpHistory(mergedTrunk)
+    return updateAgentTaskRecord(taskId, {
+      history: [...trunkHistory, ...preservedBranches],
+      metadata: trunkMetadataPatch(task, trunkHistory),
+    })
+  }
+
+  // Branch / generic: keep completed+running history, drop old pending, append new steps.
   const preserved = task.history.filter((step) => step.status !== 'pending')
+  const taggedSteps = steps.map((step) =>
+    step.lane
+      ? step
+      : {
+          ...step,
+          lane: 'branch' as const,
+        },
+  )
   return updateAgentTaskRecord(taskId, {
-    history: [...preserved, ...steps],
+    history: [...preserved, ...taggedSteps],
   })
 }
 

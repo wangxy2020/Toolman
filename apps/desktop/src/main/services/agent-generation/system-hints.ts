@@ -25,6 +25,7 @@ export function buildRuntimeModelIdentityHint(modelId: string): string | null {
       '## 当前推理模型',
       `本条回复由 ${label} 生成。`,
       '用户询问你的模型名称、开发者或版本时，必须按**当前推理模型**如实回答，不要复述对话历史中其他模型留下的自我介绍。',
+      '面向用户的可见回复请使用**简体中文**；不要大段粘贴英文工具 JSON / 校验错误原文。',
     ].join('\n')
   } catch {
     return null

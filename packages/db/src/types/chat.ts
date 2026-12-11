@@ -27,6 +27,8 @@ export interface PersistedChatMessage {
   role: MessageRole
   content: string
   timestamp: number
+  /** Raw content blocks when available (e.g. task_progress / thinking). */
+  contentBlocks?: ContentBlock[]
 }
 export interface CreateSessionInput {
   title?: string

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "matrix"
+require "su_bridge/entity_manager"
 
 module SuBridge
   module Entities
@@ -20,13 +21,13 @@ module SuBridge
       MIN_PIECE_LENGTH = 1.0
       DEFAULT_MARKER_THICKNESS = 20.0
 
-      def self.create(start:, end_point:, height:, thickness:, alignment: "center", options: {})
+      def self.create(start:, end_point:, height:, thickness:, alignment: "center", options: {}, default_prefix: "Wall")
         validate_params!(start, end_point, height, thickness, alignment)
 
         vertices = calculate_vertices(start, end_point, height, thickness, alignment)
 
         # Create the wall as a group of faces
-        wall_group = create_wall_group(vertices, options)
+        wall_group = create_wall_group(vertices, options, default_prefix: default_prefix)
 
         wall_group
       end
@@ -76,7 +77,8 @@ module SuBridge
             thickness,
             alignment,
             options,
-            "#{opening[:opening_id]}_sill"
+            "#{opening[:opening_id]}_sill",
+            opening: opening
           )
           wall_groups << sill_group if sill_group
 
@@ -91,7 +93,8 @@ module SuBridge
             thickness,
             alignment,
             options,
-            "#{opening[:opening_id]}_header"
+            "#{opening[:opening_id]}_header",
+            opening: opening
           )
           wall_groups << header_group if header_group
 
@@ -103,6 +106,8 @@ module SuBridge
             alignment,
             options
           )
+          # Keep door/window markers in the entity list so callers/organize see them.
+          wall_groups << marker_group if marker_group
 
           opening_results << {
             opening_id: opening[:opening_id],
@@ -181,7 +186,7 @@ module SuBridge
         [v1.to_a, v2.to_a, v3.to_a, v4.to_a, v5.to_a, v6.to_a, v7.to_a, v8.to_a]
       end
 
-      def self.create_wall_group(vertices, options)
+      def self.create_wall_group(vertices, options, default_prefix: "Wall")
         model = sketchup.active_model
         entities = model.entities
 
@@ -213,10 +218,32 @@ module SuBridge
           apply_material(group, options["material_id"])
         end
 
+        prefix = options["default_prefix"] || default_prefix
         naming_options = options.merge(
           "entity_id" => (group.respond_to?(:entityID) ? group.entityID : nil)
         )
-        SuBridge::Entities::Naming.apply_group_name(group, naming_options, "Wall")
+        SuBridge::Entities::Naming.apply_group_name(group, naming_options, prefix)
+        apply_toolman_attributes(group, options)
+        group
+      end
+
+      def self.apply_toolman_attributes(group, options)
+        return group unless group
+
+        wall_id = options["toolman_wall_id"] || options["wall_segment_id"] || options["wall_id"]
+        return group unless wall_id || options["toolman_generated"]
+
+        SuBridge::EntityManager.set_toolman_attrs(
+          group,
+          {
+            "toolman_generated" => true,
+            "toolman_wall_id" => wall_id,
+            "toolman_source_id" => options["toolman_source_id"] || options["source_id"] || options["wall_id"],
+            "toolman_generation_id" => options["toolman_generation_id"] || options["generation_id"],
+            "toolman_geometry_hash" => options["toolman_geometry_hash"] || options["geometry_hash"],
+            "toolman_version" => SuBridge::EntityManager::TOOLMAN_VERSION,
+          }
+        )
         group
       end
 
@@ -342,20 +369,45 @@ module SuBridge
         thickness,
         alignment,
         options,
-        segment_id
+        segment_id,
+        opening: nil
       )
         return nil if end_distance - start_distance <= MIN_PIECE_LENGTH
         return nil if piece_height <= MIN_PIECE_LENGTH
 
         start = point_at(origin, direction, start_distance, base_z)
         end_point = point_at(origin, direction, end_distance, base_z)
+        piece_name = piece_display_name(segment_id, options, opening: opening)
+        layer = if opening && %w[door window].include?(opening[:type].to_s)
+                  opening[:type].to_s == "window" ? (opening[:layer] || "Windows") : (opening[:layer] || "Doors")
+                else
+                  options["layer"] || "Walls"
+                end
+        # Fresh options — do not inherit parent wall name into leaf labels.
+        # Keep Toolman attrs so generation cleanup / idempotent skip cover pieces.
+        parent_wall_id = options["toolman_wall_id"] || options["wall_segment_id"] || options["wall_id"]
         create(
           start: start,
           end_point: end_point,
           height: piece_height,
           thickness: thickness,
           alignment: alignment,
-          options: options.merge("wall_segment_id" => segment_id, "layer" => options["layer"] || "Walls")
+          default_prefix: "Wall",
+          options: {
+            "name" => piece_name,
+            "entity_name" => piece_name,
+            "wall_segment_id" => segment_id,
+            "wall_id" => options["wall_id"],
+            "space_id" => options["space_id"],
+            "wall_side" => options["wall_side"],
+            "layer" => layer,
+            "material_id" => options["material_id"],
+            "toolman_generated" => true,
+            "toolman_wall_id" => parent_wall_id,
+            "toolman_source_id" => options["toolman_source_id"] || options["source_id"] || options["wall_id"],
+            "toolman_generation_id" => options["toolman_generation_id"] || options["generation_id"],
+            "toolman_geometry_hash" => options["toolman_geometry_hash"] || options["geometry_hash"],
+          }.compact
         )
       end
 
@@ -378,7 +430,8 @@ module SuBridge
         offset_vec = normal * center_offset
         start = Vector3d.new(*point_at(origin, direction, opening[:offset], opening[:sill_height])) + offset_vec
         end_point = Vector3d.new(*point_at(origin, direction, opening[:offset] + opening[:width], opening[:sill_height])) + offset_vec
-        layer = opening[:layer] || (opening[:type] == "window" ? "Windows" : "Doors")
+        layer = opening[:layer] || "Windows"
+        marker_name = opening_marker_name(opening, options)
 
         create(
           start: start.to_a,
@@ -386,11 +439,15 @@ module SuBridge
           height: opening[:height],
           thickness: marker_thickness,
           alignment: "center",
+          default_prefix: "Window",
           options: {
-            "layer" => layer,
-            "wall_id" => options["wall_id"],
+            "name" => marker_name,
+            "entity_name" => marker_name,
             "opening_id" => opening[:opening_id],
-            "opening_type" => opening[:type],
+            "opening_type" => "window",
+            "space_id" => options["space_id"],
+            "layer" => layer,
+            "default_prefix" => "Window",
           }
         )
       end
@@ -408,6 +465,7 @@ module SuBridge
                          end
         hinge = Vector3d.new(*point_at(origin, direction, hinge_distance, opening[:sill_height]))
         leaf_end = hinge + (normal * normal_multiplier * opening[:width])
+        marker_name = opening_marker_name(opening, options)
 
         create(
           start: hinge.to_a,
@@ -415,16 +473,78 @@ module SuBridge
           height: opening[:height],
           thickness: leaf_thickness,
           alignment: "center",
+          default_prefix: "Door",
           options: {
-            "layer" => opening[:layer] || "Doors",
-            "wall_id" => options["wall_id"],
+            "name" => marker_name,
+            "entity_name" => marker_name,
             "opening_id" => opening[:opening_id],
-            "opening_type" => opening[:type],
+            "opening_type" => "door",
+            "space_id" => options["space_id"],
+            "layer" => opening[:layer] || "Doors",
             "swing_direction" => opening[:swing_direction] || "left",
             "open_side" => opening[:open_side] || "normal",
             "open_to_space" => opening[:open_to_space],
+            "default_prefix" => "Door",
           }
         )
+      end
+
+      # Outliner labels for hosted door/window markers (not wall names).
+      def self.opening_marker_name(opening, options)
+        space = (options["space_id"] || options[:space_id]).to_s.strip
+        kind = case opening[:type].to_s
+               when "door" then "门"
+               when "window" then "窗"
+               else "洞口"
+               end
+        space.empty? ? kind : "#{space}_#{kind}"
+      end
+
+      # Side label without inheriting a stale parent piece name.
+      def self.wall_side_label(options)
+        side = (options["wall_side"] || options[:wall_side]).to_s
+        side_zh = SuBridge::Entities::Naming::SIDE_LABELS[side]
+        space = (options["space_id"] || options[:space_id]).to_s.strip
+        if side_zh
+          return space.empty? ? side_zh : "#{space}_#{side_zh}"
+        end
+
+        explicit = (options["wall_id"] || options["name"]).to_s.strip
+        return explicit unless explicit.empty?
+
+        "墙"
+      end
+
+      # Distinct piece names so sill/header/solids are not all「南墙」/「北墙」.
+      def self.piece_display_name(segment_id, options, opening: nil)
+        raw = segment_id.to_s
+        wall_base = wall_side_label(options)
+
+        if raw.end_with?("_solid_after")
+          return "#{wall_base}_右段"
+        end
+        if raw =~ /_solid_\d+_before\z/
+          return "#{wall_base}_左段"
+        end
+
+        if opening
+          marker = opening_marker_name(opening, options)
+          return "#{marker}_窗台" if raw.end_with?("_sill") && opening[:type].to_s == "window"
+          return "#{marker}_门槛" if raw.end_with?("_sill")
+          return "#{marker}_过梁" if raw.end_with?("_header")
+        end
+
+        sill_label = raw.match?(/窗|window/i) ? "_窗台" : "_门槛"
+        localized = raw
+          .gsub(/(?:\b|_)door(?:\b|_)/i, "_门_")
+          .gsub(/(?:\b|_)window(?:\b|_)/i, "_窗_")
+          .gsub(/_sill\z/, sill_label)
+          .gsub(/_header\z/, "_过梁")
+          .gsub(/_+/m, "_")
+          .gsub(/\A_|_\z/, "")
+        return localized unless localized.empty?
+
+        wall_base
       end
 
       def self.point_at(origin, direction, distance, z_offset)

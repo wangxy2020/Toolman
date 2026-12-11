@@ -7,6 +7,11 @@ export const StoredWorkflowSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(128),
   description: z.string().max(512).optional(),
+  completionCriteria: z.string().max(4000).optional(),
+  deliverables: z.string().max(2000).optional(),
+  constraints: z.string().max(2000).optional(),
+  /** When true, automation sessions for this task may use Computer Use tools. */
+  allowComputerUse: z.boolean().optional(),
   engine: z.string().min(1).max(64),
   graph: z.record(z.unknown()),
   graphPath: z.string().min(1).max(256),
@@ -26,6 +31,10 @@ export const WorkflowUpsertInputSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(128),
   description: z.string().max(512).optional(),
+  completionCriteria: z.string().max(4000).optional(),
+  deliverables: z.string().max(2000).optional(),
+  constraints: z.string().max(2000).optional(),
+  allowComputerUse: z.boolean().optional(),
   engine: z.string().min(1).max(64),
   graph: z.record(z.unknown()),
   graphPath: z.string().min(1).max(256),
@@ -147,8 +156,20 @@ export function upsertStoredWorkflow(input: unknown): StoredWorkflow {
   const index = workflows.findIndex((workflow) => workflow.id === data.id)
   const existing = index >= 0 ? workflows[index] : null
 
+  const coalesceText = (incoming: string | undefined, fallback: string | undefined) => {
+    if (incoming === undefined) return fallback
+    const trimmed = incoming.trim()
+    return trimmed.length > 0 ? trimmed : undefined
+  }
+
   const next = StoredWorkflowSchema.parse({
     ...data,
+    description: coalesceText(data.description, existing?.description),
+    completionCriteria: coalesceText(data.completionCriteria, existing?.completionCriteria),
+    deliverables: coalesceText(data.deliverables, existing?.deliverables),
+    constraints: coalesceText(data.constraints, existing?.constraints),
+    allowComputerUse:
+      data.allowComputerUse !== undefined ? data.allowComputerUse : existing?.allowComputerUse,
     parentId: data.parentId === null ? undefined : (data.parentId ?? existing?.parentId),
     sessionId: data.sessionId === null ? undefined : (data.sessionId ?? existing?.sessionId),
     requiredMcpIds: data.requiredMcpIds ?? existing?.requiredMcpIds ?? [],

@@ -70,7 +70,7 @@ export const settingsPagesMcpZhCN = {
         'excel-mcp-server':
           'Excel 优先 .xlsx；.xls 会转为 xlsx 后审核/改格/高亮（单元格级尽量保样式，整簿重写非位级无损；需 Node.js 20+）',
         'sketchup-mcp-server':
-          'SketchUp 室内/空间建模。需本机 SketchUp 2021+、SuBridge（复制 su_bridge.rb + su_bridge/ 到 Plugins）与 uv；默认关闭。',
+          'SketchUp 室内/空间建模。需本机 SketchUp 2021+、SuBridge（可先点「安装 / 更新 SuBridge」）与 uv；默认关闭。改过 Bridge 或不自动启动时，在 SketchUp → 扩展 → 开发人员 → Ruby 控制台执行：load \'su_bridge/lib/su_bridge.rb\'；SuBridge.start。',
         dify: '检索 Dify 知识库（内置）',
         hub: '聚合所有 MCP 工具的统一入口（内置）',
         'local-db': '访问本地 PostgreSQL 数据库',

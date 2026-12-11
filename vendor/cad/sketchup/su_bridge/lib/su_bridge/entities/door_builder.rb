@@ -75,7 +75,8 @@ module SuBridge
       end
 
       def self.find_entity(entity_id)
-        sketchup.active_model.entities.find { |e| e.entityID.to_s == entity_id }
+        SuBridge::EntityManager.find_wall_host(entity_id) ||
+          sketchup.active_model.entities.find { |e| e.entityID.to_s == entity_id.to_s }
       end
 
       def self.calculate_door_center(wall_entity, position_x, position_y, width)

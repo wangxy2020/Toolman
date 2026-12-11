@@ -1,0 +1,43 @@
+{
+  "name": "golden_t_junction",
+  "expected": {
+    "wall_count": 5,
+    "min_face_count": 1,
+    "max_face_count": 2,
+    "area_mm2_min": 20000000,
+    "area_mm2_max": 26000000
+  },
+  "walls": {
+    "wall_south": {
+      "path": [[0, 0, 0], [6000, 0, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_east": {
+      "path": [[6000, 0, 0], [6000, 4000, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_north": {
+      "path": [[6000, 4000, 0], [0, 4000, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_west": {
+      "path": [[0, 4000, 0], [0, 0, 0]],
+      "height": 2800,
+      "thickness": 200,
+      "alignment": "inner"
+    },
+    "wall_partition": {
+      "path": [[3000, 0, 0], [3000, 4000, 0]],
+      "height": 2800,
+      "thickness": 120,
+      "alignment": "center"
+    }
+  },
+  "openings": {}
+}

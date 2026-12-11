@@ -50,7 +50,7 @@ export const TaskListOutputSchema = z.object({
 })
 export type TaskListOutput = z.infer<typeof TaskListOutputSchema>
 
-export const TaskControlActionSchema = z.enum(['pause', 'resume', 'cancel'])
+export const TaskControlActionSchema = z.enum(['pause', 'resume', 'cancel', 'retry'])
 export type TaskControlAction = z.infer<typeof TaskControlActionSchema>
 
 export const TaskControlInputSchema = z.object({

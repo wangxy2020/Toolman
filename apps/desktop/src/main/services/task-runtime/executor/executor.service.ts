@@ -4,6 +4,7 @@ import {
   TaskExecuteInputSchema,
   isTaskBudgetExhausted,
   isTaskToolStepRecord,
+  parseTaskToolStepInput,
   type AgentTask,
 } from '@toolman/shared'
 
@@ -92,6 +93,27 @@ export async function runTaskExecutor(input: unknown, options: TaskExecutorOptio
         continue
       }
 
+      const { describeIncompleteToolArgs } = await import('../planner/plan-to-steps')
+      const toolInput = parseTaskToolStepInput(step.input)
+      const incompleteArgs = describeIncompleteToolArgs(
+        toolInput.toolName,
+        toolInput.argsJson,
+      )
+      if (incompleteArgs) {
+        currentTask = markStepSkipped(
+          currentTask,
+          step,
+          `参数不完整已跳过：${incompleteArgs}`,
+        )
+        logStructured(
+          'task-runtime',
+          'warn',
+          `task incomplete-args step skipped: ${currentTask.id} step=${step.id} reason=${incompleteArgs}`,
+        )
+        currentTask = resumeExecutingIfNeeded(currentTask)
+        continue
+      }
+
       try {
         const result = await executeToolStep(currentTask, step, options)
         currentTask = result.task
@@ -104,6 +126,30 @@ export async function runTaskExecutor(input: unknown, options: TaskExecutorOptio
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
+        const { resolveDomainAdapter } = await import('../domains/registry')
+        const adapter = resolveDomainAdapter(currentTask.goal?.trim() || currentTask.title)
+        const optionalCapture =
+          adapter.softSkipStep?.(step, message) === true ||
+          /截图存档|capture_design/i.test(step.title) ||
+          (typeof step.input?.toolName === 'string' &&
+            /capture_design/i.test(step.input.toolName))
+
+        // Domain soft-skip (optional capture / incomplete branch tool args) must not fail the task.
+        if (optionalCapture) {
+          currentTask = markStepSkipped(
+            currentTask,
+            step,
+            `可选/参数不完整步骤已跳过：${message}`,
+          )
+          logStructured(
+            'task-runtime',
+            'warn',
+            `task optional step skipped: ${currentTask.id} step=${step.id} error=${message}`,
+          )
+          currentTask = resumeExecutingIfNeeded(currentTask)
+          continue
+        }
+
         const retry = scheduleStepRetry(currentTask, step, message)
         currentTask = retry.task
 

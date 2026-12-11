@@ -35,6 +35,7 @@ export function getPreauthTools(t: TranslateFn) {
 export function getAgentSettingsTabs(t: TranslateFn): { id: string; label: string }[] {
   return [
     { id: 'basic', label: t('agent.tabs.basic') },
+    { id: 'planning', label: t('agent.tabs.planning') },
     { id: 'prompt', label: t('agent.tabs.prompt') },
     { id: 'permission', label: t('agent.tabs.permission') },
     { id: 'tools', label: t('agent.tabs.tools') },

@@ -71,7 +71,7 @@ export const settingsPagesMcpEn = {
         'excel-mcp-server':
           'Excel prefers .xlsx; .xls converts to xlsx for review/cell edits/highlights (style-preserving at cell level; full workbook rewrite is not bit-exact; Node.js 20+)',
         'sketchup-mcp-server':
-          'SketchUp interior/space modeling. Requires SketchUp 2021+, SuBridge (copy su_bridge.rb + su_bridge/ into Plugins), and uv; disabled by default.',
+          'SketchUp interior/space modeling. Requires SketchUp 2021+, SuBridge (use Install / Update SuBridge), and uv; disabled by default. If Bridge does not auto-start after code changes, open SketchUp → Extensions → Developer → Ruby Console and run: load \'su_bridge/lib/su_bridge.rb\' then SuBridge.start.',
         dify: 'Search Dify knowledge bases (built-in)',
         hub: 'Unified gateway that aggregates all MCP tools (built-in)',
         'local-db': 'Access local PostgreSQL database',

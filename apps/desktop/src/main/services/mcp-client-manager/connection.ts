@@ -68,6 +68,7 @@ export async function connectMcpServer(serverId: string) {
         transport: createPlaceholderTransport(config),
         connected: false,
         toolCount: 0,
+        toolNames: [],
         lastError: message,
       })
       throw error

@@ -7,6 +7,8 @@ dependencies = [
     "mcp[cli]>=1.0.0",
     "requests>=2.31.0",
     "jsonschema>=4.0.0",
+    "shapely>=2.2.0",
+    "numpy>=2.4.6",
 ]
 
 [project.optional-dependencies]
@@ -35,4 +37,10 @@ addopts = "-m 'not integration'"
 testpaths = ["tests"]
 markers = [
     "integration: tests that require a live SketchUp Ruby bridge",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "pytest-asyncio>=1.3.0",
 ]

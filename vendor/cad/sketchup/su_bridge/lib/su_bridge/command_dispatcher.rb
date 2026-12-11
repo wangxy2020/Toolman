@@ -14,7 +14,7 @@ module SuBridge
       create_wall_with_openings
       create_door create_window create_stairs
       move_entity rotate_entity scale_entity
-      delete_entity
+      delete_entity rename_entity explode_group set_layer
       save_selected_component
     ]).freeze
 
@@ -25,6 +25,7 @@ module SuBridge
       delete_entity set_material apply_material apply_style
       move_entity rotate_entity scale_entity copy_entity
       place_component place_lighting save_selected_component
+      rename_entity explode_group set_layer
     ]).freeze
 
     OPERATION_HANDLERS = {
@@ -37,10 +38,15 @@ module SuBridge
       "create_window" => :handle_create_window,
       "create_stairs" => :handle_create_stairs,
       "delete_entity" => :handle_delete_entity,
+      "rename_entity" => :handle_rename_entity,
+      "explode_group" => :handle_explode_group,
+      "set_layer" => :handle_set_layer,
       "set_material" => :handle_set_material,
       "apply_material" => :handle_apply_material,
       "apply_style" => :handle_apply_style,
       "query_entities" => :handle_query_entities,
+      "resolve_entities" => :handle_resolve_entities,
+      "measure_clearance" => :handle_measure_clearance,
       "query_model_info" => :handle_query_model_info,
       "get_bridge_info" => :handle_get_bridge_info,
       "get_scene_info" => :handle_get_scene_info,
@@ -367,6 +373,9 @@ module SuBridge
       raise ::SuBridge::UndoManager::ValidationError, "height required" unless height
       raise ::SuBridge::UndoManager::ValidationError, "thickness required" unless thickness
 
+      idempotent = resolve_wall_idempotency(payload)
+      return idempotent if idempotent
+
       wall = SuBridge::Entities::WallBuilder.create(
         start: start,
         end_point: end_point,
@@ -381,6 +390,7 @@ module SuBridge
         spatial_delta: SuBridge::Entities::WallBuilder.spatial_delta(wall),
         model_revision: 1,
         elapsed_ms: 0,
+        idempotent_action: @last_wall_idempotent_action || "created",
       }
     end
 
@@ -398,7 +408,10 @@ module SuBridge
       raise ::SuBridge::UndoManager::ValidationError, "thickness required" unless thickness
       raise ::SuBridge::UndoManager::ValidationError, "openings required" unless openings
 
-      SuBridge::Entities::WallBuilder.create_with_openings(
+      idempotent = resolve_wall_idempotency(payload)
+      return idempotent if idempotent
+
+      result = SuBridge::Entities::WallBuilder.create_with_openings(
         start: start,
         end_point: end_point,
         height: height,
@@ -407,6 +420,40 @@ module SuBridge
         alignment: alignment,
         options: payload
       )
+      result = result.merge(idempotent_action: @last_wall_idempotent_action || "created") if result.is_a?(Hash)
+      result
+    end
+
+    # Same toolman_wall_id + geometry_hash → reuse; hash changed → erase then recreate.
+    def resolve_wall_idempotency(payload)
+      @last_wall_idempotent_action = "created"
+      wall_key = payload["toolman_wall_id"] || payload["wall_segment_id"] || payload["wall_id"]
+      return nil if wall_key.nil? || wall_key.to_s.empty?
+
+      existing = SuBridge::EntityManager.find_toolman_walls(wall_id: wall_key)
+      return nil if existing.empty?
+
+      desired_hash = (payload["toolman_geometry_hash"] || payload["geometry_hash"]).to_s
+      matching = existing.select do |entity|
+        SuBridge::EntityManager.toolman_attr(entity, "toolman_geometry_hash").to_s == desired_hash &&
+          !desired_hash.empty?
+      end
+
+      if matching.any? && matching.length == existing.length
+        @last_wall_idempotent_action = "skipped"
+        group = matching.first
+        {
+          entity_ids: matching.map { |entity| entity.entityID.to_s },
+          spatial_delta: SuBridge::Entities::WallBuilder.spatial_delta(group),
+          model_revision: 1,
+          elapsed_ms: 0,
+          idempotent_action: "skipped",
+        }
+      else
+        existing.each { |entity| SuBridge::EntityManager.delete([entity.entityID.to_s]) }
+        @last_wall_idempotent_action = "updated"
+        nil
+      end
     end
 
     def handle_get_scene_info(payload)
@@ -726,26 +773,70 @@ module SuBridge
       layer_names = payload["layer_names"]
       tag = payload["tag"]
       all_entities = payload["all_entities"] == true
+      toolman_generated = payload["toolman_generated"] == true
+      generation_id = payload["generation_id"]
+      keep_generation_id = payload["keep_generation_id"]
 
-      if tag
+      deleted_ids = []
+      deleted_count = 0
+      layers_cleaned = []
+      toolman_flag = false
+
+      # Generation rollback: only that generation's Toolman walls.
+      if generation_id || keep_generation_id
+        result = SuBridge::EntityManager.cleanup_toolman_walls(
+          generation_id: generation_id,
+          keep_generation_id: keep_generation_id
+        )
+        deleted_ids.concat(result[:deleted_ids] || [])
+        deleted_count += result[:deleted_count].to_i
+        toolman_flag = true
+      elsif toolman_generated
+        result = SuBridge::EntityManager.cleanup_toolman_walls(
+          generation_id: nil,
+          keep_generation_id: nil
+        )
+        deleted_ids.concat(result[:deleted_ids] || [])
+        deleted_count += result[:deleted_count].to_i
+        toolman_flag = true
+        # Also wipe managed AI layers so legacy walls without Toolman attrs
+        # cannot remain as same-named Outliner duplicates on the next replay.
+        if layer_names.is_a?(Array) && !layer_names.empty?
+          layer_result = SuBridge::EntityManager.delete_all(
+            layer_names: layer_names,
+            all_entities: false
+          )
+          deleted_ids.concat(layer_result[:deleted_ids] || [])
+          deleted_count += layer_result[:deleted_count].to_i
+          layers_cleaned = layer_result[:layers_cleaned] || layer_names
+        end
+      elsif tag
         result = SuBridge::EntityManager.cleanup_by_tag(tag)
+        deleted_ids.concat(result[:deleted_ids] || [])
+        deleted_count += result[:deleted_count].to_i
       else
         result = SuBridge::EntityManager.delete_all(
           layer_names: layer_names,
           all_entities: all_entities
         )
+        deleted_ids.concat(result[:deleted_ids] || [])
+        deleted_count += result[:deleted_count].to_i
+        layers_cleaned = result[:layers_cleaned] || []
       end
 
       {
-        entity_ids: result[:deleted_ids] || [],
+        entity_ids: deleted_ids.uniq,
         spatial_delta: {},
         model_revision: 1,
         elapsed_ms: 0,
         cleanup_info: {
-          deleted_count: result[:deleted_count],
-          layers_cleaned: result[:layers_cleaned] || [],
-          tag: result[:tag],
-          all_entities: result[:all_entities] || false,
+          deleted_count: deleted_count,
+          layers_cleaned: layers_cleaned,
+          tag: tag,
+          all_entities: all_entities,
+          toolman_generated: toolman_flag,
+          generation_id: generation_id,
+          keep_generation_id: keep_generation_id,
         },
       }
     end
@@ -757,6 +848,60 @@ module SuBridge
       group = SuBridge::Entities::GroupBuilder.create(entity_ids, payload["name"])
       {
         entity_ids: [group.entityID.to_s],
+        spatial_delta: {},
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
+    end
+
+    def handle_rename_entity(payload)
+      entity_id = payload["entity_id"] || (payload["entity_ids"].is_a?(Array) && payload["entity_ids"].first)
+      name = payload["name"].to_s.strip
+      rename_definition = payload.fetch("rename_definition", false)
+
+      raise ::SuBridge::UndoManager::ValidationError, "entity_id required" unless entity_id
+      raise ::SuBridge::UndoManager::ValidationError, "name required" if name.empty?
+
+      entity = find_entities_by_ids([entity_id.to_s]).first
+      if entity.respond_to?(:name=)
+        entity.name = name
+      end
+      if rename_definition && entity.respond_to?(:definition) && entity.definition
+        definition = entity.definition
+        # Only fill empty/#N definitions — avoid clobbering shared named defs.
+        current = definition.name.to_s
+        if current.empty? || (current.start_with?("#") && current[1..]&.match?(/\A\d+\z/))
+          definition.name = name if definition.respond_to?(:name=)
+        end
+      end
+
+      {
+        entity_ids: [entity.entityID.to_s],
+        spatial_delta: {},
+        model_revision: 1,
+        elapsed_ms: 0,
+        name: name,
+      }
+    end
+
+    def handle_explode_group(payload)
+      entity_ids = payload["entity_ids"]
+      raise ::SuBridge::UndoManager::ValidationError, "entity_ids required" unless entity_ids
+
+      group_class = sketchup.const_get("Group")
+      entities = find_entities_by_ids(entity_ids.map(&:to_s))
+      released = []
+      entities.each do |entity|
+        next unless entity.is_a?(group_class)
+        result = entity.explode
+        Array(result).each do |child|
+          next unless child.respond_to?(:entityID)
+          released << child.entityID.to_s
+        end
+      end
+
+      {
+        entity_ids: released,
         spatial_delta: {},
         model_revision: 1,
         elapsed_ms: 0,
@@ -888,57 +1033,49 @@ module SuBridge
     def handle_query_entities(payload)
       entity_type = payload["entity_type"]
       layer = payload["layer"]
+      name_contains = payload["name_contains"].to_s.strip
+      name_contains_lc = name_contains.downcase
       limit = payload.fetch("limit", 100)
+      # organize / Outliner tooling often needs nested group contents, not only top-level.
+      recursive = payload.fetch("recursive", false)
+      include_components = payload.fetch("include_components", false)
 
-      all_entities = sketchup.active_model.entities.to_a
       results = []
+      walk = lambda do |entities|
+        entities.each do |entity|
+          break if results.length >= limit
 
-      all_entities.each do |entity|
-        # Filter by entity_type
-        if entity_type
-          type_match = case entity_type.downcase
-                       when "face" then entity.is_a?(sketchup.const_get("Face"))
-                       when "edge" then entity.is_a?(sketchup.const_get("Edge"))
-                       when "group" then entity.is_a?(sketchup.const_get("Group"))
-                       when "component" then entity.is_a?(sketchup.const_get("ComponentInstance"))
-                       else false
-                       end
-          next unless type_match
+          is_group = entity.is_a?(sketchup.const_get("Group"))
+          is_component = entity.is_a?(sketchup.const_get("ComponentInstance"))
+
+          # Filter by entity_type (still descend into groups when recursive + looking for components)
+          type_match = true
+          if entity_type
+            type_match = case entity_type.downcase
+                         when "face" then entity.is_a?(sketchup.const_get("Face"))
+                         when "edge" then entity.is_a?(sketchup.const_get("Edge"))
+                         when "group" then is_group
+                         when "component" then is_component
+                         else false
+                         end
+          end
+
+          if type_match
+            layer_ok = !layer || (entity.layer && entity.layer.name == layer)
+            name_ok = name_contains_lc.empty? || entity_name_blob(entity).include?(name_contains_lc)
+            results << entity_summary(entity) if layer_ok && name_ok
+          end
+
+          if recursive && is_group && entity.respond_to?(:entities)
+            walk.call(entity.entities)
+          elsif recursive && include_components && is_component && entity.respond_to?(:definition)
+            # Enter component definition entities (edit-context style lookup).
+            walk.call(entity.definition.entities) if entity.definition.respond_to?(:entities)
+          end
         end
-
-        # Filter by layer
-        if layer
-          next unless entity.layer && entity.layer.name == layer
-        end
-
-        # Get layer name safely
-        layer_name = entity.layer&.name || "Unassigned"
-
-        # Get bounding box
-        bbox = entity.bounds
-        bounding_box = {
-          min: [bbox.min.x.to_mm, bbox.min.y.to_mm, bbox.min.z.to_mm],
-          max: [bbox.max.x.to_mm, bbox.max.y.to_mm, bbox.max.z.to_mm],
-        }
-
-        # Determine entity type string
-        type_str = case entity
-                   when sketchup.const_get("Face") then "face"
-                   when sketchup.const_get("Edge") then "edge"
-                   when sketchup.const_get("Group") then "group"
-                   when sketchup.const_get("ComponentInstance") then "component"
-                   else "unknown"
-                   end
-
-        results << {
-          entityID: entity.entityID.to_s,
-          type: type_str,
-          layer: layer_name,
-          bounding_box: bounding_box,
-        }
-
-        break if results.length >= limit
       end
+
+      walk.call(sketchup.active_model.entities)
 
       # Calculate overall spatial delta
       if results.any?
@@ -1146,24 +1283,160 @@ module SuBridge
       mm * MM_TO_INCH
     end
 
-    def find_entities_by_ids(entity_ids)
-      model = sketchup.active_model
-      entities = model.entities
-      found = []
-      missing = []
-
-      entity_ids.each do |eid|
-        entity = entities.find { |e| e.entityID.to_s == eid }
-        if entity
-          found << entity
-        else
-          missing << eid
-        end
+    def find_entities_by_ids(entity_ids, include_components: false)
+      wanted = entity_ids.map(&:to_s)
+      found_by_id = {}
+      walk_top_level_and_groups(sketchup.active_model.entities, include_components: include_components) do |entity|
+        id = entity.entityID.to_s
+        found_by_id[id] = entity if wanted.include?(id)
       end
 
+      missing = wanted.reject { |eid| found_by_id.key?(eid) }
       raise ::SuBridge::UndoManager::EntityNotFoundError, "Entities not found: #{missing.join(', ')}" unless missing.empty?
 
-      found
+      wanted.map { |eid| found_by_id[eid] }
+    end
+
+    # Walk top-level entities and nested Group contents.
+    # When include_components=true, also walk ComponentInstance definition entities
+    # (IDs inside defs are addressable but transforms may need edit context).
+    def walk_top_level_and_groups(entities, include_components: false, &block)
+      entities.each do |entity|
+        block.call(entity)
+        if entity.is_a?(sketchup.const_get("Group")) && entity.respond_to?(:entities)
+          walk_top_level_and_groups(entity.entities, include_components: include_components, &block)
+        elsif include_components && entity.is_a?(sketchup.const_get("ComponentInstance")) &&
+              entity.respond_to?(:definition) && entity.definition.respond_to?(:entities)
+          walk_top_level_and_groups(entity.definition.entities, include_components: include_components, &block)
+        end
+      end
+    end
+
+    def entity_name_blob(entity)
+      parts = []
+      parts << entity.name.to_s if entity.respond_to?(:name)
+      if entity.respond_to?(:definition) && entity.definition
+        parts << entity.definition.name.to_s
+      end
+      parts.join(" ").downcase
+    end
+
+    def bbox_mm_for_entities(entities)
+      summaries = entities.map { |entity| entity_summary(entity) }
+      overall_bounding_box(summaries)
+    end
+
+    def transform_result(entity_ids, entities, requested_delta: nil)
+      after = bbox_mm_for_entities(entities)
+      {
+        entity_ids: entity_ids,
+        before_bbox: @last_before_bbox,
+        after_bbox: after,
+        requested_delta_mm: requested_delta,
+        spatial_delta: { bounding_box: after },
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
+    end
+
+    def handle_set_layer(payload)
+      entity_ids = payload["entity_ids"]
+      layer_name = payload["layer"].to_s.strip
+      raise ::SuBridge::UndoManager::ValidationError, "entity_ids required" unless entity_ids
+      raise ::SuBridge::UndoManager::ValidationError, "layer required" if layer_name.empty?
+
+      model = sketchup.active_model
+      layer = model.layers[layer_name] || model.layers.add(layer_name)
+      entities = find_entities_by_ids(entity_ids.map(&:to_s))
+      entities.each do |entity|
+        entity.layer = layer if entity.respond_to?(:layer=)
+      end
+      {
+        entity_ids: entity_ids,
+        layer: layer_name,
+        spatial_delta: {},
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
+    end
+
+    def handle_resolve_entities(payload)
+      name = payload["name"].to_s.strip
+      name_regex = payload["name_regex"].to_s.strip
+      outliner_path = payload["outliner_path"].to_s.strip
+      limit = payload.fetch("limit", 50)
+      include_components = payload.fetch("include_components", true)
+
+      needle = name.downcase
+      regex = name_regex.empty? ? nil : Regexp.new(name_regex, Regexp::IGNORECASE)
+      path_needle = outliner_path.downcase
+
+      results = []
+      walk_top_level_and_groups(sketchup.active_model.entities, include_components: include_components) do |entity|
+        break if results.length >= limit
+        blob = entity_name_blob(entity)
+        next if !needle.empty? && !blob.include?(needle)
+        next if regex && blob !~ regex
+        if !path_needle.empty?
+          # Best-effort: match path segments against name blob
+          next unless path_needle.split(%r{[\\/]+}).all? { |seg| seg.empty? || blob.include?(seg) }
+        end
+        next if needle.empty? && regex.nil? && path_needle.empty?
+
+        results << entity_summary(entity)
+      end
+
+      {
+        entity_ids: results.map { |r| r[:entityID] },
+        entities: results,
+        count: results.length,
+        include_components: include_components,
+        note: include_components ? nil : "component interiors not searched",
+        spatial_delta: { bounding_box: overall_bounding_box(results) },
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
+    end
+
+    def handle_measure_clearance(payload)
+      id_a = payload["entity_id_a"].to_s
+      id_b = payload["entity_id_b"].to_s
+      raise ::SuBridge::UndoManager::ValidationError, "entity_id_a required" if id_a.empty?
+      raise ::SuBridge::UndoManager::ValidationError, "entity_id_b required" if id_b.empty?
+
+      a, b = find_entities_by_ids([id_a, id_b], include_components: true)
+      box_a = entity_summary(a)[:bounding_box]
+      box_b = entity_summary(b)[:bounding_box]
+      # Axis-aligned clearance in mm (0 if overlapping on an axis)
+      dx = axis_gap_mm(box_a, box_b, 0)
+      dy = axis_gap_mm(box_a, box_b, 1)
+      dz = axis_gap_mm(box_a, box_b, 2)
+      clearance = [dx, dy, dz].min
+      {
+        entity_id_a: id_a,
+        entity_id_b: id_b,
+        clearance_mm: clearance,
+        gaps_mm: { x: dx, y: dy, z: dz },
+        bbox_a: box_a,
+        bbox_b: box_b,
+        spatial_delta: {},
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
+    end
+
+    def axis_gap_mm(box_a, box_b, axis)
+      a_min = box_a[:min][axis]
+      a_max = box_a[:max][axis]
+      b_min = box_b[:min][axis]
+      b_max = box_b[:max][axis]
+      if a_max < b_min
+        b_min - a_max
+      elsif b_max < a_min
+        a_min - b_max
+      else
+        0.0
+      end
     end
 
     def handle_move_entity(payload)
@@ -1182,16 +1455,12 @@ module SuBridge
       transformation = Geom::Transformation.translation(vector)
 
       entities = find_entities_by_ids(entity_ids)
+      @last_before_bbox = bbox_mm_for_entities(entities)
       entities.each do |entity|
         entity.transformation = transformation * entity.transformation
       end
 
-      {
-        entity_ids: entity_ids,
-        spatial_delta: {},
-        model_revision: 1,
-        elapsed_ms: 0,
-      }
+      transform_result(entity_ids, entities, requested_delta: [delta[0] || 0, delta[1] || 0, delta[2] || 0])
     end
 
     def handle_rotate_entity(payload)
@@ -1227,16 +1496,12 @@ module SuBridge
       transformation = Geom::Transformation.rotation(center_pt, axis_vector, angle_rad)
 
       entities = find_entities_by_ids(entity_ids)
+      @last_before_bbox = bbox_mm_for_entities(entities)
       entities.each do |entity|
         entity.transformation = transformation * entity.transformation
       end
 
-      {
-        entity_ids: entity_ids,
-        spatial_delta: {},
-        model_revision: 1,
-        elapsed_ms: 0,
-      }
+      transform_result(entity_ids, entities)
     end
 
     def handle_scale_entity(payload)
@@ -1268,16 +1533,12 @@ module SuBridge
       transformation = Geom::Transformation.scaling(center_pt, sx, sy, sz)
 
       entities = find_entities_by_ids(entity_ids)
+      @last_before_bbox = bbox_mm_for_entities(entities)
       entities.each do |entity|
         entity.transformation = transformation * entity.transformation
       end
 
-      {
-        entity_ids: entity_ids,
-        spatial_delta: {},
-        model_revision: 1,
-        elapsed_ms: 0,
-      }
+      transform_result(entity_ids, entities)
     end
 
     def handle_copy_entity(payload)
@@ -1299,6 +1560,7 @@ module SuBridge
       transformation = Geom::Transformation.translation(vector)
 
       original_entities = find_entities_by_ids(entity_ids)
+      @last_before_bbox = bbox_mm_for_entities(original_entities)
       new_entity_ids = []
 
       original_entities.each do |entity|
@@ -1308,12 +1570,8 @@ module SuBridge
         new_entity_ids << copy.entityID.to_s
       end
 
-      {
-        entity_ids: new_entity_ids,
-        spatial_delta: {},
-        model_revision: 1,
-        elapsed_ms: 0,
-      }
+      copies = find_entities_by_ids(new_entity_ids)
+      transform_result(new_entity_ids, copies, requested_delta: [delta[0] || 0, delta[1] || 0, delta[2] || 0])
     end
 
     def handle_export_gltf(payload)

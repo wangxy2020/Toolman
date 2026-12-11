@@ -10,7 +10,19 @@ export function getErrorTitle(error: IpcError): string {
     case 'ABORTED':
       return '请求被中止导致中止错误。'
     case 'PROVIDER_ERROR':
+      if (/402|Insufficient Balance|余额/i.test(error.message)) {
+        return '模型服务余额不足。'
+      }
       return '模型服务请求失败。'
+    case 'INTERNAL_ERROR':
+      if (/402|Insufficient Balance|余额不足/i.test(error.message)) {
+        return '模型服务余额不足。'
+      }
+      // Task/tool failures use INTERNAL_ERROR; avoid looking like a model outage.
+      if (/缺少 command|工具|任务|bash|MCP|SketchUp|bridge/i.test(error.message)) {
+        return '任务执行失败。'
+      }
+      return '处理请求时发生错误。'
     case 'RATE_LIMITED':
       return '请求过于频繁，请稍后再试。'
     case 'VALIDATION_ERROR':

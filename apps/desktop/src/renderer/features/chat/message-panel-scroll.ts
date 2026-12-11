@@ -18,11 +18,15 @@ export function buildMessagePanelScrollKey(messages: Message[]): string {
 export function buildStreamScrollKey(messages: Message[]): string {
   const tail = messages[messages.length - 1]
   if (!tail) return ''
+  // Completed messages must not keep producing scroll keys from residual layout.
+  if (tail.status !== 'streaming') return `${tail.id}:${tail.status}`
   let textLength = 0
   let thinkingLength = 0
+  let progressEvents = 0
   for (const block of tail.contentBlocks) {
     if (block.type === 'text') textLength += block.text.length
     if (block.type === 'thinking') thinkingLength += block.text.length
+    if (block.type === 'task_progress') progressEvents = block.progress.events.length
   }
-  return `${tail.id}:${tail.status}:${textLength}:${thinkingLength}`
+  return `${tail.id}:${tail.status}:${textLength}:${thinkingLength}:${progressEvents}`
 }

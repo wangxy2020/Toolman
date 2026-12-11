@@ -290,10 +290,10 @@ def test_execute_project_execution_plan_can_clean_before_replay(tmp_path):
     assert calls[0] == ["cleanup_model"]
     assert calls[1][0] == "create_wall"
     assert result["pre_execution_cleanup"]["status"] == "success"
-    cleanup_payload = result["pre_execution_cleanup"]["results"][0]["request"]["params"][
-        "payload"
-    ]
-    assert cleanup_payload["layer_names"] == [
+    cleanup_info = result["pre_execution_cleanup"]["cleanup_info"]
+    # managed: Toolman attrs + AI layers (clears legacy same-named walls).
+    assert cleanup_info["toolman_generated"] is True
+    assert cleanup_info["layer_names"] == [
         "Walls",
         "Doors",
         "Windows",
@@ -302,7 +302,10 @@ def test_execute_project_execution_plan_can_clean_before_replay(tmp_path):
         "Lighting",
         "Materials",
     ]
-    assert cleanup_payload["all_entities"] is False
+    assert "design_model" not in result
+    assert "bridge_operations" not in result
+    assert "execution_qa" in result
+    assert result["generation_id"]
 
 
 def test_execute_project_execution_plan_can_clean_all_before_replay(tmp_path):
@@ -350,6 +353,7 @@ def test_execute_project_execution_plan_can_clean_all_before_replay(tmp_path):
             "layer_names": None,
             "tag": None,
             "all_entities": True,
+            "toolman_generated": False,
         }
     ]
     assert result["post_execution_audit"]["status"] == "passed"
@@ -413,7 +417,7 @@ def test_execute_project_execution_plan_fails_when_clean_replay_leaves_layer0(tm
     assert result["post_execution_audit"]["summary"]["unexpected_entities"][0][
         "entityID"
     ] == "stale-001"
-    assert "execution_sync" not in result
+    assert not result.get("execution_sync")
     assert "execution_sync" not in design_model["metadata"]
 
 
@@ -460,7 +464,9 @@ async def test_plan_project_execution_tool_returns_bridge_trace(tmp_path):
 
     assert data["operation_count"] == 10
     assert data["skipped_count"] == 0
-    assert data["bridge_operations"][0]["operation_type"] == "create_wall"
+    assert data["operation_types"]["create_wall"] >= 4
+    assert "bridge_operations" not in data
+    assert "design_model" not in data
 
 
 @pytest.mark.asyncio
@@ -642,3 +648,173 @@ def test_cli_execute_project_outputs_json(monkeypatch, tmp_path, capsys):
 
     assert exit_code == 0
     assert data["status"] == "success"
+
+
+def test_build_plan_enriches_wall_standard_fields(tmp_path):
+    init_project(tmp_path, template="empty")
+    design_model_path = tmp_path / "design_model.json"
+    design_model, errors = load_design_model(str(design_model_path))
+    assert errors == []
+    assert design_model is not None
+    design_model["walls"] = {
+        "wall_a": {
+            "path": [[0, 0, 0], [3000, 0, 0]],
+            "height": 2800,
+            "thickness": 200,
+            "alignment": "center",
+        }
+    }
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    assert saved, save_errors
+
+    plan = build_project_execution_plan(tmp_path)
+    wall = plan["design_model"]["walls"]["wall_a"]
+    assert wall["unit"] == "mm"
+    assert wall["coordinate_system"] == "project_world"
+    assert wall["generation_id"] == plan["generation_id"]
+    assert wall["geometry_hash"]
+    assert plan["geometry_qa"]["passed"] is True
+    payload = plan["bridge_operations"][0]["payload"]
+    assert payload["toolman_wall_id"] == "wall_a"
+    assert payload["toolman_generation_id"] == plan["generation_id"]
+    assert payload["toolman_geometry_hash"] == wall["geometry_hash"]
+
+
+def test_execute_blocks_on_geometry_qa_failure(tmp_path):
+    init_project(tmp_path, template="empty")
+    design_model_path = tmp_path / "design_model.json"
+    design_model, errors = load_design_model(str(design_model_path))
+    assert design_model is not None
+    # Non-overlapping walls sharing source_id → A_dup (not auto-culled as solids).
+    design_model["walls"] = {
+        "w1": {
+            "path": [[0, 0, 0], [4000, 0, 0]],
+            "height": 2800,
+            "thickness": 200,
+            "alignment": "center",
+            "source_id": "dup_source",
+        },
+        "w2": {
+            "path": [[0, 5000, 0], [4000, 5000, 0]],
+            "height": 2800,
+            "thickness": 200,
+            "alignment": "center",
+            "source_id": "dup_source",
+        },
+    }
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    assert saved, save_errors
+
+    called = []
+
+    def fake_execute(operations, stop_on_error=True):
+        called.append(operations)
+        return {"status": "success", "executed_count": 0, "results": []}
+
+    result = execute_project_execution_plan(tmp_path, execute_fn=fake_execute)
+    assert result["status"] == "geometry_qa_failed"
+    assert called == []
+    assert result["execution_qa"]["A_dup"] >= 1
+    assert "design_model" not in result  # keep agent payload slim
+    assert "blockers" in result["geometry_qa"]
+    saved_model, _ = load_design_model(str(design_model_path))
+    assert saved_model is not None
+    assert saved_model["metadata"]["execution_qa"]["A_dup"] >= 1
+
+
+def test_execute_rolls_back_generation_on_bridge_failure(tmp_path):
+    init_project(tmp_path, template="empty")
+    design_model_path = tmp_path / "design_model.json"
+    design_model, errors = load_design_model(str(design_model_path))
+    assert design_model is not None
+    design_model["walls"] = {
+        "wall_a": {
+            "path": [[0, 0, 0], [3000, 0, 0]],
+            "height": 2800,
+            "thickness": 200,
+            "alignment": "center",
+        }
+    }
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    assert saved, save_errors
+
+    calls = []
+
+    def fake_execute(operations, stop_on_error=True):
+        calls.append([op["operation_type"] for op in operations])
+        if operations[0]["operation_type"] == "cleanup_model":
+            return {
+                "status": "success",
+                "executed_count": 1,
+                "results": [
+                    {
+                        "operation_id": "cleanup",
+                        "operation_type": "cleanup_model",
+                        "ok": True,
+                        "request": {"params": {"payload": operations[0]["payload"]}},
+                        "response": {"result": {"status": "success"}},
+                    }
+                ],
+            }
+        return {
+            "status": "failed",
+            "executed_count": 0,
+            "results": [
+                {
+                    "operation_id": operations[0]["operation_id"],
+                    "operation_type": operations[0]["operation_type"],
+                    "ok": False,
+                    "request": {"params": {"payload": operations[0].get("payload", {})}},
+                    "response": {"error": "boom"},
+                }
+            ],
+        }
+
+    result = execute_project_execution_plan(
+        tmp_path,
+        clean_before_execute=True,
+        execute_fn=fake_execute,
+    )
+    assert result["status"] == "failed"
+    # cleanup (toolman) → create attempt → generation rollback cleanup
+    assert calls[0] == ["cleanup_model"]
+    assert "create_wall" in calls[1]
+    assert calls[2] == ["cleanup_model"]
+    assert result["generation_rollback"]["status"] == "success"
+    assert result["generation_id"]
+    assert "design_model" not in result
+
+
+def test_second_plan_same_geometry_hash_is_stable(tmp_path):
+    init_project(tmp_path, template="empty")
+    design_model_path = tmp_path / "design_model.json"
+    design_model, errors = load_design_model(str(design_model_path))
+    assert design_model is not None
+    design_model["walls"] = {
+        "wall_a": {
+            "path": [[0, 0, 0], [3000, 0, 0]],
+            "height": 2800,
+            "thickness": 200,
+            "alignment": "center",
+        }
+    }
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    assert saved, save_errors
+
+    plan1 = build_project_execution_plan(tmp_path)
+    hash1 = plan1["design_model"]["walls"]["wall_a"]["geometry_hash"]
+    # Persist enriched walls then rebuild — hash must stay stable across generations.
+    save_design_model(str(design_model_path), plan1["design_model"])
+    plan2 = build_project_execution_plan(tmp_path)
+    hash2 = plan2["design_model"]["walls"]["wall_a"]["geometry_hash"]
+    assert hash1 == hash2
+    assert plan1["generation_id"] != plan2["generation_id"]
+
+
+def test_wall_outliner_name_strips_import_prefix():
+    from mcp_server.tools.project_executor import wall_outliner_name
+
+    assert wall_outliner_name("import_001_wall_087") == "墙_087"
+    assert wall_outliner_name("import_002_wall_12") == "墙_12"
+    assert wall_outliner_name("wall_003") == "墙_003"
+    assert wall_outliner_name("custom", {"name": "客厅_南墙"}) == "客厅_南墙"

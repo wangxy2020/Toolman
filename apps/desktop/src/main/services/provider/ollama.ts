@@ -1,5 +1,5 @@
+import { ProviderPullModelInputSchema, toErrorMessage } from '@toolman/shared'
 import { logStructured } from '../structured-log.service'
-import { ProviderPullModelInputSchema } from '@toolman/shared'
 import { parseConfig, readPresetId, rowToConfig } from './helpers'
 import { fetchProviderModels, getProviderRow, listProviders } from './crud'
 
@@ -49,7 +49,7 @@ export async function syncOllamaProviders(workspaceId: string): Promise<void> {
     try {
       await fetchProviderModels({ id: provider.id })
     } catch (error) {
-      logStructured('syncOllama', 'error', `${provider.name}:`, { detail: error })
+      logStructured('syncOllama', 'error', `${provider.name}: ${toErrorMessage(error, '同步失败')}`)
     }
   }
 }

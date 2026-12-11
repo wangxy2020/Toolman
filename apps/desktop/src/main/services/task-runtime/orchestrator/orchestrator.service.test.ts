@@ -92,10 +92,35 @@ describe('orchestrator helpers', () => {
     expect(hasPendingToolSteps(task)).toBe(true)
   })
 
-  it('plans only fresh pending tasks without steps', () => {
+  it('plans only for empty history or explicit replan (avoids token-burning replan loops)', () => {
     expect(needsTaskPlanning(baseTask())).toBe(true)
-    expect(needsTaskPlanning({ ...baseTask(), history: [{ id: '1', kind: 'tool', title: 'x', status: 'pending', retryCount: 0 }] })).toBe(false)
+    expect(
+      needsTaskPlanning({
+        ...baseTask(),
+        history: [{ id: '1', kind: 'tool', title: 'x', status: 'completed', retryCount: 0 }],
+      }),
+    ).toBe(false)
+    expect(
+      needsTaskPlanning({
+        ...baseTask(),
+        history: [{ id: '1', kind: 'tool', title: 'x', status: 'completed', retryCount: 0 }],
+        metadata: { lastReflection: { verdict: 'replan' } },
+      }),
+    ).toBe(true)
+    expect(
+      needsTaskPlanning({
+        ...baseTask(),
+        history: [{ id: '1', kind: 'tool', title: 'x', status: 'pending', retryCount: 0 }],
+      }),
+    ).toBe(false)
     expect(needsTaskPlanning(baseTask(), true)).toBe(false)
+    expect(
+      needsTaskPlanning({
+        ...baseTask(),
+        history: [{ id: '1', kind: 'tool', title: 'P1 桥接检查', status: 'completed', retryCount: 0 }],
+        metadata: { branchOnlyEdit: true },
+      }),
+    ).toBe(true)
   })
 
   it('executes when pending tool steps or retrying', () => {

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@toolman/shared'
-import { pruneOrphanAutomationSessions } from './automation-session-binding'
+import {
+  pruneOrphanAutomationSessions,
+  syncWorkflowRenameToChatSession,
+} from './automation-session-binding'
+import type { LocalWorkflowItem } from './workflow-types'
 
 function session(partial: Partial<Session> & Pick<Session, 'id' | 'title' | 'assistantId'>): Session {
   return {
@@ -11,6 +15,56 @@ function session(partial: Partial<Session> & Pick<Session, 'id' | 'title' | 'ass
     ...partial,
   } as Session
 }
+
+function workflowItem(
+  partial: Partial<LocalWorkflowItem> & Pick<LocalWorkflowItem, 'id' | 'name'>,
+): LocalWorkflowItem {
+  return {
+    engine: 'langgraph',
+    parentId: 'parent',
+    ...partial,
+  } as LocalWorkflowItem
+}
+
+describe('syncWorkflowRenameToChatSession', () => {
+  it('renames the linked automation session', async () => {
+    const renamed: Array<{ id: string; title: string }> = []
+    const sessionId = await syncWorkflowRenameToChatSession({
+      item: workflowItem({ id: 'sub', name: '旧名', sessionId: 'sess-1' }),
+      previousName: '旧名',
+      nextName: '新名',
+      automationAssistantId: 'auto',
+      sessions: [session({ id: 'sess-1', title: '旧名', assistantId: 'auto' })],
+      renameSession: async (id, title) => {
+        renamed.push({ id, title })
+      },
+      linkSession: async () => {},
+    })
+    expect(sessionId).toBe('sess-1')
+    expect(renamed).toEqual([{ id: 'sess-1', title: '新名' }])
+  })
+
+  it('finds session by previous title when sessionId is missing and links it', async () => {
+    const renamed: Array<{ id: string; title: string }> = []
+    const linked: Array<{ itemId: string; sessionId: string }> = []
+    const sessionId = await syncWorkflowRenameToChatSession({
+      item: workflowItem({ id: 'sub', name: '旧名' }),
+      previousName: '旧名',
+      nextName: '客厅建模',
+      automationAssistantId: 'auto',
+      sessions: [session({ id: 'sess-2', title: '旧名', assistantId: 'auto' })],
+      renameSession: async (id, title) => {
+        renamed.push({ id, title })
+      },
+      linkSession: async (itemId, nextSessionId) => {
+        linked.push({ itemId, sessionId: nextSessionId })
+      },
+    })
+    expect(sessionId).toBe('sess-2')
+    expect(renamed).toEqual([{ id: 'sess-2', title: '客厅建模' }])
+    expect(linked).toEqual([{ itemId: 'sub', sessionId: 'sess-2' }])
+  })
+})
 
 describe('pruneOrphanAutomationSessions', () => {
   it('removes every automation topic that is not linked to a workflow item', async () => {

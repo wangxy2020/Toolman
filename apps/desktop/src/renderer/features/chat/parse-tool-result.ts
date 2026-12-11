@@ -204,6 +204,8 @@ export function summarizeToolResult(parsed: ParsedToolResult, raw = ''): string 
 
   const trimmed = raw.trim()
   if (!trimmed) return null
+  // Hide trivial success placeholders that look like a stray chat reply ("OK").
+  if (/^(ok|okay|success|done|true|yes)$/i.test(trimmed)) return null
 
   if (/<[｜|]{1,2}DSML[｜|]{1,2}/i.test(trimmed)) {
     return '模型返回了未执行的工具调用文本（已隐藏）'

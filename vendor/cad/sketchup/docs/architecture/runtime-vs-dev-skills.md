@@ -7,6 +7,11 @@ mixed.
 
 Product runtime skills live in `skills/`.
 
+**Toolman desktop does not load this directory.** The desktop planner executes
+only the repo-root skill `skills/sketchup/SKILL.md` (recognize a drawing, then
+wait for confirmation before `execute_project_model`). These files are the
+Claude/Codex plugin adapter.
+
 They are installed with the Claude or Codex plugin and are meant to guide the
 designer-facing natural language experience. They should describe design
 workflows, spatial operations, component search, semantic placement, style

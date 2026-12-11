@@ -26,6 +26,9 @@ function buildWorkflowShareJson(workflow: ReturnType<typeof getStoredWorkflow>):
     id: workflow.id,
     name: workflow.name,
     description: workflow.description,
+    completionCriteria: workflow.completionCriteria,
+    deliverables: workflow.deliverables,
+    constraints: workflow.constraints,
     engine: workflow.engine,
     graph: workflow.graph,
     graphPath: workflow.graphPath,
@@ -37,6 +40,10 @@ function toListItem(workflow: NonNullable<ReturnType<typeof getStoredWorkflow>>)
     id: workflow.id,
     name: workflow.name,
     description: workflow.description,
+    completionCriteria: workflow.completionCriteria,
+    deliverables: workflow.deliverables,
+    constraints: workflow.constraints,
+    allowComputerUse: workflow.allowComputerUse,
     engine: workflow.engine,
     updatedAt: workflow.updatedAt,
     parentId: workflow.parentId,
@@ -49,6 +56,10 @@ export function listLocalP2pWorkflowShareTargets(): {
     id: string
     name: string
     description?: string
+    completionCriteria?: string
+    deliverables?: string
+    constraints?: string
+    allowComputerUse?: boolean
     engine?: string
     updatedAt?: number
     parentId?: string
@@ -65,6 +76,10 @@ export function upsertLocalP2pWorkflow(rawInput: unknown): {
     id: string
     name: string
     description?: string
+    completionCriteria?: string
+    deliverables?: string
+    constraints?: string
+    allowComputerUse?: boolean
     engine?: string
     updatedAt?: number
     parentId?: string
@@ -77,6 +92,11 @@ export function upsertLocalP2pWorkflow(rawInput: unknown): {
     id: input.id,
     name: input.name,
     description: input.description,
+    completionCriteria: input.completionCriteria,
+    deliverables: input.deliverables,
+    constraints: input.constraints,
+    allowComputerUse:
+      input.allowComputerUse !== undefined ? input.allowComputerUse : existing?.allowComputerUse,
     engine: input.engine ?? existing?.engine ?? 'langgraph',
     graph: existing?.graph ?? { nodes: [], edges: [] },
     graphPath: existing?.graphPath ?? 'workflow.json',

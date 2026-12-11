@@ -1,4 +1,12 @@
 import type { ChatMessage } from '@toolman/model-gateway'
+import { sanitizeChatMessagesForToolPairing } from '@toolman/model-gateway'
+
+import { stripComputerUseImageMarker } from '../computer-use/computer-use.service'
+
+export { sanitizeChatMessagesForToolPairing }
+
+const MAX_TOOL_RESULT_CHARS = 4_000
+const MAX_KEPT_TOOL_ROUNDS = 12
 
 /** Keep system prompts and the latest user turn (images stay). Drop older conversation. */
 export function compactChatMessagesForContextRetry(messages: ChatMessage[]): ChatMessage[] | null {
@@ -14,4 +22,64 @@ export function compactChatMessagesForContextRetry(messages: ChatMessage[]): Cha
   const compacted = [...system, messages[lastUserIndex]!]
   if (compacted.length >= messages.length) return null
   return compacted
+}
+
+function summarizeToolContent(content: ChatMessage['content']): string {
+  const text =
+    typeof content === 'string'
+      ? content
+      : content
+          .map((part) => (part.type === 'text' ? part.text ?? '' : '[image]'))
+          .join('\n')
+  const stripped = stripComputerUseImageMarker(text)
+  if (stripped.length <= MAX_TOOL_RESULT_CHARS) return stripped
+  return `${stripped.slice(0, MAX_TOOL_RESULT_CHARS)}\n…(已压缩工具输出)`
+}
+
+/** Walk back from a tool index to the assistant that owns that tool batch. */
+function startOfToolBatch(messages: ChatMessage[], toolIndex: number): number {
+  for (let index = toolIndex; index >= 0; index -= 1) {
+    const message = messages[index]!
+    if (message.role === 'assistant' && message.tool_calls?.length) return index
+  }
+  return toolIndex
+}
+
+/**
+ * Proactively shrink long tool loops: truncate old tool outputs and drop stale
+ * computer-screenshot image turns while keeping recent observe→act context.
+ */
+export function compactChatMessagesForLongToolLoop(
+  messages: ChatMessage[],
+  round: number,
+): ChatMessage[] {
+  if (round < 8) return messages
+
+  const system = messages.filter((message) => message.role === 'system')
+  const rest = messages.filter((message) => message.role !== 'system')
+
+  const toolIndexes = rest
+    .map((message, index) => (message.role === 'tool' ? index : -1))
+    .filter((index) => index >= 0)
+  const keepFrom =
+    toolIndexes.length > MAX_KEPT_TOOL_ROUNDS
+      ? startOfToolBatch(rest, toolIndexes[toolIndexes.length - MAX_KEPT_TOOL_ROUNDS]!)
+      : 0
+
+  const trimmed = rest.slice(keepFrom).map((message, index, arr) => {
+    if (message.role === 'tool') {
+      return { ...message, content: summarizeToolContent(message.content) }
+    }
+    if (
+      message.role === 'user' &&
+      Array.isArray(message.content) &&
+      message.content.some((part) => part.type === 'image_url') &&
+      index < arr.length - 3
+    ) {
+      return { role: 'user' as const, content: '[先前桌面截图已省略以节省上下文]' }
+    }
+    return message
+  })
+
+  return sanitizeChatMessagesForToolPairing([...system, ...trimmed])
 }

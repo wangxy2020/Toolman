@@ -8,6 +8,109 @@ export function looksLikeExcelAnalysisGoal(goal: string): boolean {
 
 export function looksLikeDirectoryListingGoal(goal: string): boolean {
   if (looksLikeExcelAnalysisGoal(goal)) return false
+  if (looksLikeSketchUpGoal(goal)) return false
   return /目录|文件夹|文件列表|文件目录|扫描|整理|listing|directory|清单/.test(goal)
     || (/excel|csv|xlsx|表格/.test(goal) && /目录|清单|listing|列表/.test(goal))
+}
+
+/** Floorplan / CAD drawing → SketchUp modeling (not a simple cube/room-from-numbers task). */
+export function looksLikeSketchUpCadGoal(goal: string): boolean {
+  const text = goal.trim()
+  if (!text) return false
+  const hasSu = /sketchup|\bsu\b|建模|落模|室内/i.test(text)
+  const hasCad =
+    /平面图|图纸|户型|dwg|dxf|\.pdf|cad|导入|floor\s*plan|净高|门洞|窗口高度|手绘|草图|扫描|\.png|\.jpe?g/i.test(
+      text,
+    )
+  return hasSu && hasCad
+}
+
+/** User text only. A pasted parse report must not change what the user just said. */
+export function sketchUpUserIntentText(text: string): string {
+  return text.split(/【前序分析摘要】|【已确认的建模路径】/)[0].trim()
+}
+
+/** User already confirmed the report / asked to落模. */
+export function looksLikeExplicitModelConfirm(goal: string): boolean {
+  return /(?:确认|确定)[^。\n]{0,20}落模|^(?:确认|确定)(?:[，,]\s*进行落模)?(?:\s*$|\s*\n)|进行落模|执行项目模型落模|根据已确认[\s\S]{0,80}(?:落模|固化)|固化项目模型|继续落模/.test(
+    goal,
+  )
+}
+
+/** Bare confirmation after a recognition report. Not a request to parse again. */
+export function looksLikeSketchUpConfirmUtterance(text: string): boolean {
+  const line = sketchUpUserIntentText(text).split('\n')[0]?.trim() ?? ''
+  // 「确定」与「确认」同义；漏匹配会掉进 LLM 空转而不调用 execute。
+  return /^(确定|确认|确认落模|确认，进行落模|确认后落模|确认后按\s*source_interpretation\s*落模|好的|可以|行|ok|okay|yes)[.!。！]?$/i.test(
+    line,
+  )
+}
+
+/**
+ * After import / extract confirmation — continue into SketchUp shell execute.
+ * Must not be treated as organize-only.
+ */
+export function looksLikeSketchUpContinueExecuteGoal(goal: string): boolean {
+  const text = goal.trim()
+  if (!text) return false
+  if (looksLikeSketchUpConfirmUtterance(text)) return true
+  return /下一阶段|继续落模|继续建模|落模到|围护落模|执行(?:项目)?落模|执行项目模型落模|进行落模|确认[^。\n]{0,20}落模|根据已确认[\s\S]{0,80}(?:落模|固化)|将用户已确认|已确认的图纸|固化项目模型|模型落地|落地操作|固化到场景|执行模型落地|结构化(?:信息)?(?:提取)?(?:和|与|并)?建模|建模的下一步|下一步(?:操作)?.*(?:建模|落模|落地)|准备进行下一阶段|基于现有.*(?:建模|落模|落地)|根据前序.*(?:落模|落地|建模)|根据.*(?:识别|解析|矢量).*报告.*建模|确认分区.*建模|按解析.*(?:数据|结果)?.*建模|按(?:已有)?(?:解析|识别)结果|确认.*P\s*\d+.*建模|P\s*\d+.*(?:开始)?建模|根据解析结果|导入.*(?:组织|执行).*模型|组织实体并执行|执行(?:最终)?模型构建/i.test(
+    text,
+  )
+}
+
+/**
+ * First modeling gate: recognize the floorplan and extract precise, confirmable data.
+ * Coarse `import_source_pipeline` shells do **not** satisfy this intent.
+ */
+export function looksLikeSketchUpFloorplanParseGoal(goal: string): boolean {
+  const text = sketchUpUserIntentText(goal)
+  if (!text) return false
+  if (looksLikeSketchUpConfirmUtterance(text)) return false
+  const hasSource =
+    /平面图|图纸|户型|dwg|dxf|\.pdf|cad|floor\s*plan|手绘|草图|扫描|图片|\.png|\.jpe?g|\.webp|\.tiff?/i.test(
+      text,
+    )
+  const hasParse =
+    /解析|识别|提取|读懂|分析|核对|盘点|生成.*(?:可建模|结构化).*信息|可用于建模的信息|设计参数/i.test(
+      text,
+    )
+  return hasSource && hasParse
+}
+
+/** Parse/extract only — stop for user confirmation; do not treat落模 as in-scope yet. */
+export function looksLikeSketchUpFloorplanParseOnlyGoal(goal: string): boolean {
+  if (!looksLikeSketchUpFloorplanParseGoal(goal)) return false
+  // User already confirmed / asked to model — never treat as parse-only gate.
+  if (looksLikeSketchUpContinueExecuteGoal(goal)) return false
+  if (
+    /落模|execute_project_model|写入(?:到)?SketchUp|推到场景|开始施工图级建模|开始建模|整屋建模|按图建模|在SU中建模|在 SketchUp 中建模|确认.*建模|按解析.*建模|P\s*\d+.*建模/i.test(
+      goal,
+    )
+  ) {
+    return false
+  }
+  return true
+}
+
+/** Any SketchUp / SU modeling long-task goal (CAD, room shell, or interior). */
+export function looksLikeSketchUpGoal(goal: string): boolean {
+  const text = goal.trim()
+  if (!text) return false
+  if (looksLikeSketchUpCadGoal(text)) return true
+  if (/sketchup|\bsu\b/i.test(text)) return true
+  if (looksLikeSketchUpContinueExecuteGoal(text)) return true
+  if (looksLikeSketchUpFloorplanParseGoal(text)) return true
+  return (
+    /建模|落模|落地/.test(text) &&
+    /室内|房间|客厅|卧室|墙体|户型|图纸|导入|模型|围护|Outliner|design_model|前序分析/i.test(text)
+  )
+}
+
+/** Furniture / lighting / hardware fit-out after shell. */
+export function looksLikeSketchUpInteriorFitOutGoal(goal: string): boolean {
+  if (!looksLikeSketchUpGoal(goal)) return false
+  return /家具|软装|灯具|五金|沙发|餐桌|床|柜子|橱柜|吊灯|筒灯|furnitur|lighting|fixture/i.test(
+    goal,
+  )
 }

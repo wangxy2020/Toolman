@@ -148,13 +148,16 @@ export function skipExtraAssistantMessages(options: {
   }
 }
 
-export async function runChatTaskOrchestration(options: {
+async function runTaskOrchestrationWithChat(options: {
   taskId: string
   sessionId: string
   assistantMessageId: string
   modelId: string
-  userText: string
   abortControllers: Map<string, AbortController>
+  /** When set, may reset terminal tasks for a new goal. When omitted, keep current history. */
+  userText?: string
+  skipPlan?: boolean
+  logLabel: string
 }): Promise<void> {
   const controller = new AbortController()
   options.abortControllers.set(options.assistantMessageId, controller)
@@ -162,17 +165,32 @@ export async function runChatTaskOrchestration(options: {
   let thinkingText = ''
 
   try {
-    const prepared = prepareTaskForChatSend(options.taskId, options.userText)
+    const prepared =
+      typeof options.userText === 'string'
+        ? prepareTaskForChatSend(options.taskId, options.userText)
+        : getAgentTask(options.taskId)
+    if (!prepared) {
+      throw new Error('任务不存在')
+    }
+
     logStructured(
       'task-runtime',
       'info',
-      `chat task orchestration started: taskId=${prepared.id} sessionId=${options.sessionId}`,
+      `${options.logLabel} started: taskId=${prepared.id} sessionId=${options.sessionId}`,
     )
 
+    const macroSummary =
+      typeof prepared.metadata?.branchMacroSummary === 'string'
+        ? prepared.metadata.branchMacroSummary.trim()
+        : ''
     const progress = createTaskChatProgressPublisher({
       sessionId: options.sessionId,
       assistantMessageId: options.assistantMessageId,
       modelId: options.modelId,
+      taskId: prepared.id,
+      initialThinkingLine: macroSummary
+        ? `· ${macroSummary}（跳过规划模型）`
+        : undefined,
     })
     const unsubscribe = subscribeTaskEvents((event) => {
       progress.appendEvent(event)
@@ -180,16 +198,34 @@ export async function runChatTaskOrchestration(options: {
 
     let task: ReturnType<typeof getAgentTask>
     try {
+      const skipPlan =
+        options.skipPlan ?? (prepared.history.length > 0 && prepared.history.some(
+          (step) => step.status === 'pending' && step.kind === 'tool',
+        ))
       task = await awaitTaskRun(prepared.id, {
         workerId: `chat-${options.assistantMessageId.slice(0, 8)}`,
         signal: controller.signal,
+        skipPlan,
       })
     } finally {
       unsubscribe()
+      progress.flush()
     }
 
     thinkingText = progress.getThinkingText()
-    const contentBlocks = buildTaskAssistantContentBlocks(task, thinkingText)
+    const thinkingMeta = progress.getThinkingMeta()
+    let contentBlocks = buildTaskAssistantContentBlocks(task, thinkingText, thinkingMeta)
+    // If history-derived tools are empty but the live progress publisher saw tools,
+    // keep those cards so the bubble still shows「已执行工具」.
+    if (!contentBlocks.some((block) => block.type === 'tool')) {
+      const liveTools = progress.getToolBlocks()
+      if (liveTools.length > 0) {
+        contentBlocks = [
+          ...liveTools,
+          ...contentBlocks.filter((block) => block.type !== 'tool'),
+        ]
+      }
+    }
     if (task.status === 'failed') {
       const reason = readTaskFailureReason(task) ?? '任务失败'
       finalizeAssistantMessage({
@@ -211,7 +247,7 @@ export async function runChatTaskOrchestration(options: {
     logStructured(
       'task-runtime',
       'info',
-      `chat task orchestration finished: taskId=${task.id} status=${task.status}`,
+      `${options.logLabel} finished: taskId=${task.id} status=${task.status}`,
     )
   } catch (error) {
     if (error instanceof TaskWorkerAbortedError) {
@@ -230,7 +266,7 @@ export async function runChatTaskOrchestration(options: {
     logStructured(
       'task-runtime',
       'error',
-      `chat task orchestration failed: taskId=${options.taskId} error=${toErrorMessage(error, '长任务执行失败')}`,
+      `${options.logLabel} failed: taskId=${options.taskId} error=${toErrorMessage(error, '长任务执行失败')}`,
     )
     failAssistantMessage({
       sessionId: options.sessionId,
@@ -244,4 +280,33 @@ export async function runChatTaskOrchestration(options: {
   } finally {
     options.abortControllers.delete(options.assistantMessageId)
   }
+}
+
+export async function runChatTaskOrchestration(options: {
+  taskId: string
+  sessionId: string
+  assistantMessageId: string
+  modelId: string
+  userText: string
+  abortControllers: Map<string, AbortController>
+}): Promise<void> {
+  return runTaskOrchestrationWithChat({
+    ...options,
+    logLabel: 'chat task orchestration',
+  })
+}
+
+/** Continue a failed task without wiping history; stream progress into a new assistant message. */
+export async function runChatTaskContinueOrchestration(options: {
+  taskId: string
+  sessionId: string
+  assistantMessageId: string
+  modelId: string
+  abortControllers: Map<string, AbortController>
+}): Promise<void> {
+  return runTaskOrchestrationWithChat({
+    ...options,
+    skipPlan: true,
+    logLabel: 'chat task continue',
+  })
 }

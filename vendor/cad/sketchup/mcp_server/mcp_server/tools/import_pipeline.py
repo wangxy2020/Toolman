@@ -13,7 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from mcp_server.resources.design_model_schema import load_design_model, save_design_model
+from mcp_server.resources.design_model_schema import (
+    create_empty_template,
+    load_design_model,
+    save_design_model,
+)
 from mcp_server.resources.import_manifest_schema import (
     create_import_manifest,
     load_import_manifest,
@@ -26,6 +30,20 @@ from mcp_server.resources.project_files import (
     import_session_path,
     imports_path,
 )
+
+
+def ensure_design_model_file(project_root: Path, project_name: str | None = None) -> Path:
+    """Create an empty design_model.json if missing (no full project skill install)."""
+    root = project_root.expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    path = find_design_model_path(root)
+    if not path.exists():
+        payload = create_empty_template(project_name or root.name)
+        path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    return path
 
 DEFAULT_IMPORTED_WIDTH = 6000.0
 DEFAULT_IMPORTED_DEPTH = 4000.0
@@ -1652,8 +1670,19 @@ def import_source_pipeline(
     overwrite: bool = False,
 ) -> dict[str, Any]:
     """Run the staged source import pipeline through deterministic model generation."""
-    if mode != "coarse":
-        raise ValueError("Only mode='coarse' is currently supported.")
+    requested_mode = (mode or "coarse").strip().lower()
+    # Execution path is still the coarse interpreter; non-coarse requests are accepted
+    # as "requested fidelity" flags so callers can surface quality expectations.
+    if requested_mode not in {"coarse", "standard", "fine", "survey"}:
+        raise ValueError(
+            "Unsupported mode. Use coarse (default), or standard/fine/survey "
+            "(requested fidelity flags; execution remains best-effort coarse)."
+        )
+    execution_mode = "coarse"
+    root = Path(project_path).expanduser().resolve()
+    # Import used to require a pre-existing design_model.json (chicken-and-egg with
+    # first-time DWG import). Ensure empty project truth before staged work.
+    ensure_design_model_file(root)
     prepared = prepare_import_source(
         project_path,
         source_path=source_path,
@@ -1676,7 +1705,7 @@ def import_source_pipeline(
         / extracted["raw_extraction_path"],
         width=width,
         depth=depth,
-        strategy="coarse",
+        strategy=execution_mode,
         overwrite=True,
     )
     imported = import_floorplan_to_model(
@@ -1691,11 +1720,42 @@ def import_source_pipeline(
         overwrite=True,
     )
     manifest, _manifest_file = load_project_import_manifest(project_path, chosen_id)
+    quality_gap = requested_mode != execution_mode
+    # Honesty: never claim full-fidelity import when execution stayed coarse.
+    # Callers / reflection must not treat this as「识别完成可落模」.
+    if quality_gap:
+        import_status = "imported_quality_gap"
+        executable_for_full_model = False
+        quality_note = (
+            f"requested_mode={requested_mode} but actual_mode={execution_mode}; "
+            "not survey-grade and not eligible as complete recognition for落模."
+        )
+    else:
+        import_status = "imported"
+        executable_for_full_model = execution_mode != "coarse"
+        quality_note = (
+            "Coarse import — not survey-grade; requires vector source_interpretation "
+            "before claiming complete recognition."
+            if execution_mode == "coarse"
+            else "Import matched requested fidelity."
+        )
     return {
         "project_path": str(Path(project_path).expanduser().resolve()),
         "import_id": chosen_id,
-        "status": "imported",
-        "mode": mode,
+        "status": import_status,
+        "mode": execution_mode,
+        "actual_mode": execution_mode,
+        "requested_mode": requested_mode,
+        "executable_for_full_model": executable_for_full_model,
+        "quality_flags": {
+            "execution_mode": execution_mode,
+            "actual_mode": execution_mode,
+            "requested_mode": requested_mode,
+            "quality_gap": quality_gap,
+            "survey_grade": False,
+            "executable_for_full_model": executable_for_full_model,
+            "note": quality_note,
+        },
         "stages": {
             "prepare": prepared,
             "extract": extracted,
@@ -2943,12 +3003,15 @@ def wall_payload_from_interpretation(
         normalize_3d_point(point, label=f"walls[{index}].path[{point_index}]")
         for point_index, point in enumerate(path)
     ]
+    raw_layer = str(wall.get("layer") or "Walls").strip() or "Walls"
+    # design_model schema only accepts Walls|Other; keep CAD layer name in source.
+    model_layer = raw_layer if raw_layer in {"Walls", "Other"} else "Walls"
     payload = {
         "path": normalized_path,
         "height": float(wall.get("height", wall_height)),
         "thickness": float(wall.get("thickness", wall_thickness)),
         "alignment": wall.get("alignment", "center"),
-        "layer": wall.get("layer", "Walls"),
+        "layer": model_layer,
         "source": {
             "kind": "import_floorplan",
             "import_id": import_id,
@@ -2956,6 +3019,8 @@ def wall_payload_from_interpretation(
             "assumptions": assumptions,
         },
     }
+    if raw_layer not in {"Walls", "Other"}:
+        payload["source"]["cad_layer"] = raw_layer
     if wall.get("space_refs"):
         payload["source"]["space_refs"] = wall["space_refs"]
     return wall_id, payload
@@ -4160,6 +4225,13 @@ def build_interpreted_import_payloads(
             index=index,
         )
         walls[wall_id] = payload
+    from mcp_server.tools.wall_layout_normalize import (
+        fit_import_spaces_to_walls,
+        normalize_imported_wall_layout,
+    )
+
+    walls, _ignored_openings = normalize_imported_wall_layout(walls, {})
+    spaces = fit_import_spaces_to_walls(spaces, walls)
     openings: dict[str, dict[str, Any]] = {}
     for index, opening in enumerate(interpretation.get("openings", [])):
         if not isinstance(opening, dict):
@@ -4441,10 +4513,10 @@ def import_floorplan_to_model(
         model_width = float(width if width is not None else DEFAULT_IMPORTED_WIDTH)
         model_depth = float(depth if depth is not None else DEFAULT_IMPORTED_DEPTH)
 
-        design_model_path = find_design_model_path(root)
+        design_model_path = ensure_design_model_file(root)
         design_model, model_errors = load_design_model(str(design_model_path))
         if model_errors or design_model is None:
-            raise ValueError("; ".join(model_errors))
+            raise ValueError("; ".join(model_errors or ["design_model missing"]))
 
         removed = remove_previous_import_entities(design_model, chosen_id)
         phase["details"] = {

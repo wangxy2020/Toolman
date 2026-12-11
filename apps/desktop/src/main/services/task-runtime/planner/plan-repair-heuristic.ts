@@ -1,6 +1,9 @@
-import type { TaskPlan } from '@toolman/shared'
-import { looksLikeDirectoryListingGoal, looksLikeExcelAnalysisGoal } from './plan-repair-goals.js'
-import { repairTaskPlan } from './plan-repair-collapse.js'
+import type { AgentTask, TaskPlan } from '@toolman/shared'
+import { resolveDomainAdapter } from '../domains/registry'
+import {
+  looksLikeDirectoryListingGoal,
+  looksLikeExcelAnalysisGoal,
+} from './plan-repair-goals.js'
 import {
   buildDirectoryListingBashTool,
   buildExcelAnalysisBashTool,
@@ -8,11 +11,19 @@ import {
   stringifyToolArgs,
 } from './plan-repair-tools.js'
 
-type TaskPlanContext = Pick<import('@toolman/shared').AgentTask, 'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot'>
+type TaskPlanContext = Pick<
+  AgentTask,
+  'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot' | 'metadata'
+>
 
-export function buildHeuristicTaskPlan(goal: string, _task?: TaskPlanContext): TaskPlan | null {
+export function buildHeuristicTaskPlan(goal: string, task?: TaskPlanContext): TaskPlan | null {
   const trimmed = goal.trim()
   if (!trimmed) return null
+
+  // Never invent a SketchUp P1–P8 trunk when the LLM returned no tools.
+  if (task?.metadata?.branchOnlyEdit === true) {
+    return null
+  }
 
   if (looksLikeExcelAnalysisGoal(trimmed)) {
     const outputPath = extractOutputFileName(
@@ -89,9 +100,24 @@ export function buildGenericFallbackPlan(goal: string): TaskPlan {
 }
 
 export function ensureExecutableTaskPlan(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  const repaired = repairTaskPlan(plan, task)
+  const adapter = resolveDomainAdapter(plan.goal, {
+    workspaceRoot: task?.workspaceRoot,
+  })
+  const taskForAdapter = (task ?? {
+    id: '00000000-0000-0000-0000-000000000000',
+    workspaceId: '00000000-0000-0000-0000-000000000000',
+  }) as AgentTask
+  if (task?.metadata) {
+    taskForAdapter.metadata = task.metadata
+  }
+  const repaired = adapter.repairPlan(plan, taskForAdapter)
   const hasTool = repaired.steps.some((step) => Boolean(step.tool?.toolName))
   if (hasTool) return repaired
+
+  if (task?.metadata?.branchOnlyEdit === true) {
+    // Keep the LLM plan as-is; do not inject P1–P8 or generic fs_list.
+    return repaired
+  }
 
   return buildHeuristicTaskPlan(repaired.goal, task) ?? buildGenericFallbackPlan(repaired.goal)
 }

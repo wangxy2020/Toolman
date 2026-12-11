@@ -19,6 +19,9 @@ import {
   resolveLearningChapterId,
   useAssistantLibCourseCatalog,
 } from './useAssistantLibCourseCatalog'
+// Sidebar mounts immediately on view switch; page CSS is lazy. Keep styles with the
+// sidebar so chapter/group typography does not jump when the page chunk arrives.
+import './assistant-lib.css'
 
 type Props = {
   workspaceId: string | null

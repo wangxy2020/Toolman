@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { PaginationSchema, TimestampSchema, UuidSchema } from './base.js'
 import { KnowledgeCitationSchema } from './knowledge-ingest.js'
+import { TaskProgressPayloadSchema } from '../task-runtime/task-progress.js'
 
 
 /** providerId:modelName — model 名可含冒号，如 Ollama 的 gemma4:26b */
@@ -83,6 +84,10 @@ export const ContentBlockSchema = z.discriminatedUnion('type', [
     errors: z.array(z.string()).optional(),
     parseWarnings: z.array(z.string()).optional(),
   }),
+  z.object({
+    type: z.literal('task_progress'),
+    progress: TaskProgressPayloadSchema,
+  }),
 ])
 
 export type ContentBlock = z.infer<typeof ContentBlockSchema>
@@ -113,6 +118,10 @@ export const StreamDeltaSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('kb_sources'),
     sources: z.array(KnowledgeCitationSchema),
+  }),
+  z.object({
+    type: z.literal('task_progress'),
+    progress: TaskProgressPayloadSchema,
   }),
 ])
 

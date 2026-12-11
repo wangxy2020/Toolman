@@ -1,0 +1,5411 @@
+{
+  "project_name": "su_test_wall_regression",
+  "walls": {
+    "import_001_wall_185": {
+      "path": [
+        [
+          9015.0,
+          1524.9,
+          0.0
+        ],
+        [
+          9015.0,
+          5118.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_185",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "54e85099832d4a15",
+      "execution": {
+        "operation_id": "wall_import_001_wall_185",
+        "operation_ids": [
+          "wall_import_001_wall_185"
+        ],
+        "entity_ids": [
+          "82715"
+        ],
+        "segments": {
+          "import_001_wall_185": {
+            "operation_id": "wall_import_001_wall_185",
+            "entity_ids": [
+              "82715"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  8877.5,
+                  1524.9,
+                  0.0
+                ],
+                "max": [
+                  9152.5,
+                  5118.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 2470875000.0000086
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              8877.5,
+              1524.9,
+              0.0
+            ],
+            "max": [
+              9152.5,
+              5118.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 2470875000.0000086
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_087": {
+      "path": [
+        [
+          10500.0,
+          5379.9,
+          0.0
+        ],
+        [
+          10500.0,
+          3354.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 280.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_087",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "19f724e9579332b8",
+      "execution": {
+        "operation_id": "wall_import_001_wall_087",
+        "operation_ids": [
+          "wall_import_001_wall_087"
+        ],
+        "entity_ids": [
+          "79968"
+        ],
+        "segments": {
+          "import_001_wall_087": {
+            "operation_id": "wall_import_001_wall_087",
+            "entity_ids": [
+              "79968"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10360.0,
+                  3354.9,
+                  0.0
+                ],
+                "max": [
+                  10640.0,
+                  5379.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 1417499999.9999986
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10360.0,
+              3354.9,
+              0.0
+            ],
+            "max": [
+              10640.0,
+              5379.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 1417499999.9999986
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_088": {
+      "path": [
+        [
+          10500.0,
+          2419.9,
+          0.0
+        ],
+        [
+          10500.0,
+          1909.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 280.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_088",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "fbb7ccde9855a5f6",
+      "execution": {
+        "operation_id": "wall_import_001_wall_088",
+        "operation_ids": [
+          "wall_import_001_wall_088"
+        ],
+        "entity_ids": [
+          "80035"
+        ],
+        "segments": {
+          "import_001_wall_088": {
+            "operation_id": "wall_import_001_wall_088",
+            "entity_ids": [
+              "80035"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10360.0,
+                  1909.9000000000003,
+                  0.0
+                ],
+                "max": [
+                  10640.0,
+                  2419.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 356999999.9999997
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10360.0,
+              1909.9000000000003,
+              0.0
+            ],
+            "max": [
+              10640.0,
+              2419.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 356999999.9999997
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_093": {
+      "path": [
+        [
+          10360.0,
+          1849.9,
+          0.0
+        ],
+        [
+          10640.0,
+          1849.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_093",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "4164fcb6e7d5d651",
+      "execution": {
+        "operation_id": "wall_import_001_wall_093",
+        "operation_ids": [
+          "wall_import_001_wall_093"
+        ],
+        "entity_ids": [
+          "80102"
+        ],
+        "segments": {
+          "import_001_wall_093": {
+            "operation_id": "wall_import_001_wall_093",
+            "entity_ids": [
+              "80102"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10360.0,
+                  1789.9,
+                  0.0
+                ],
+                "max": [
+                  10640.0,
+                  1909.9000000000003,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 84000000.00000004
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10360.0,
+              1789.9,
+              0.0
+            ],
+            "max": [
+              10640.0,
+              1909.9000000000003,
+              2500.0
+            ]
+          },
+          "volume_mm3": 84000000.00000004
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_094": {
+      "path": [
+        [
+          10360.0,
+          2479.9,
+          0.0
+        ],
+        [
+          10640.0,
+          2479.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_094",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "a66e9a9eebca0804",
+      "execution": {
+        "operation_id": "wall_import_001_wall_094",
+        "operation_ids": [
+          "wall_import_001_wall_094"
+        ],
+        "entity_ids": [
+          "80169"
+        ],
+        "segments": {
+          "import_001_wall_094": {
+            "operation_id": "wall_import_001_wall_094",
+            "entity_ids": [
+              "80169"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10360.0,
+                  2419.9,
+                  0.0
+                ],
+                "max": [
+                  10640.0,
+                  2539.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 84000000.00000004
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10360.0,
+              2419.9,
+              0.0
+            ],
+            "max": [
+              10640.0,
+              2539.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 84000000.00000004
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_095": {
+      "path": [
+        [
+          10360.0,
+          3294.9,
+          0.0
+        ],
+        [
+          10640.0,
+          3294.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_095",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "b584dd81d9966add",
+      "execution": {
+        "operation_id": "wall_import_001_wall_095",
+        "operation_ids": [
+          "wall_import_001_wall_095"
+        ],
+        "entity_ids": [
+          "80236"
+        ],
+        "segments": {
+          "import_001_wall_095": {
+            "operation_id": "wall_import_001_wall_095",
+            "entity_ids": [
+              "80236"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10360.0,
+                  3234.9,
+                  0.0
+                ],
+                "max": [
+                  10640.0,
+                  3354.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 84000000.00000004
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10360.0,
+              3234.9,
+              0.0
+            ],
+            "max": [
+              10640.0,
+              3354.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 84000000.00000004
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_194": {
+      "path": [
+        [
+          11030.0,
+          1739.9,
+          0.0
+        ],
+        [
+          11030.0,
+          2089.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_194",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "44bbd03a93809147",
+      "execution": {
+        "operation_id": "wall_import_001_wall_194",
+        "operation_ids": [
+          "wall_import_001_wall_194"
+        ],
+        "entity_ids": [
+          "83117"
+        ],
+        "segments": {
+          "import_001_wall_194": {
+            "operation_id": "wall_import_001_wall_194",
+            "entity_ids": [
+              "83117"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10892.5,
+                  1739.9000000000003,
+                  0.0
+                ],
+                "max": [
+                  11167.5,
+                  2089.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 240624999.99999946
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10892.5,
+              1739.9000000000003,
+              0.0
+            ],
+            "max": [
+              11167.5,
+              2089.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 240624999.99999946
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_193": {
+      "path": [
+        [
+          10640.0,
+          2089.9,
+          0.0
+        ],
+        [
+          13625.0,
+          2089.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_193",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "38067eaa5a41ad0d",
+      "execution": {
+        "operation_id": "wall_import_001_wall_193",
+        "operation_ids": [
+          "wall_import_001_wall_193"
+        ],
+        "entity_ids": [
+          "83050"
+        ],
+        "segments": {
+          "import_001_wall_193": {
+            "operation_id": "wall_import_001_wall_193",
+            "entity_ids": [
+              "83050"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10640.0,
+                  1952.3999999999999,
+                  0.0
+                ],
+                "max": [
+                  13625.0,
+                  2227.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 2052187500.000002
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10640.0,
+              1952.3999999999999,
+              0.0
+            ],
+            "max": [
+              13625.0,
+              2227.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 2052187500.000002
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_103": {
+      "path": [
+        [
+          14035.0,
+          571.6,
+          0.0
+        ],
+        [
+          14035.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_103",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "fd5b3bad0935fe38",
+      "execution": {
+        "operation_id": "wall_import_001_wall_103",
+        "operation_ids": [
+          "wall_import_001_wall_103"
+        ],
+        "entity_ids": [
+          "80303"
+        ],
+        "segments": {
+          "import_001_wall_103": {
+            "operation_id": "wall_import_001_wall_103",
+            "entity_ids": [
+              "80303"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13975.000000000002,
+                  0.0,
+                  0.0
+                ],
+                "max": [
+                  14095.0,
+                  571.6,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 171479999.99999815
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13975.000000000002,
+              0.0,
+              0.0
+            ],
+            "max": [
+              14095.0,
+              571.6,
+              2500.0
+            ]
+          },
+          "volume_mm3": 171479999.99999815
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_178": {
+      "path": [
+        [
+          10640.0,
+          5009.9,
+          0.0
+        ],
+        [
+          13625.0,
+          5009.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_178",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "5ecebfa66df6ebdf",
+      "execution": {
+        "operation_id": "wall_import_001_wall_178",
+        "operation_ids": [
+          "wall_import_001_wall_178"
+        ],
+        "entity_ids": [
+          "82447"
+        ],
+        "segments": {
+          "import_001_wall_178": {
+            "operation_id": "wall_import_001_wall_178",
+            "entity_ids": [
+              "82447"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10640.0,
+                  4872.4,
+                  0.0
+                ],
+                "max": [
+                  13625.0,
+                  5147.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 2052187500.000002
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10640.0,
+              4872.4,
+              0.0
+            ],
+            "max": [
+              13625.0,
+              5147.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 2052187500.000002
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_109": {
+      "path": [
+        [
+          13625.0,
+          631.6,
+          0.0
+        ],
+        [
+          14035.0,
+          631.6,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_109",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "d1ee59300ce182a1",
+      "execution": {
+        "operation_id": "wall_import_001_wall_109",
+        "operation_ids": [
+          "wall_import_001_wall_109"
+        ],
+        "entity_ids": [
+          "80370"
+        ],
+        "segments": {
+          "import_001_wall_109": {
+            "operation_id": "wall_import_001_wall_109",
+            "entity_ids": [
+              "80370"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13625.0,
+                  571.6,
+                  0.0
+                ],
+                "max": [
+                  14034.999999999998,
+                  691.6,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 122999999.9999997
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13625.0,
+              571.6,
+              0.0
+            ],
+            "max": [
+              14034.999999999998,
+              691.6,
+              2500.0
+            ]
+          },
+          "volume_mm3": 122999999.9999997
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_110": {
+      "path": [
+        [
+          13625.0,
+          1561.6,
+          0.0
+        ],
+        [
+          14035.0,
+          1561.6,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_110",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "4c0d9d81bcfc0058",
+      "execution": {
+        "operation_id": "wall_import_001_wall_110",
+        "operation_ids": [
+          "wall_import_001_wall_110"
+        ],
+        "entity_ids": [
+          "80437"
+        ],
+        "segments": {
+          "import_001_wall_110": {
+            "operation_id": "wall_import_001_wall_110",
+            "entity_ids": [
+              "80437"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13625.0,
+                  1501.6,
+                  0.0
+                ],
+                "max": [
+                  14034.999999999998,
+                  1621.6,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 122999999.9999997
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13625.0,
+              1501.6,
+              0.0
+            ],
+            "max": [
+              14034.999999999998,
+              1621.6,
+              2500.0
+            ]
+          },
+          "volume_mm3": 122999999.9999997
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_111": {
+      "path": [
+        [
+          13625.0,
+          3094.9,
+          0.0
+        ],
+        [
+          14035.0,
+          3094.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_111",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "1fff59a0790ad070",
+      "execution": {
+        "operation_id": "wall_import_001_wall_111",
+        "operation_ids": [
+          "wall_import_001_wall_111"
+        ],
+        "entity_ids": [
+          "80504"
+        ],
+        "segments": {
+          "import_001_wall_111": {
+            "operation_id": "wall_import_001_wall_111",
+            "entity_ids": [
+              "80504"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13625.0,
+                  3034.9,
+                  0.0
+                ],
+                "max": [
+                  14034.999999999998,
+                  3154.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 122999999.9999999
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13625.0,
+              3034.9,
+              0.0
+            ],
+            "max": [
+              14034.999999999998,
+              3154.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 122999999.9999999
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_112": {
+      "path": [
+        [
+          13625.0,
+          4214.9,
+          0.0
+        ],
+        [
+          14035.0,
+          4214.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_112",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "e119f69674d481a8",
+      "execution": {
+        "operation_id": "wall_import_001_wall_112",
+        "operation_ids": [
+          "wall_import_001_wall_112"
+        ],
+        "entity_ids": [
+          "80571"
+        ],
+        "segments": {
+          "import_001_wall_112": {
+            "operation_id": "wall_import_001_wall_112",
+            "entity_ids": [
+              "80571"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13625.0,
+                  4154.9,
+                  0.0
+                ],
+                "max": [
+                  14034.999999999998,
+                  4274.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 122999999.9999999
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13625.0,
+              4154.9,
+              0.0
+            ],
+            "max": [
+              14034.999999999998,
+              4274.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 122999999.9999999
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_113": {
+      "path": [
+        [
+          10360.0,
+          6219.9,
+          0.0
+        ],
+        [
+          10640.0,
+          6219.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_113",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "69f1c56d7e857d49",
+      "execution": {
+        "operation_id": "wall_import_001_wall_113",
+        "operation_ids": [
+          "wall_import_001_wall_113"
+        ],
+        "entity_ids": [
+          "80638"
+        ],
+        "segments": {
+          "import_001_wall_113": {
+            "operation_id": "wall_import_001_wall_113",
+            "entity_ids": [
+              "80638"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10360.0,
+                  6159.9,
+                  0.0
+                ],
+                "max": [
+                  10640.0,
+                  6279.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 84000000.00000004
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10360.0,
+              6159.9,
+              0.0
+            ],
+            "max": [
+              10640.0,
+              6279.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 84000000.00000004
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_114": {
+      "path": [
+        [
+          10360.0,
+          5439.9,
+          0.0
+        ],
+        [
+          10640.0,
+          5439.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_114",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "a4077bdd25e9a281",
+      "execution": {
+        "operation_id": "wall_import_001_wall_114",
+        "operation_ids": [
+          "wall_import_001_wall_114"
+        ],
+        "entity_ids": [
+          "80705"
+        ],
+        "segments": {
+          "import_001_wall_114": {
+            "operation_id": "wall_import_001_wall_114",
+            "entity_ids": [
+              "80705"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10360.0,
+                  5379.9,
+                  0.0
+                ],
+                "max": [
+                  10640.0,
+                  5499.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 84000000.00000004
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10360.0,
+              5379.9,
+              0.0
+            ],
+            "max": [
+              10640.0,
+              5499.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 84000000.00000004
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_173": {
+      "path": [
+        [
+          13610.0,
+          5269.9,
+          0.0
+        ],
+        [
+          13610.0,
+          8314.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_173",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "69bcb5996e692670",
+      "execution": {
+        "operation_id": "wall_import_001_wall_173",
+        "operation_ids": [
+          "wall_import_001_wall_173"
+        ],
+        "entity_ids": [
+          "82112"
+        ],
+        "segments": {
+          "import_001_wall_173": {
+            "operation_id": "wall_import_001_wall_173",
+            "entity_ids": [
+              "82112"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13472.5,
+                  5269.9,
+                  0.0
+                ],
+                "max": [
+                  13747.5,
+                  8314.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 2093437500.0000079
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13472.5,
+              5269.9,
+              0.0
+            ],
+            "max": [
+              13747.5,
+              8314.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 2093437500.0000079
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_119": {
+      "path": [
+        [
+          10500.0,
+          8314.9,
+          0.0
+        ],
+        [
+          10500.0,
+          6279.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 280.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_119",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "ce1f227e4de39916",
+      "execution": {
+        "operation_id": "wall_import_001_wall_119",
+        "operation_ids": [
+          "wall_import_001_wall_119"
+        ],
+        "entity_ids": [
+          "80772"
+        ],
+        "segments": {
+          "import_001_wall_119": {
+            "operation_id": "wall_import_001_wall_119",
+            "entity_ids": [
+              "80772"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10360.0,
+                  6279.9,
+                  0.0
+                ],
+                "max": [
+                  10640.0,
+                  8314.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 1424499999.9999995
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10360.0,
+              6279.9,
+              0.0
+            ],
+            "max": [
+              10640.0,
+              8314.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 1424499999.9999995
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_120": {
+      "path": [
+        [
+          13747.5,
+          6229.9,
+          0.0
+        ],
+        [
+          14035.0,
+          6229.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_120",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "d5a9d3fbfde68f41",
+      "execution": {
+        "operation_id": "wall_import_001_wall_120",
+        "operation_ids": [
+          "wall_import_001_wall_120"
+        ],
+        "entity_ids": [
+          "80839"
+        ],
+        "segments": {
+          "import_001_wall_120": {
+            "operation_id": "wall_import_001_wall_120",
+            "entity_ids": [
+              "80839"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13747.5,
+                  6169.9,
+                  0.0
+                ],
+                "max": [
+                  14034.999999999998,
+                  6289.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 86249999.99999954
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13747.5,
+              6169.9,
+              0.0
+            ],
+            "max": [
+              14034.999999999998,
+              6289.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 86249999.99999954
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_121": {
+      "path": [
+        [
+          13747.5,
+          7329.9,
+          0.0
+        ],
+        [
+          14035.0,
+          7329.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_121",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "5ded71ee78478a41",
+      "execution": {
+        "operation_id": "wall_import_001_wall_121",
+        "operation_ids": [
+          "wall_import_001_wall_121"
+        ],
+        "entity_ids": [
+          "80906"
+        ],
+        "segments": {
+          "import_001_wall_121": {
+            "operation_id": "wall_import_001_wall_121",
+            "entity_ids": [
+              "80906"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13747.5,
+                  7269.9,
+                  0.0
+                ],
+                "max": [
+                  14034.999999999998,
+                  7389.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 86249999.99999954
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13747.5,
+              7269.9,
+              0.0
+            ],
+            "max": [
+              14034.999999999998,
+              7389.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 86249999.99999954
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_122": {
+      "path": [
+        [
+          9000.0,
+          6219.9,
+          0.0
+        ],
+        [
+          8680.0,
+          6219.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_122",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "6af4fa398bbfb260",
+      "execution": {
+        "operation_id": "wall_import_001_wall_122",
+        "operation_ids": [
+          "wall_import_001_wall_122"
+        ],
+        "entity_ids": [
+          "80973"
+        ],
+        "segments": {
+          "import_001_wall_122": {
+            "operation_id": "wall_import_001_wall_122",
+            "entity_ids": [
+              "80973"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  8680.0,
+                  6159.9,
+                  0.0
+                ],
+                "max": [
+                  9000.0,
+                  6279.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 96000000.00000037
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              8680.0,
+              6159.9,
+              0.0
+            ],
+            "max": [
+              9000.0,
+              6279.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 96000000.00000037
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_235": {
+      "path": [
+        [
+          8905.0,
+          6279.9,
+          0.0
+        ],
+        [
+          8905.0,
+          8314.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 400.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_235",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "6c348fab18d4de83",
+      "execution": {
+        "operation_id": "wall_import_001_wall_235",
+        "operation_ids": [
+          "wall_import_001_wall_235"
+        ],
+        "entity_ids": [
+          "84457"
+        ],
+        "segments": {
+          "import_001_wall_235": {
+            "operation_id": "wall_import_001_wall_235",
+            "entity_ids": [
+              "84457"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  8705.0,
+                  6279.9,
+                  0.0
+                ],
+                "max": [
+                  9105.0,
+                  8314.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 2035000000.0000007
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              8705.0,
+              6279.9,
+              0.0
+            ],
+            "max": [
+              9105.0,
+              8314.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 2035000000.0000007
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_199": {
+      "path": [
+        [
+          8680.0,
+          8299.9,
+          0.0
+        ],
+        [
+          6270.0,
+          8299.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_199",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "b9c2becf1c3a4197",
+      "execution": {
+        "operation_id": "wall_import_001_wall_199",
+        "operation_ids": [
+          "wall_import_001_wall_199"
+        ],
+        "entity_ids": [
+          "83318"
+        ],
+        "segments": {
+          "import_001_wall_199": {
+            "operation_id": "wall_import_001_wall_199",
+            "entity_ids": [
+              "83318"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  6270.0,
+                  8162.399999999999,
+                  0.0
+                ],
+                "max": [
+                  8680.0,
+                  8437.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 1656875000.0000057
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              6270.0,
+              8162.399999999999,
+              0.0
+            ],
+            "max": [
+              8680.0,
+              8437.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 1656875000.0000057
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_163": {
+      "path": [
+        [
+          6285.0,
+          8162.4,
+          0.0
+        ],
+        [
+          6285.0,
+          6312.5,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_163",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "955d9c206a45bef5",
+      "execution": {
+        "operation_id": "wall_import_001_wall_163",
+        "operation_ids": [
+          "wall_import_001_wall_163"
+        ],
+        "entity_ids": [
+          "81777"
+        ],
+        "segments": {
+          "import_001_wall_163": {
+            "operation_id": "wall_import_001_wall_163",
+            "entity_ids": [
+              "81777"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  6147.5,
+                  6312.5,
+                  0.0
+                ],
+                "max": [
+                  6422.5,
+                  8162.399999999999,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 1271806249.999997
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              6147.5,
+              6312.5,
+              0.0
+            ],
+            "max": [
+              6422.5,
+              8162.399999999999,
+              2500.0
+            ]
+          },
+          "volume_mm3": 1271806249.999997
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_130": {
+      "path": [
+        [
+          6270.0,
+          5439.9,
+          0.0
+        ],
+        [
+          6270.0,
+          5284.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_130",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "04f87a32520f7f3f",
+      "execution": {
+        "operation_id": "wall_import_001_wall_130",
+        "operation_ids": [
+          "wall_import_001_wall_130"
+        ],
+        "entity_ids": [
+          "81040"
+        ],
+        "segments": {
+          "import_001_wall_130": {
+            "operation_id": "wall_import_001_wall_130",
+            "entity_ids": [
+              "81040"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  6210.0,
+                  5284.9,
+                  0.0
+                ],
+                "max": [
+                  6330.0,
+                  5439.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 46500000.00000009
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              6210.0,
+              5284.9,
+              0.0
+            ],
+            "max": [
+              6330.0,
+              5439.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 46500000.00000009
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_132": {
+      "path": [
+        [
+          6147.5,
+          7674.9,
+          0.0
+        ],
+        [
+          5990.0,
+          7674.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_132",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "26271065c6098dde",
+      "execution": {
+        "operation_id": "wall_import_001_wall_132",
+        "operation_ids": [
+          "wall_import_001_wall_132"
+        ],
+        "entity_ids": [
+          "81107"
+        ],
+        "segments": {
+          "import_001_wall_132": {
+            "operation_id": "wall_import_001_wall_132",
+            "entity_ids": [
+              "81107"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  5990.0,
+                  7614.9,
+                  0.0
+                ],
+                "max": [
+                  6147.5,
+                  7734.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 47250000.00000014
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              5990.0,
+              7614.9,
+              0.0
+            ],
+            "max": [
+              6147.5,
+              7734.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 47250000.00000014
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_133": {
+      "path": [
+        [
+          6147.5,
+          6834.9,
+          0.0
+        ],
+        [
+          5990.0,
+          6834.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_133",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "22d06c008aa31fa3",
+      "execution": {
+        "operation_id": "wall_import_001_wall_133",
+        "operation_ids": [
+          "wall_import_001_wall_133"
+        ],
+        "entity_ids": [
+          "81174"
+        ],
+        "segments": {
+          "import_001_wall_133": {
+            "operation_id": "wall_import_001_wall_133",
+            "entity_ids": [
+              "81174"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  5990.0,
+                  6774.9,
+                  0.0
+                ],
+                "max": [
+                  6147.5,
+                  6894.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 47250000.00000014
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              5990.0,
+              6774.9,
+              0.0
+            ],
+            "max": [
+              6147.5,
+              6894.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 47250000.00000014
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_134": {
+      "path": [
+        [
+          6270.0,
+          6254.9,
+          0.0
+        ],
+        [
+          5990.0,
+          6254.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_134",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "93a6075cae7fa944",
+      "execution": {
+        "operation_id": "wall_import_001_wall_134",
+        "operation_ids": [
+          "wall_import_001_wall_134"
+        ],
+        "entity_ids": [
+          "81241"
+        ],
+        "segments": {
+          "import_001_wall_134": {
+            "operation_id": "wall_import_001_wall_134",
+            "entity_ids": [
+              "81241"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  5990.0,
+                  6194.9,
+                  0.0
+                ],
+                "max": [
+                  6270.0,
+                  6314.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 84000000.00000004
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              5990.0,
+              6194.9,
+              0.0
+            ],
+            "max": [
+              6270.0,
+              6314.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 84000000.00000004
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_209": {
+      "path": [
+        [
+          5990.0,
+          8299.9,
+          0.0
+        ],
+        [
+          1530.0,
+          8299.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_209",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "2fe94f4768cc63da",
+      "execution": {
+        "operation_id": "wall_import_001_wall_209",
+        "operation_ids": [
+          "wall_import_001_wall_209"
+        ],
+        "entity_ids": [
+          "83653"
+        ],
+        "segments": {
+          "import_001_wall_209": {
+            "operation_id": "wall_import_001_wall_209",
+            "entity_ids": [
+              "83653"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  1530.0,
+                  8162.399999999999,
+                  0.0
+                ],
+                "max": [
+                  5990.0,
+                  8437.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 3066250000.000011
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              1530.0,
+              8162.399999999999,
+              0.0
+            ],
+            "max": [
+              5990.0,
+              8437.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 3066250000.000011
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_139": {
+      "path": [
+        [
+          1350.0,
+          8314.9,
+          0.0
+        ],
+        [
+          1350.0,
+          7732.4,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 360.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_139",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "28daf3b0b11ebc83",
+      "execution": {
+        "operation_id": "wall_import_001_wall_139",
+        "operation_ids": [
+          "wall_import_001_wall_139"
+        ],
+        "entity_ids": [
+          "81308"
+        ],
+        "segments": {
+          "import_001_wall_139": {
+            "operation_id": "wall_import_001_wall_139",
+            "entity_ids": [
+              "81308"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  1170.0,
+                  7732.4,
+                  0.0
+                ],
+                "max": [
+                  1530.0,
+                  8314.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 524250000.00000036
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              1170.0,
+              7732.4,
+              0.0
+            ],
+            "max": [
+              1530.0,
+              8314.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 524250000.00000036
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_140": {
+      "path": [
+        [
+          1350.0,
+          5844.9,
+          0.0
+        ],
+        [
+          1350.0,
+          5284.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 360.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_140",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "b36cbff05c0fc23b",
+      "execution": {
+        "operation_id": "wall_import_001_wall_140",
+        "operation_ids": [
+          "wall_import_001_wall_140"
+        ],
+        "entity_ids": [
+          "81375"
+        ],
+        "segments": {
+          "import_001_wall_140": {
+            "operation_id": "wall_import_001_wall_140",
+            "entity_ids": [
+              "81375"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  1170.0,
+                  5284.9,
+                  0.0
+                ],
+                "max": [
+                  1530.0,
+                  5844.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 504000000.0000005
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              1170.0,
+              5284.9,
+              0.0
+            ],
+            "max": [
+              1530.0,
+              5844.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 504000000.0000005
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_142": {
+      "path": [
+        [
+          5990.0,
+          5284.9,
+          0.0
+        ],
+        [
+          5990.0,
+          5439.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_142",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "4d1a44250096d71d",
+      "execution": {
+        "operation_id": "wall_import_001_wall_142",
+        "operation_ids": [
+          "wall_import_001_wall_142"
+        ],
+        "entity_ids": [
+          "81442"
+        ],
+        "segments": {
+          "import_001_wall_142": {
+            "operation_id": "wall_import_001_wall_142",
+            "entity_ids": [
+              "81442"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  5930.0,
+                  5284.9,
+                  0.0
+                ],
+                "max": [
+                  6050.0,
+                  5439.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 46500000.00000009
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              5930.0,
+              5284.9,
+              0.0
+            ],
+            "max": [
+              6050.0,
+              5439.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 46500000.00000009
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_143": {
+      "path": [
+        [
+          1530.0,
+          5904.9,
+          0.0
+        ],
+        [
+          1170.0,
+          5904.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_143",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "e4fade758d6924f5",
+      "execution": {
+        "operation_id": "wall_import_001_wall_143",
+        "operation_ids": [
+          "wall_import_001_wall_143"
+        ],
+        "entity_ids": [
+          "81509"
+        ],
+        "segments": {
+          "import_001_wall_143": {
+            "operation_id": "wall_import_001_wall_143",
+            "entity_ids": [
+              "81509"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  1170.0,
+                  5844.9,
+                  0.0
+                ],
+                "max": [
+                  1530.0,
+                  5964.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 108000000.00000015
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              1170.0,
+              5844.9,
+              0.0
+            ],
+            "max": [
+              1530.0,
+              5964.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 108000000.00000015
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_204": {
+      "path": [
+        [
+          1530.0,
+          7594.9,
+          0.0
+        ],
+        [
+          1170.0,
+          7594.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_204",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "2da1ef6ba0d90a28",
+      "execution": {
+        "operation_id": "wall_import_001_wall_204",
+        "operation_ids": [
+          "wall_import_001_wall_204"
+        ],
+        "entity_ids": [
+          "83452"
+        ],
+        "segments": {
+          "import_001_wall_204": {
+            "operation_id": "wall_import_001_wall_204",
+            "entity_ids": [
+              "83452"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  1170.0,
+                  7457.399999999999,
+                  0.0
+                ],
+                "max": [
+                  1530.0,
+                  7732.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 247500000.0000009
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              1170.0,
+              7457.399999999999,
+              0.0
+            ],
+            "max": [
+              1530.0,
+              7732.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 247500000.0000009
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_226": {
+      "path": [
+        [
+          1170.0,
+          5284.9,
+          0.0
+        ],
+        [
+          0.0,
+          5284.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_226",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "4489f4360b008ffe",
+      "execution": {
+        "operation_id": "wall_import_001_wall_226",
+        "operation_ids": [
+          "wall_import_001_wall_226"
+        ],
+        "entity_ids": [
+          "84256"
+        ],
+        "segments": {
+          "import_001_wall_226": {
+            "operation_id": "wall_import_001_wall_226",
+            "entity_ids": [
+              "84256"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  0.0,
+                  5147.4,
+                  0.0
+                ],
+                "max": [
+                  1170.0,
+                  5422.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 804375000.0000008
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              0.0,
+              5147.4,
+              0.0
+            ],
+            "max": [
+              1170.0,
+              5422.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 804375000.0000008
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_225": {
+      "path": [
+        [
+          240.0,
+          5422.4,
+          0.0
+        ],
+        [
+          240.0,
+          8254.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_225",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "99452b509e78d1bf",
+      "execution": {
+        "operation_id": "wall_import_001_wall_225",
+        "operation_ids": [
+          "wall_import_001_wall_225"
+        ],
+        "entity_ids": [
+          "84189"
+        ],
+        "segments": {
+          "import_001_wall_225": {
+            "operation_id": "wall_import_001_wall_225",
+            "entity_ids": [
+              "84189"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  102.49999999999999,
+                  5422.4,
+                  0.0
+                ],
+                "max": [
+                  377.5,
+                  8254.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 1947343749.9999998
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              102.49999999999999,
+              5422.4,
+              0.0
+            ],
+            "max": [
+              377.5,
+              8254.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 1947343749.9999998
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_149": {
+      "path": [
+        [
+          0.0,
+          8314.9,
+          0.0
+        ],
+        [
+          1170.0,
+          8314.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_149",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "dec98a8ed0884324",
+      "execution": {
+        "operation_id": "wall_import_001_wall_149",
+        "operation_ids": [
+          "wall_import_001_wall_149"
+        ],
+        "entity_ids": [
+          "81576"
+        ],
+        "segments": {
+          "import_001_wall_149": {
+            "operation_id": "wall_import_001_wall_149",
+            "entity_ids": [
+              "81576"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  0.0,
+                  8254.9,
+                  0.0
+                ],
+                "max": [
+                  1170.0,
+                  8374.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 351000000.0000004
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              0.0,
+              8254.9,
+              0.0
+            ],
+            "max": [
+              1170.0,
+              8374.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 351000000.0000004
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_153": {
+      "path": [
+        [
+          10140.0,
+          7959.9,
+          0.0
+        ],
+        [
+          10360.0,
+          7959.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_153",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "f000e3655d0da21d",
+      "execution": {
+        "operation_id": "wall_import_001_wall_153",
+        "operation_ids": [
+          "wall_import_001_wall_153"
+        ],
+        "entity_ids": [
+          "81643"
+        ],
+        "segments": {
+          "import_001_wall_153": {
+            "operation_id": "wall_import_001_wall_153",
+            "entity_ids": [
+              "81643"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  10140.0,
+                  7899.9,
+                  0.0
+                ],
+                "max": [
+                  10360.0,
+                  8019.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 66000000.00000023
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              10140.0,
+              7899.9,
+              0.0
+            ],
+            "max": [
+              10360.0,
+              8019.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 66000000.00000023
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_157": {
+      "path": [
+        [
+          13400.0,
+          1619.9,
+          0.0
+        ],
+        [
+          13625.0,
+          1619.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 120.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "0-墙体",
+      "source_id": "import_001_wall_157",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "c772a5452992026d",
+      "execution": {
+        "operation_id": "wall_import_001_wall_157",
+        "operation_ids": [
+          "wall_import_001_wall_157"
+        ],
+        "entity_ids": [
+          "81710"
+        ],
+        "segments": {
+          "import_001_wall_157": {
+            "operation_id": "wall_import_001_wall_157",
+            "entity_ids": [
+              "81710"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13399.999999999998,
+                  1559.9,
+                  0.0
+                ],
+                "max": [
+                  13625.0,
+                  1679.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 67500000.00000031
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13399.999999999998,
+              1559.9,
+              0.0
+            ],
+            "max": [
+              13625.0,
+              1679.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 67500000.00000031
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_192": {
+      "path": [
+        [
+          13400.0,
+          1952.4,
+          0.0
+        ],
+        [
+          13400.0,
+          1757.4,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_192",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "5b6dfb9f8f599dcf",
+      "execution": {
+        "operation_id": "wall_import_001_wall_192",
+        "operation_ids": [
+          "wall_import_001_wall_192"
+        ],
+        "entity_ids": [
+          "82983"
+        ],
+        "segments": {
+          "import_001_wall_192": {
+            "operation_id": "wall_import_001_wall_192",
+            "entity_ids": [
+              "82983"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13262.500000000002,
+                  1757.4000000000003,
+                  0.0
+                ],
+                "max": [
+                  13537.5,
+                  1952.3999999999999,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 134062499.99999888
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13262.500000000002,
+              1757.4000000000003,
+              0.0
+            ],
+            "max": [
+              13537.5,
+              1952.3999999999999,
+              2500.0
+            ]
+          },
+          "volume_mm3": 134062499.99999888
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_164": {
+      "path": [
+        [
+          6422.5,
+          6694.9,
+          0.0
+        ],
+        [
+          7040.0,
+          6694.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_164",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "7b9f65211aa77f53",
+      "execution": {
+        "operation_id": "wall_import_001_wall_164",
+        "operation_ids": [
+          "wall_import_001_wall_164"
+        ],
+        "entity_ids": [
+          "81844"
+        ],
+        "segments": {
+          "import_001_wall_164": {
+            "operation_id": "wall_import_001_wall_164",
+            "entity_ids": [
+              "81844"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  6422.5,
+                  6557.400000000001,
+                  0.0
+                ],
+                "max": [
+                  7040.0,
+                  6832.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 424531249.9999996
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              6422.5,
+              6557.400000000001,
+              0.0
+            ],
+            "max": [
+              7040.0,
+              6832.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 424531249.9999996
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_165": {
+      "path": [
+        [
+          7040.0,
+          6832.4,
+          0.0
+        ],
+        [
+          7040.0,
+          7197.4,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_165",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "f8c9eed44a7f63e3",
+      "execution": {
+        "operation_id": "wall_import_001_wall_165",
+        "operation_ids": [
+          "wall_import_001_wall_165"
+        ],
+        "entity_ids": [
+          "81911"
+        ],
+        "segments": {
+          "import_001_wall_165": {
+            "operation_id": "wall_import_001_wall_165",
+            "entity_ids": [
+              "81911"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  6902.5,
+                  6832.4,
+                  0.0
+                ],
+                "max": [
+                  7177.500000000001,
+                  7197.399999999999,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 250937500.0000004
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              6902.5,
+              6832.4,
+              0.0
+            ],
+            "max": [
+              7177.500000000001,
+              7197.399999999999,
+              2500.0
+            ]
+          },
+          "volume_mm3": 250937500.0000004
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_166": {
+      "path": [
+        [
+          7040.0,
+          7334.9,
+          0.0
+        ],
+        [
+          6422.5,
+          7334.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_166",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "263d2ae5f0e6c38b",
+      "execution": {
+        "operation_id": "wall_import_001_wall_166",
+        "operation_ids": [
+          "wall_import_001_wall_166"
+        ],
+        "entity_ids": [
+          "81978"
+        ],
+        "segments": {
+          "import_001_wall_166": {
+            "operation_id": "wall_import_001_wall_166",
+            "entity_ids": [
+              "81978"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  6422.5,
+                  7197.399999999999,
+                  0.0
+                ],
+                "max": [
+                  7040.0,
+                  7472.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 424531250.0000017
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              6422.5,
+              7197.399999999999,
+              0.0
+            ],
+            "max": [
+              7040.0,
+              7472.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 424531250.0000017
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_167": {
+      "path": [
+        [
+          9230.0,
+          6479.9,
+          0.0
+        ],
+        [
+          9520.0,
+          6479.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_167",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "e396faed670a7b2b",
+      "execution": {
+        "operation_id": "wall_import_001_wall_167",
+        "operation_ids": [
+          "wall_import_001_wall_167"
+        ],
+        "entity_ids": [
+          "82045"
+        ],
+        "segments": {
+          "import_001_wall_167": {
+            "operation_id": "wall_import_001_wall_167",
+            "entity_ids": [
+              "82045"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  9230.0,
+                  6342.4,
+                  0.0
+                ],
+                "max": [
+                  9520.0,
+                  6617.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 199375000.0
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              9230.0,
+              6342.4,
+              0.0
+            ],
+            "max": [
+              9520.0,
+              6617.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 199375000.0
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_174": {
+      "path": [
+        [
+          13472.5,
+          6139.9,
+          0.0
+        ],
+        [
+          13055.0,
+          6139.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_174",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "8d8c77dbb659c2fc",
+      "execution": {
+        "operation_id": "wall_import_001_wall_174",
+        "operation_ids": [
+          "wall_import_001_wall_174"
+        ],
+        "entity_ids": [
+          "82179"
+        ],
+        "segments": {
+          "import_001_wall_174": {
+            "operation_id": "wall_import_001_wall_174",
+            "entity_ids": [
+              "82179"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  13055.0,
+                  6002.4,
+                  0.0
+                ],
+                "max": [
+                  13472.5,
+                  6277.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 287031250.00000054
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              13055.0,
+              6002.4,
+              0.0
+            ],
+            "max": [
+              13472.5,
+              6277.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 287031250.00000054
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_175": {
+      "path": [
+        [
+          13055.0,
+          6002.4,
+          0.0
+        ],
+        [
+          13055.0,
+          5299.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_175",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "1c2c8a5f78e06964",
+      "execution": {
+        "operation_id": "wall_import_001_wall_175",
+        "operation_ids": [
+          "wall_import_001_wall_175"
+        ],
+        "entity_ids": [
+          "82246"
+        ],
+        "segments": {
+          "import_001_wall_175": {
+            "operation_id": "wall_import_001_wall_175",
+            "entity_ids": [
+              "82246"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  12917.5,
+                  5299.9,
+                  0.0
+                ],
+                "max": [
+                  13192.5,
+                  6002.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 482968749.99999905
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              12917.5,
+              5299.9,
+              0.0
+            ],
+            "max": [
+              13192.5,
+              6002.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 482968749.99999905
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_176": {
+      "path": [
+        [
+          11270.0,
+          4504.9,
+          0.0
+        ],
+        [
+          12210.0,
+          4504.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_176",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "938b8441651cf58c",
+      "execution": {
+        "operation_id": "wall_import_001_wall_176",
+        "operation_ids": [
+          "wall_import_001_wall_176"
+        ],
+        "entity_ids": [
+          "82313"
+        ],
+        "segments": {
+          "import_001_wall_176": {
+            "operation_id": "wall_import_001_wall_176",
+            "entity_ids": [
+              "82313"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  11270.0,
+                  4367.4,
+                  0.0
+                ],
+                "max": [
+                  12210.0,
+                  4642.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 646250000.0000006
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              11270.0,
+              4367.4,
+              0.0
+            ],
+            "max": [
+              12210.0,
+              4642.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 646250000.0000006
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_177": {
+      "path": [
+        [
+          12210.0,
+          4642.4,
+          0.0
+        ],
+        [
+          12210.0,
+          4872.4,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_177",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "188c6d76cdab933f",
+      "execution": {
+        "operation_id": "wall_import_001_wall_177",
+        "operation_ids": [
+          "wall_import_001_wall_177"
+        ],
+        "entity_ids": [
+          "82380"
+        ],
+        "segments": {
+          "import_001_wall_177": {
+            "operation_id": "wall_import_001_wall_177",
+            "entity_ids": [
+              "82380"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  12072.5,
+                  4642.4,
+                  0.0
+                ],
+                "max": [
+                  12347.5,
+                  4872.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 158124999.9999995
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              12072.5,
+              4642.4,
+              0.0
+            ],
+            "max": [
+              12347.5,
+              4872.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 158124999.9999995
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_179": {
+      "path": [
+        [
+          11270.0,
+          4872.4,
+          0.0
+        ],
+        [
+          11270.0,
+          4642.4,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_179",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "6b7f3e4c68535bef",
+      "execution": {
+        "operation_id": "wall_import_001_wall_179",
+        "operation_ids": [
+          "wall_import_001_wall_179"
+        ],
+        "entity_ids": [
+          "82514"
+        ],
+        "segments": {
+          "import_001_wall_179": {
+            "operation_id": "wall_import_001_wall_179",
+            "entity_ids": [
+              "82514"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  11132.5,
+                  4642.4,
+                  0.0
+                ],
+                "max": [
+                  11407.5,
+                  4872.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 158124999.9999995
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              11132.5,
+              4642.4,
+              0.0
+            ],
+            "max": [
+              11407.5,
+              4872.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 158124999.9999995
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_180": {
+      "path": [
+        [
+          9030.0,
+          5254.9,
+          0.0
+        ],
+        [
+          9250.0,
+          5254.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_180",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "029ee23957113391",
+      "execution": {
+        "operation_id": "wall_import_001_wall_180",
+        "operation_ids": [
+          "wall_import_001_wall_180"
+        ],
+        "entity_ids": [
+          "82581"
+        ],
+        "segments": {
+          "import_001_wall_180": {
+            "operation_id": "wall_import_001_wall_180",
+            "entity_ids": [
+              "82581"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  9030.0,
+                  5117.4,
+                  0.0
+                ],
+                "max": [
+                  9250.0,
+                  5392.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 151250000.0000001
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              9030.0,
+              5117.4,
+              0.0
+            ],
+            "max": [
+              9250.0,
+              5392.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 151250000.0000001
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_184": {
+      "path": [
+        [
+          9250.0,
+          2509.9,
+          0.0
+        ],
+        [
+          9030.0,
+          2509.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_184",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "04e24d7f595c5a42",
+      "execution": {
+        "operation_id": "wall_import_001_wall_184",
+        "operation_ids": [
+          "wall_import_001_wall_184"
+        ],
+        "entity_ids": [
+          "82648"
+        ],
+        "segments": {
+          "import_001_wall_184": {
+            "operation_id": "wall_import_001_wall_184",
+            "entity_ids": [
+              "82648"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  9030.0,
+                  2372.4,
+                  0.0
+                ],
+                "max": [
+                  9250.0,
+                  2647.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 151250000.0000003
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              9030.0,
+              2372.4,
+              0.0
+            ],
+            "max": [
+              9250.0,
+              2647.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 151250000.0000003
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_187": {
+      "path": [
+        [
+          9152.5,
+          4611.5,
+          0.0
+        ],
+        [
+          9320.0,
+          4611.5,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_187",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "16d313681c6b3933",
+      "execution": {
+        "operation_id": "wall_import_001_wall_187",
+        "operation_ids": [
+          "wall_import_001_wall_187"
+        ],
+        "entity_ids": [
+          "82782"
+        ],
+        "segments": {
+          "import_001_wall_187": {
+            "operation_id": "wall_import_001_wall_187",
+            "entity_ids": [
+              "82782"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  9152.5,
+                  4474.0,
+                  0.0
+                ],
+                "max": [
+                  9320.0,
+                  4749.0,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 115156249.99999973
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              9152.5,
+              4474.0,
+              0.0
+            ],
+            "max": [
+              9320.0,
+              4749.0,
+              2500.0
+            ]
+          },
+          "volume_mm3": 115156249.99999973
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_189": {
+      "path": [
+        [
+          9152.5,
+          3968.2,
+          0.0
+        ],
+        [
+          9320.0,
+          3968.2,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_189",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "81f8127f79637bf0",
+      "execution": {
+        "operation_id": "wall_import_001_wall_189",
+        "operation_ids": [
+          "wall_import_001_wall_189"
+        ],
+        "entity_ids": [
+          "82849"
+        ],
+        "segments": {
+          "import_001_wall_189": {
+            "operation_id": "wall_import_001_wall_189",
+            "entity_ids": [
+              "82849"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  9152.5,
+                  3830.7000000000003,
+                  0.0
+                ],
+                "max": [
+                  9320.0,
+                  4105.7,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 115156249.99999942
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              9152.5,
+              3830.7000000000003,
+              0.0
+            ],
+            "max": [
+              9320.0,
+              4105.7,
+              2500.0
+            ]
+          },
+          "volume_mm3": 115156249.99999942
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_191": {
+      "path": [
+        [
+          11030.0,
+          1739.9,
+          0.0
+        ],
+        [
+          13400.0,
+          1739.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_191",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "51716a3b753310db",
+      "execution": {
+        "operation_id": "wall_import_001_wall_191",
+        "operation_ids": [
+          "wall_import_001_wall_191"
+        ],
+        "entity_ids": [
+          "82916"
+        ],
+        "segments": {
+          "import_001_wall_191": {
+            "operation_id": "wall_import_001_wall_191",
+            "entity_ids": [
+              "82916"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  11030.0,
+                  1602.4,
+                  0.0
+                ],
+                "max": [
+                  13399.999999999998,
+                  1877.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 1629374999.999999
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              11030.0,
+              1602.4,
+              0.0
+            ],
+            "max": [
+              13399.999999999998,
+              1877.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 1629374999.999999
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_195": {
+      "path": [
+        [
+          9685.0,
+          6299.9,
+          0.0
+        ],
+        [
+          10360.0,
+          6299.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_195",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "5ad14ff458748065",
+      "execution": {
+        "operation_id": "wall_import_001_wall_195",
+        "operation_ids": [
+          "wall_import_001_wall_195"
+        ],
+        "entity_ids": [
+          "83184"
+        ],
+        "segments": {
+          "import_001_wall_195": {
+            "operation_id": "wall_import_001_wall_195",
+            "entity_ids": [
+              "83184"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  9685.0,
+                  6162.4,
+                  0.0
+                ],
+                "max": [
+                  10360.0,
+                  6437.4,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 464062500.0000002
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              9685.0,
+              6162.4,
+              0.0
+            ],
+            "max": [
+              10360.0,
+              6437.4,
+              2500.0
+            ]
+          },
+          "volume_mm3": 464062500.0000002
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_198": {
+      "path": [
+        [
+          7440.0,
+          7994.9,
+          0.0
+        ],
+        [
+          7440.0,
+          8162.4,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_198",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "42d637259280faff",
+      "execution": {
+        "operation_id": "wall_import_001_wall_198",
+        "operation_ids": [
+          "wall_import_001_wall_198"
+        ],
+        "entity_ids": [
+          "83251"
+        ],
+        "segments": {
+          "import_001_wall_198": {
+            "operation_id": "wall_import_001_wall_198",
+            "entity_ids": [
+              "83251"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  7302.5,
+                  7994.9,
+                  0.0
+                ],
+                "max": [
+                  7577.500000000001,
+                  8162.399999999999,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 115156250.00000001
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              7302.5,
+              7994.9,
+              0.0
+            ],
+            "max": [
+              7577.500000000001,
+              8162.399999999999,
+              2500.0
+            ]
+          },
+          "volume_mm3": 115156250.00000001
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_202": {
+      "path": [
+        [
+          6870.0,
+          8162.4,
+          0.0
+        ],
+        [
+          6870.0,
+          7994.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_202",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "600bb5f1b3f6d3e3",
+      "execution": {
+        "operation_id": "wall_import_001_wall_202",
+        "operation_ids": [
+          "wall_import_001_wall_202"
+        ],
+        "entity_ids": [
+          "83385"
+        ],
+        "segments": {
+          "import_001_wall_202": {
+            "operation_id": "wall_import_001_wall_202",
+            "entity_ids": [
+              "83385"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  6732.499999999999,
+                  7994.9,
+                  0.0
+                ],
+                "max": [
+                  7007.5,
+                  8162.399999999999,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 115156250.00000001
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              6732.499999999999,
+              7994.9,
+              0.0
+            ],
+            "max": [
+              7007.5,
+              8162.399999999999,
+              2500.0
+            ]
+          },
+          "volume_mm3": 115156250.00000001
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_205": {
+      "path": [
+        [
+          1350.0,
+          7457.4,
+          0.0
+        ],
+        [
+          1350.0,
+          6981.8,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 300.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_205",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "a8f609b2cc95b9f4",
+      "execution": {
+        "operation_id": "wall_import_001_wall_205",
+        "operation_ids": [
+          "wall_import_001_wall_205"
+        ],
+        "entity_ids": [
+          "83519"
+        ],
+        "segments": {
+          "import_001_wall_205": {
+            "operation_id": "wall_import_001_wall_205",
+            "entity_ids": [
+              "83519"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  1200.0,
+                  6981.8,
+                  0.0
+                ],
+                "max": [
+                  1500.0,
+                  7457.399999999999,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 356699999.999999
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              1200.0,
+              6981.8,
+              0.0
+            ],
+            "max": [
+              1500.0,
+              7457.399999999999,
+              2500.0
+            ]
+          },
+          "volume_mm3": 356699999.999999
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_206": {
+      "path": [
+        [
+          1500.0,
+          6844.3,
+          0.0
+        ],
+        [
+          1200.0,
+          6844.3,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_206",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "bb9d4d36f86bf056",
+      "execution": {
+        "operation_id": "wall_import_001_wall_206",
+        "operation_ids": [
+          "wall_import_001_wall_206"
+        ],
+        "entity_ids": [
+          "83586"
+        ],
+        "segments": {
+          "import_001_wall_206": {
+            "operation_id": "wall_import_001_wall_206",
+            "entity_ids": [
+              "83586"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  1200.0,
+                  6706.800000000001,
+                  0.0
+                ],
+                "max": [
+                  1500.0,
+                  6981.8,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 206249999.99999967
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              1200.0,
+              6706.800000000001,
+              0.0
+            ],
+            "max": [
+              1500.0,
+              6981.8,
+              2500.0
+            ]
+          },
+          "volume_mm3": 206249999.99999967
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_211": {
+      "path": [
+        [
+          5960.0,
+          7954.5,
+          0.0
+        ],
+        [
+          3660.0,
+          7954.5,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_211",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "33353d39320f34eb",
+      "execution": {
+        "operation_id": "wall_import_001_wall_211",
+        "operation_ids": [
+          "wall_import_001_wall_211"
+        ],
+        "entity_ids": [
+          "83720"
+        ],
+        "segments": {
+          "import_001_wall_211": {
+            "operation_id": "wall_import_001_wall_211",
+            "entity_ids": [
+              "83720"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  3660.0,
+                  7816.999999999999,
+                  0.0
+                ],
+                "max": [
+                  5960.0,
+                  8092.000000000001,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 1581250000.0000057
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              3660.0,
+              7816.999999999999,
+              0.0
+            ],
+            "max": [
+              5960.0,
+              8092.000000000001,
+              2500.0
+            ]
+          },
+          "volume_mm3": 1581250000.0000057
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_212": {
+      "path": [
+        [
+          3660.0,
+          7984.5,
+          0.0
+        ],
+        [
+          3660.0,
+          8284.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_212",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "e894e4dc1482950e",
+      "execution": {
+        "operation_id": "wall_import_001_wall_212",
+        "operation_ids": [
+          "wall_import_001_wall_212"
+        ],
+        "entity_ids": [
+          "83787"
+        ],
+        "segments": {
+          "import_001_wall_212": {
+            "operation_id": "wall_import_001_wall_212",
+            "entity_ids": [
+              "83787"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  3522.5,
+                  7984.5,
+                  0.0
+                ],
+                "max": [
+                  3797.4999999999995,
+                  8284.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 206524999.9999993
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              3522.5,
+              7984.5,
+              0.0
+            ],
+            "max": [
+              3797.4999999999995,
+              8284.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 206524999.9999993
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_213": {
+      "path": [
+        [
+          5520.0,
+          6984.5,
+          0.0
+        ],
+        [
+          5960.0,
+          6984.5,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_213",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "7af1d65d86c96ee5",
+      "execution": {
+        "operation_id": "wall_import_001_wall_213",
+        "operation_ids": [
+          "wall_import_001_wall_213"
+        ],
+        "entity_ids": [
+          "83854"
+        ],
+        "segments": {
+          "import_001_wall_213": {
+            "operation_id": "wall_import_001_wall_213",
+            "entity_ids": [
+              "83854"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  5520.0,
+                  6847.000000000001,
+                  0.0
+                ],
+                "max": [
+                  5960.0,
+                  7122.0,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 302499999.9999997
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              5520.0,
+              6847.000000000001,
+              0.0
+            ],
+            "max": [
+              5960.0,
+              7122.0,
+              2500.0
+            ]
+          },
+          "volume_mm3": 302499999.9999997
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_214": {
+      "path": [
+        [
+          5740.0,
+          7122.0,
+          0.0
+        ],
+        [
+          5740.0,
+          7817.0,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 400.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_214",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "8f64365fae3c5c5e",
+      "execution": {
+        "operation_id": "wall_import_001_wall_214",
+        "operation_ids": [
+          "wall_import_001_wall_214"
+        ],
+        "entity_ids": [
+          "83921"
+        ],
+        "segments": {
+          "import_001_wall_214": {
+            "operation_id": "wall_import_001_wall_214",
+            "entity_ids": [
+              "83921"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  5540.0,
+                  7122.0,
+                  0.0
+                ],
+                "max": [
+                  5940.0,
+                  7816.999999999999,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 694999999.9999993
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              5540.0,
+              7122.0,
+              0.0
+            ],
+            "max": [
+              5940.0,
+              7816.999999999999,
+              2500.0
+            ]
+          },
+          "volume_mm3": 694999999.9999993
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_217": {
+      "path": [
+        [
+          5385.0,
+          7984.5,
+          0.0
+        ],
+        [
+          5385.0,
+          8284.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_217",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "a938f4bbe4b621ed",
+      "execution": {
+        "operation_id": "wall_import_001_wall_217",
+        "operation_ids": [
+          "wall_import_001_wall_217"
+        ],
+        "entity_ids": [
+          "83988"
+        ],
+        "segments": {
+          "import_001_wall_217": {
+            "operation_id": "wall_import_001_wall_217",
+            "entity_ids": [
+              "83988"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  5247.5,
+                  7984.5,
+                  0.0
+                ],
+                "max": [
+                  5522.5,
+                  8284.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 206524999.99999988
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              5247.5,
+              7984.5,
+              0.0
+            ],
+            "max": [
+              5522.5,
+              8284.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 206524999.99999988
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_218": {
+      "path": [
+        [
+          4810.0,
+          7984.5,
+          0.0
+        ],
+        [
+          4810.0,
+          8284.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_218",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "8e50a80804ff7a7c",
+      "execution": {
+        "operation_id": "wall_import_001_wall_218",
+        "operation_ids": [
+          "wall_import_001_wall_218"
+        ],
+        "entity_ids": [
+          "84055"
+        ],
+        "segments": {
+          "import_001_wall_218": {
+            "operation_id": "wall_import_001_wall_218",
+            "entity_ids": [
+              "84055"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  4672.5,
+                  7984.5,
+                  0.0
+                ],
+                "max": [
+                  4947.5,
+                  8284.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 206524999.99999988
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              4672.5,
+              7984.5,
+              0.0
+            ],
+            "max": [
+              4947.5,
+              8284.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 206524999.99999988
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_219": {
+      "path": [
+        [
+          4235.0,
+          7984.5,
+          0.0
+        ],
+        [
+          4235.0,
+          8284.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_219",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "4fd59577c00cc894",
+      "execution": {
+        "operation_id": "wall_import_001_wall_219",
+        "operation_ids": [
+          "wall_import_001_wall_219"
+        ],
+        "entity_ids": [
+          "84122"
+        ],
+        "segments": {
+          "import_001_wall_219": {
+            "operation_id": "wall_import_001_wall_219",
+            "entity_ids": [
+              "84122"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  4097.5,
+                  7984.5,
+                  0.0
+                ],
+                "max": [
+                  4372.5,
+                  8284.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 206524999.99999988
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              4097.5,
+              7984.5,
+              0.0
+            ],
+            "max": [
+              4372.5,
+              8284.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 206524999.99999988
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_227": {
+      "path": [
+        [
+          970.0,
+          5422.4,
+          0.0
+        ],
+        [
+          970.0,
+          5584.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 275.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_227",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "b4155b737387878b",
+      "execution": {
+        "operation_id": "wall_import_001_wall_227",
+        "operation_ids": [
+          "wall_import_001_wall_227"
+        ],
+        "entity_ids": [
+          "84323"
+        ],
+        "segments": {
+          "import_001_wall_227": {
+            "operation_id": "wall_import_001_wall_227",
+            "entity_ids": [
+              "84323"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  832.5,
+                  5422.4,
+                  0.0
+                ],
+                "max": [
+                  1107.5,
+                  5584.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 111718749.99999993
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              832.5,
+              5422.4,
+              0.0
+            ],
+            "max": [
+              1107.5,
+              5584.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 111718749.99999993
+        },
+        "status": "success"
+      }
+    },
+    "import_001_wall_228": {
+      "path": [
+        [
+          9105.0,
+          6834.9,
+          0.0
+        ],
+        [
+          9340.0,
+          6834.9,
+          0.0
+        ]
+      ],
+      "height": 2500.0,
+      "thickness": 400.0,
+      "alignment": "center",
+      "layer": "Walls",
+      "source": {
+        "kind": "import_floorplan",
+        "import_id": "import_001",
+        "confidence": 0.72,
+        "butt_aligned": true
+      },
+      "cad_layer": "FH-275C-3F$0$WALL",
+      "source_id": "import_001_wall_228",
+      "generation_id": "f5ecab3c-f6ab-4fd7-b0d4-c3de538a3180",
+      "unit": "mm",
+      "coordinate_system": "project_world",
+      "base_elevation": 0.0,
+      "geometry_hash": "2ad9fd69062259f1",
+      "execution": {
+        "operation_id": "wall_import_001_wall_228",
+        "operation_ids": [
+          "wall_import_001_wall_228"
+        ],
+        "entity_ids": [
+          "84390"
+        ],
+        "segments": {
+          "import_001_wall_228": {
+            "operation_id": "wall_import_001_wall_228",
+            "entity_ids": [
+              "84390"
+            ],
+            "spatial_delta": {
+              "bounding_box": {
+                "min": [
+                  9105.0,
+                  6634.9,
+                  0.0
+                ],
+                "max": [
+                  9340.0,
+                  7034.9,
+                  2500.0
+                ]
+              },
+              "volume_mm3": 234999999.99999994
+            },
+            "status": "success"
+          }
+        },
+        "spatial_delta": {
+          "bounding_box": {
+            "min": [
+              9105.0,
+              6634.9,
+              0.0
+            ],
+            "max": [
+              9340.0,
+              7034.9,
+              2500.0
+            ]
+          },
+          "volume_mm3": 234999999.99999994
+        },
+        "status": "success"
+      }
+    }
+  },
+  "openings": {},
+  "metadata": {
+    "note": "snapshot of su test walls for solid-overlap regression"
+  }
+}

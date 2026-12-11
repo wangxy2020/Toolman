@@ -1,3 +1,5 @@
+import { parseToolArgsJsonLenient } from './tool-args-json.js'
+
 const FS_WRITE_PATH_TOOLS = new Set(['fs_write', 'fs_edit', 'fs_delete', 'edit'])
 
 function resolveToolBaseName(toolName: string): string {
@@ -12,15 +14,7 @@ function isDocMcpWriteTool(toolName: string): boolean {
 }
 
 function parseToolArgs(argsJson: string): Record<string, unknown> | null {
-  try {
-    const parsed = JSON.parse(argsJson) as unknown
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
-    }
-    return null
-  } catch {
-    return null
-  }
+  return parseToolArgsJsonLenient(argsJson)
 }
 
 /** Paths referenced by rollback-eligible tools (sandbox-relative or absolute). */

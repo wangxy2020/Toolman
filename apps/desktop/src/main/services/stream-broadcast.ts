@@ -1,5 +1,5 @@
-import { BrowserWindow } from 'electron'
 import { IpcChannel, type MessageStreamEvent } from '@toolman/shared'
+import { broadcastToAllWindows } from './safe-webcontents-send'
 
 type StreamRelayListener = (event: MessageStreamEvent) => void
 
@@ -17,17 +17,9 @@ export function broadcastStreamEvent(event: MessageStreamEvent): void {
     listener(event)
   }
 
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IpcChannel.MessageStream, event)
-    }
-  }
+  broadcastToAllWindows(IpcChannel.MessageStream, event)
 }
 
 export function broadcastSessionMessagesReload(sessionId: string): void {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IpcChannel.MessageSessionReload, { sessionId })
-    }
-  }
+  broadcastToAllWindows(IpcChannel.MessageSessionReload, { sessionId })
 }

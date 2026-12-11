@@ -1,10 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { IpcChannel, type ContentBlock, type Message } from '@toolman/shared'
+import { hasStructuredBlocks } from './apply-stream-delta'
 import { contentBlocksToPendingAttachments, getUserVisibleText } from './chat-attachments'
 import type { ChatSendOptions } from './useChatSend'
 import type { useSessionManager } from './useSessionManager'
 import type { ChatStreamingRefs } from './useChatMessageRefs'
 import { subscribeChatMessageStream } from './useChatStreamSubscription'
+
+function richerContentBlocks(local: ContentBlock[] | undefined, incoming: ContentBlock[] | undefined): ContentBlock[] {
+  const left = local ?? []
+  const right = incoming ?? []
+  if (left.length === 0) return right
+  if (right.length === 0) return left
+  const leftScore =
+    (hasStructuredBlocks(left) ? 100 : 0) +
+    left.filter((b) => b.type === 'tool' || b.type === 'thinking').length * 10 +
+    left.length
+  const rightScore =
+    (hasStructuredBlocks(right) ? 100 : 0) +
+    right.filter((b) => b.type === 'tool' || b.type === 'thinking').length * 10 +
+    right.length
+  return leftScore >= rightScore ? left : right
+}
+
+/** Keep in-flight streaming assistants when a session reload would wipe deltas. */
+function mergeMessagesPreferStreaming(local: Message[], incoming: Message[]): Message[] {
+  if (local.length === 0) return incoming
+  const localById = new Map(local.map((message) => [message.id, message]))
+  return incoming.map((item) => {
+    const prev = localById.get(item.id)
+    if (!prev) return item
+    if (prev.status !== 'streaming' && item.status !== 'streaming') return item
+    return {
+      ...item,
+      status: item.status === 'streaming' || prev.status === 'streaming' ? 'streaming' : item.status,
+      contentBlocks: richerContentBlocks(prev.contentBlocks, item.contentBlocks),
+    }
+  })
+}
 
 export type { ChatStreamingRefs } from './useChatMessageRefs'
 export { createChatStreamingRefs } from './useChatMessageRefs'
@@ -51,7 +84,7 @@ export function useChatMessages(
         return
       }
       const data = result.data as { items: Message[] }
-      setMessages(data.items)
+      setMessages((prev) => mergeMessagesPreferStreaming(prev, data.items))
       setSending(data.items.some((m) => m.status === 'streaming'))
     } catch (error) {
       if (seq !== loadSeqRef.current) return

@@ -1175,6 +1175,28 @@ def test_staged_import_pipeline_records_extraction_handoff_and_timing(tmp_path):
     assert manifest["pipeline_timing"]["classification_totals_ms"]["agent_llm"] == 25.0
 
 
+def test_import_source_pipeline_creates_design_model_when_missing(tmp_path):
+    """First-time import must not require a pre-existing design_model.json."""
+    project = tmp_path / "empty_project"
+    project.mkdir()
+    source = make_source(tmp_path, name="floorplan.pdf")
+    assert not (project / "design_model.json").exists()
+
+    result = import_source_pipeline(
+        project,
+        source_path=source,
+        import_id="import_001",
+        width=5000,
+        depth=3200,
+    )
+    design_model, errors = load_design_model(str(project / "design_model.json"))
+
+    assert result["status"] == "imported"
+    assert errors == []
+    assert design_model is not None
+    assert "import_001_space_001" in design_model["spaces"]
+
+
 def test_import_source_pipeline_keeps_coarse_import_when_rich_extraction_absent(tmp_path):
     project = tmp_path / "project"
     init_project(project, template="empty")

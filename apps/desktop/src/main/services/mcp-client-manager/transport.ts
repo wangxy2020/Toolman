@@ -103,6 +103,7 @@ export async function createMcpClient(config: McpServerConfig): Promise<ActiveMc
     transport,
     connected: true,
     toolCount: toolsResult.tools.length,
+    toolNames: toolsResult.tools.map((tool) => tool.name).filter(Boolean),
     serverName: version?.name,
     serverVersion: version?.version,
   }

@@ -4,11 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timezone
+import json
+import logging
 import math
+import re
+import uuid
 from pathlib import Path
 from typing import Any
 
-from mcp_server.resources.design_model_schema import load_design_model, save_design_model
+from mcp_server.resources.design_model_schema import (
+    create_empty_template,
+    load_design_model,
+    save_design_model,
+)
 from mcp_server.resources.project_files import find_design_model_path
 from mcp_server.tools import placement_tools
 from mcp_server.tools.local_library_search import (
@@ -19,6 +27,34 @@ from mcp_server.tools.trace_executor import (
     execute_bridge_operations,
     sync_execution_report_to_design_model,
 )
+from mcp_server.tools.wall_geometry_qa import (
+    assess_wall_geometry,
+    enrich_wall_standard_fields,
+    geometry_hash_for_wall,
+)
+from mcp_server.tools.floorplan_topology import (
+    apply_topology_to_design_model,
+    assess_topology_qa,
+    rebuild_floorplan_topology,
+)
+from mcp_server.tools.furniture_clearance_qa import assess_furniture_clearance
+from mcp_server.tools.wall_layout_normalize import (
+    align_orthogonal_wall_butts_stable,
+    collapse_and_cull_walls,
+    dedupe_parallel_wall_solids,
+    drop_thickness_spanning_stubs,
+    fit_import_spaces_to_walls,
+    normalize_imported_wall_layout,
+    prefer_richer_import_openings,
+    prefer_richer_import_walls,
+    rehost_openings_to_nearest_walls,
+    walls_from_interpretation_document,
+)
+from mcp_server.tools.component_execution_metrics import (
+    summarize_component_execution_metrics,
+)
+
+logger = logging.getLogger(__name__)
 
 
 DEFAULT_WALL_THICKNESS = 100.0
@@ -34,11 +70,59 @@ DEFAULT_CLEAN_LAYERS = [
 ]
 POST_CLEAN_AUDIT_LAYER = "Layer0"
 POST_CLEAN_AUDIT_LIMIT = 1000
+_IMPORT_WALL_ID_RE = re.compile(
+    r"^(?P<prefix>import_\d+_)?(?P<body>wall_(?P<num>\d+)|.+)$",
+    re.IGNORECASE,
+)
+
+
+def _walls_require_closed_topology(walls: dict[str, Any] | None) -> bool:
+    """Hard topology gate only for CAD-scale / import-provenance shells."""
+    if not isinstance(walls, dict) or not walls:
+        return False
+    for wall in walls.values():
+        if not isinstance(wall, dict):
+            continue
+        source = wall.get("source")
+        if isinstance(source, dict) and source.get("import_id"):
+            return True
+        source_id = str(wall.get("source_id") or "")
+        if source_id.startswith("import_"):
+            return True
+        wall_id_hint = str(wall.get("id") or "")
+        if wall_id_hint.startswith("import_") or source_id.startswith("import"):
+            return True
+    return len(walls) >= 4
 
 
 def utc_now() -> str:
     """Return an ISO8601 UTC timestamp."""
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def wall_outliner_name(wall_id: str, wall: dict[str, Any] | None = None) -> str:
+    """Human Outliner label without useless import_001_ prefix.
+
+    ``import_001_wall_087`` → ``墙_087``; explicit wall['name'] wins when set
+    and not itself an import-prefixed id.
+    """
+    if isinstance(wall, dict):
+        explicit = wall.get("name")
+        if isinstance(explicit, str) and explicit.strip():
+            explicit = explicit.strip()
+            if not re.match(r"^import_\d+_", explicit, re.I):
+                return explicit
+    text = str(wall_id or "").strip()
+    match = _IMPORT_WALL_ID_RE.match(text)
+    if match:
+        body = match.group("body")
+        num = match.group("num")
+        if num:
+            return f"墙_{num}"
+        if body.lower().startswith("wall_"):
+            return f"墙_{body.split('_', 1)[-1]}"
+        return body
+    return text or "墙"
 
 
 def _xyz(value: Any, field_name: str) -> list[float]:
@@ -280,11 +364,13 @@ def bridge_operations_for_space(
     if height <= 0:
         raise ValueError(f"{space_id}.bounds height must be positive.")
 
+    # Outer rectangle path + inner alignment; S/N own corners, E/W butt between them.
+    t = float(wall_thickness)
     walls = [
         ("south", [min_x, min_y, min_z], [max_x, min_y, min_z]),
-        ("east", [max_x, min_y, min_z], [max_x, max_y, min_z]),
+        ("east", [max_x, min_y + t, min_z], [max_x, max_y - t, min_z]),
         ("north", [max_x, max_y, min_z], [min_x, max_y, min_z]),
-        ("west", [min_x, max_y, min_z], [min_x, min_y, min_z]),
+        ("west", [min_x, max_y - t, min_z], [min_x, min_y + t, min_z]),
     ]
     side_names = {
         "south": "南墙",
@@ -292,6 +378,7 @@ def bridge_operations_for_space(
         "north": "北墙",
         "west": "西墙",
     }
+    # Space-derived walls still get Toolman ids so idempotent create/cleanup works.
     return [
         {
             "operation_id": f"wall_{space_id}_{side}",
@@ -306,6 +393,11 @@ def bridge_operations_for_space(
                 "height": height,
                 "thickness": wall_thickness,
                 "alignment": "inner",
+                "toolman_wall_id": f"{space_id}_{side}",
+                "toolman_source_id": f"{space_id}_{side}",
+                "toolman_generated": True,
+                "unit": "mm",
+                "coordinate_system": "project_world",
             },
             "rollback_on_failure": True,
         }
@@ -351,16 +443,44 @@ def bridge_operations_for_wall(
             opening_intervals,
         )
         segment_id = wall_id if len(path) == 2 else f"{wall_id}_{index + 1:02d}"
+        base_elevation = float(wall.get("base_elevation", 0) or 0)
+        # Elevate Z by base_elevation so SketchUp receives world-mm coords once.
+        if abs(base_elevation) > 1e-9:
+            segment_start = [
+                segment_start[0],
+                segment_start[1],
+                segment_start[2] + base_elevation,
+            ]
+            segment_end = [
+                segment_end[0],
+                segment_end[1],
+                segment_end[2] + base_elevation,
+            ]
+        display_name = wall_outliner_name(segment_id, wall)
         payload = {
             "wall_id": wall_id,
             "wall_segment_id": segment_id,
-            "name": wall.get("name") or segment_id,
+            "name": display_name,
+            "entity_name": display_name,
             "start": segment_start,
             "end": segment_end,
             "height": height,
             "thickness": thickness,
             "alignment": wall.get("alignment", "inner"),
             "layer": wall.get("layer", "Walls"),
+            "source_id": wall.get("source_id", wall_id),
+            "generation_id": wall.get("generation_id"),
+            "geometry_hash": wall.get("geometry_hash"),
+            "toolman_wall_id": segment_id,
+            "toolman_source_id": wall.get("source_id", wall_id),
+            "toolman_generation_id": wall.get("generation_id"),
+            "toolman_geometry_hash": wall.get("geometry_hash"),
+            "toolman_generated": True,
+            "unit": wall.get("unit", "mm"),
+            "coordinate_system": wall.get(
+                "coordinate_system", "project_world"
+            ),
+            "base_elevation": base_elevation,
         }
         if segment_openings:
             payload["openings"] = segment_openings
@@ -490,10 +610,25 @@ def build_project_execution_plan(
     include_components: bool = True,
     include_lighting: bool = True,
     include_scene_info: bool = True,
+    hydrate_from_source_interpretation: bool = True,
 ) -> dict[str, Any]:
-    """Build a deterministic bridge operation trace from current project truth."""
+    """Build a deterministic bridge operation trace from current project truth.
+
+    ``hydrate_from_source_interpretation`` must stay True for CAD confirm→落模.
+    Rectangular-room macros set it False so a leftover source_interpretation
+    cannot replace a simple room shell with the whole floorplan.
+    """
     root = Path(project_path).expanduser().resolve()
     design_model_path = find_design_model_path(root)
+    if not design_model_path.is_file():
+        # Confirm→execute may run before import; create an empty truth file so
+        # prefer_richer_import_walls can hydrate walls from source_interpretation.
+        design_model_path.parent.mkdir(parents=True, exist_ok=True)
+        empty = create_empty_template(root.name)
+        design_model_path.write_text(
+            json.dumps(empty, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     design_model, model_errors = load_design_model(str(design_model_path))
     if model_errors or design_model is None:
         raise ValueError("; ".join(model_errors))
@@ -509,11 +644,269 @@ def build_project_execution_plan(
     skipped_instances: list[dict[str, str]] = []
     walls = design_model.get("walls", {})
     openings = design_model.get("openings", {})
+    generation_id = str(uuid.uuid4())
+    geometry_qa: dict[str, Any] | None = None
+    if isinstance(walls, dict) and hydrate_from_source_interpretation:
+        raw_wall_count = len(walls)
+        walls = prefer_richer_import_walls(root, walls)
+        openings = openings if isinstance(openings, dict) else {}
+        openings = prefer_richer_import_openings(root, openings, walls)
+        walls, openings = normalize_imported_wall_layout(walls, openings)
+        # Always collapse CAD double-lines / layered parallels (normalize may
+        # early-return the raw sheet when cluster heuristics fail).
+        walls = collapse_and_cull_walls(walls)
+        # Also align non-import / early-return walls that skipped normalize butt pass.
+        walls = align_orthogonal_wall_butts_stable(walls)
+        openings = openings if isinstance(openings, dict) else {}
+        walls, openings = drop_thickness_spanning_stubs(walls, openings)
+        walls, openings = dedupe_parallel_wall_solids(walls, openings)
+        # Wall ids change across collapse/cull — reattach SI openings by geometry.
+        prior_si_walls: dict[str, Any] = {}
+        for candidate in (
+            root / "scripts" / "su_phases" / "source_interpretation.json",
+        ):
+            if candidate.is_file():
+                try:
+                    prior_si_walls = walls_from_interpretation_document(
+                        json.loads(candidate.read_text(encoding="utf-8"))
+                    )
+                except (OSError, json.JSONDecodeError, TypeError):
+                    prior_si_walls = {}
+                break
+        openings = rehost_openings_to_nearest_walls(
+            openings if isinstance(openings, dict) else {},
+            walls,
+            prior_walls=prior_si_walls,
+        )
+        for wall_id in list(walls.keys()):
+            try:
+                enrich_wall_standard_fields(
+                    wall_id,
+                    walls[wall_id],
+                    generation_id=generation_id,
+                )
+            except Exception as error:
+                skipped_instances.append(
+                    {
+                        "kind": "wall",
+                        "id": wall_id,
+                        "reason": f"invalid wall fields: {error}",
+                    }
+                )
+                walls.pop(wall_id, None)
+        # Persist the geometry that will actually be replayed. Previously the
+        # richer/normalized walls lived only in memory, so design_model.json
+        # stayed a 4-wall coarse shell while SketchUp showed 100+ walls.
+        design_model["walls"] = walls
+        design_model["openings"] = openings if isinstance(openings, dict) else {}
+        spaces = design_model.get("spaces", {})
+        if isinstance(spaces, dict) and spaces:
+            design_model["spaces"] = fit_import_spaces_to_walls(spaces, walls)
+
+        # Authority contract: SI/walls are candidates until topology validates.
+        topology = rebuild_floorplan_topology(
+            walls,
+            openings if isinstance(openings, dict) else {},
+            existing_spaces=spaces if isinstance(spaces, dict) else {},
+        )
+        apply_topology_to_design_model(design_model, topology, merge_spaces=True)
+        # CAD full落模: require metadata.topology.status == validated.
+        require_closed = _walls_require_closed_topology(walls)
+        topology_qa = assess_topology_qa(
+            topology,
+            require_authority_validated=require_closed,
+        )
+        geometry_qa = assess_wall_geometry(walls, raw_count=raw_wall_count)
+        geometry_qa = dict(geometry_qa)
+        geometry_qa["topology"] = topology_qa
+        # Sparse unit fixtures / partial edits keep topology as advisory metadata.
+        # CAD sheets that cannot yet close rooms: wall-only fallback (no invented
+        # space shells) instead of blocking all落模 — still hard-block openings QA
+        # and structural wall A/B failures.
+        wall_only_fallback = False
+        if require_closed and not topology_qa.get("passed", True):
+            blocker_relations = {
+                str(b.get("relation") or "")
+                for b in (topology_qa.get("hard_blockers") or [])
+            }
+            structural_miss = blocker_relations <= {
+                "no_closed_faces",
+                "faces_too_small_vs_extent",
+                "insufficient_edges",
+                "unhosted_opening",
+            }
+            if structural_miss and geometry_qa.get("passed", True):
+                wall_only_fallback = True
+                geometry_qa["topology_fallback"] = "wall_only"
+                # Drop openings that never rehosted — wall shell can still落模.
+                if "unhosted_opening" in blocker_relations:
+                    opens_now = design_model.get("openings")
+                    if isinstance(opens_now, dict):
+                        design_model["openings"] = {
+                            oid: op
+                            for oid, op in opens_now.items()
+                            if isinstance(op, dict) and op.get("host_wall") in walls
+                        }
+                        openings = design_model["openings"]
+                # Drop junk topology spaces so they never drive dual shells.
+                spaces_now = design_model.get("spaces")
+                if isinstance(spaces_now, dict):
+                    design_model["spaces"] = {
+                        sid: space
+                        for sid, space in spaces_now.items()
+                        if not (
+                            isinstance(space, dict)
+                            and (
+                                str(sid).startswith("space_")
+                                or (
+                                    isinstance(space.get("source"), dict)
+                                    and space["source"].get("generator")
+                                    == "floorplan_topology"
+                                )
+                            )
+                        )
+                    }
+            else:
+                geometry_qa["passed"] = False
+                geometry_qa["status"] = str(
+                    topology_qa.get("status") or "topology_qa_failed"
+                )
+                merged_blockers = list(geometry_qa.get("blockers") or [])
+                for blocker in topology_qa.get("hard_blockers") or []:
+                    merged_blockers.append(
+                        {
+                            "level": "B",
+                            "relation": blocker.get("relation", "topology"),
+                            "wall_ids": [],
+                            "detail": blocker.get("detail", "topology failed"),
+                        }
+                    )
+                geometry_qa["blockers"] = merged_blockers
+                geometry_qa["findings"] = merged_blockers
+
+        design_model.setdefault("metadata", {})
+        design_model["metadata"]["generation_id"] = generation_id
+        design_model["metadata"]["authority"] = {
+            "design_model": "authoritative_geometry",
+            "source_interpretation": "candidate_only",
+            "topology_gate": (
+                "wall_only_fallback"
+                if wall_only_fallback
+                else ("validated_required" if require_closed else "advisory")
+            ),
+            "updated_at": utc_now(),
+        }
+        design_model["metadata"]["wall_layout_prepared"] = {
+            "status": "prepared",
+            "wall_count": len(walls) if isinstance(walls, dict) else 0,
+            "opening_count": len(design_model["openings"]),
+            "source": "prefer_richer_import_walls+normalize+topology",
+            "generation_id": generation_id,
+            "updated_at": utc_now(),
+        }
+        design_model["metadata"]["geometry_qa"] = {
+            "status": geometry_qa["status"],
+            "passed": geometry_qa["passed"],
+            "raw_count": geometry_qa["raw_count"],
+            "normalized_count": geometry_qa["normalized_count"],
+            "A_dup": geometry_qa["A_dup"],
+            "B_bad_overlap": geometry_qa["B_bad_overlap"],
+            "C_junction": geometry_qa["C_junction"],
+            "coord_anomaly": geometry_qa["coord_anomaly"],
+            "centerline_intersections": geometry_qa.get(
+                "centerline_intersections", 0
+            ),
+            "junction_pairs": geometry_qa.get("junction_pairs", 0),
+            "raw_solid_overlap_pairs": geometry_qa.get(
+                "raw_solid_overlap_pairs", 0
+            ),
+            "resolved_junction_pairs": geometry_qa.get(
+                "resolved_junction_pairs", 0
+            ),
+            "unresolved_overlap_pairs": geometry_qa.get(
+                "unresolved_overlap_pairs", 0
+            ),
+            "blocker_count": len(geometry_qa.get("blockers") or []),
+            "topology": {
+                "status": topology_qa.get("status"),
+                "passed": topology_qa.get("passed"),
+                "face_count": topology_qa.get("face_count", 0),
+                "unhosted_openings": topology_qa.get("unhosted_openings", 0),
+            },
+            "updated_at": utc_now(),
+        }
+        # Stage ledger after wall prepare.
+        design_model["metadata"].setdefault("execution_stages", {})["walls"] = {
+            "status": "prepared",
+            "wall_count": len(walls) if isinstance(walls, dict) else 0,
+            "updated_at": utc_now(),
+        }
+        design_model["metadata"]["execution_stages"]["openings"] = {
+            "status": (
+                "incomplete"
+                if int(topology.get("unhosted_openings") or 0) > 0
+                else "prepared"
+            ),
+            "opening_count": len(design_model.get("openings") or {}),
+            "unhosted_openings": topology.get("unhosted_openings", 0),
+            "updated_at": utc_now(),
+        }
+        if include_components:
+            components = design_model.get("components")
+            furniture_qa = assess_furniture_clearance(
+                components if isinstance(components, dict) else {},
+                design_model.get("spaces")
+                if isinstance(design_model.get("spaces"), dict)
+                else {},
+            )
+            design_model["metadata"]["furniture_clearance_qa"] = furniture_qa
+            design_model["metadata"]["execution_stages"]["furniture"] = {
+                "status": furniture_qa.get("status"),
+                "passed": furniture_qa.get("passed"),
+                "checked": furniture_qa.get("checked", 0),
+                "updated_at": utc_now(),
+            }
+            # L3/L4: CAD shells soft-fail when furniture is outside rooms or
+            # pairwise clearance is below semantic minimum.
+            if (
+                require_closed
+                and furniture_qa.get("checked", 0) > 0
+                and not furniture_qa.get("passed", True)
+            ):
+                geometry_qa["passed"] = False
+                if geometry_qa.get("status") in {None, "passed", "ok"}:
+                    geometry_qa["status"] = "furniture_clearance_failed"
+                merged_blockers = list(geometry_qa.get("blockers") or [])
+                for blocker in furniture_qa.get("blockers") or []:
+                    merged_blockers.append(
+                        {
+                            "level": "C",
+                            "relation": blocker.get(
+                                "relation", "furniture_clearance"
+                            ),
+                            "wall_ids": [],
+                            "detail": blocker.get("detail", "furniture QA failed"),
+                        }
+                    )
+                geometry_qa["blockers"] = merged_blockers
+                geometry_qa["findings"] = merged_blockers
+                geometry_qa["furniture"] = furniture_qa
 
     if include_spaces:
+        # CAD import walls already define the shell — never also expand topology
+        # footprints into duplicate space_* walls (was inventing 0.18㎡ shells).
+        has_explicit_cad_walls = _walls_require_closed_topology(
+            walls if isinstance(walls, dict) else {}
+        )
         for space_id in sorted(design_model.get("spaces", {})):
             space = design_model["spaces"][space_id]
             if space_import_has_explicit_walls(space, walls):
+                continue
+            source = space.get("source") if isinstance(space, dict) else None
+            if has_explicit_cad_walls and isinstance(source, dict):
+                if source.get("generator") == "floorplan_topology":
+                    continue
+            if has_explicit_cad_walls and str(space_id).startswith("space_"):
                 continue
             try:
                 operations.extend(
@@ -652,7 +1045,34 @@ def build_project_execution_plan(
             }
         )
 
-    return {
+    # Stamp generation_id onto every wall create so Ruby attributes stay consistent
+    # even for space-derived walls that never lived in design_model.walls.
+    for operation in operations:
+        if operation.get("operation_type") not in {
+            "create_wall",
+            "create_wall_with_openings",
+        }:
+            continue
+        payload = operation.setdefault("payload", {})
+        payload.setdefault("generation_id", generation_id)
+        payload.setdefault("toolman_generation_id", generation_id)
+        payload.setdefault("toolman_generated", True)
+        if not payload.get("geometry_hash") and not payload.get(
+            "toolman_geometry_hash"
+        ):
+            # Deterministic hash for space-derived walls from payload geometry.
+            synthetic = {
+                "path": [payload.get("start"), payload.get("end")],
+                "height": payload.get("height"),
+                "thickness": payload.get("thickness"),
+                "alignment": payload.get("alignment", "inner"),
+                "base_elevation": payload.get("base_elevation", 0),
+            }
+            geo_hash = geometry_hash_for_wall(synthetic)
+            payload["geometry_hash"] = geo_hash
+            payload["toolman_geometry_hash"] = geo_hash
+
+    result: dict[str, Any] = {
         "project_path": str(root),
         "design_model_path": str(design_model_path),
         "project_name": design_model.get("project_name"),
@@ -661,7 +1081,11 @@ def build_project_execution_plan(
         "skipped_instances": skipped_instances,
         "bridge_operations": operations,
         "design_model": design_model,
+        "generation_id": generation_id,
     }
+    if geometry_qa is not None:
+        result["geometry_qa"] = geometry_qa
+    return result
 
 
 def cleanup_operation(
@@ -669,20 +1093,45 @@ def cleanup_operation(
     layer_names: list[str] | None = None,
     tag: str | None = None,
     clean_scope: str = "managed",
+    toolman_generated: bool | None = None,
+    generation_id: str | None = None,
+    keep_generation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Build a bridge cleanup operation for managed SketchUp entities."""
-    if clean_scope not in {"managed", "all"}:
-        raise ValueError("clean_scope must be 'managed' or 'all'.")
+    """Build a bridge cleanup operation for managed SketchUp entities.
+
+    When clean_scope is managed, prefer deleting Toolman-generated walls so
+    user-authored entities on Layer0 are preserved. generation_id deletes only
+    that generation (rollback); keep_generation_id deletes other generations.
+    """
+    if clean_scope not in {"managed", "all", "toolman", "generation"}:
+        raise ValueError(
+            "clean_scope must be 'managed', 'all', 'toolman', or 'generation'."
+        )
+    use_toolman = toolman_generated
+    if use_toolman is None:
+        use_toolman = clean_scope in {"managed", "toolman", "generation"}
+    # managed/toolman: clear Toolman attrs AND AI layers so pre-attribute legacy
+    # walls cannot stack as same-named Outliner duplicates on replay.
+    if clean_scope == "all":
+        clean_layers = None
+    elif clean_scope == "generation":
+        clean_layers = None
+    else:
+        clean_layers = layer_names or DEFAULT_CLEAN_LAYERS
+    payload: dict[str, Any] = {
+        "layer_names": clean_layers,
+        "tag": tag,
+        "all_entities": clean_scope == "all",
+        "toolman_generated": bool(use_toolman) and clean_scope != "all",
+    }
+    if generation_id:
+        payload["generation_id"] = generation_id
+    if keep_generation_id:
+        payload["keep_generation_id"] = keep_generation_id
     return {
         "operation_id": "cleanup_before_project_execution",
         "operation_type": "cleanup_model",
-        "payload": {
-            "layer_names": (
-                None if clean_scope == "all" else (layer_names or DEFAULT_CLEAN_LAYERS)
-            ),
-            "tag": tag,
-            "all_entities": clean_scope == "all",
-        },
+        "payload": payload,
         "rollback_on_failure": True,
     }
 
@@ -797,11 +1246,160 @@ def execute_project_clean_scene_audit(
     }
 
 
+def _slim_geometry_qa_for_client(geometry_qa: dict[str, Any] | None) -> dict[str, Any]:
+    """Keep QA payload small enough for agent transcripts (no full wall dumps)."""
+    if not isinstance(geometry_qa, dict):
+        return {}
+    blockers = list(geometry_qa.get("blockers") or [])[:8]
+    wall_logs = list(geometry_qa.get("wall_logs") or [])[:8]
+    return {
+        "status": geometry_qa.get("status"),
+        "passed": geometry_qa.get("passed"),
+        "raw_count": geometry_qa.get("raw_count"),
+        "normalized_count": geometry_qa.get("normalized_count"),
+        "A_dup": geometry_qa.get("A_dup"),
+        "B_bad_overlap": geometry_qa.get("B_bad_overlap"),
+        "C_junction": geometry_qa.get("C_junction"),
+        "coord_anomaly": geometry_qa.get("coord_anomaly"),
+        "blocker_count": len(geometry_qa.get("blockers") or []),
+        "blockers": blockers,
+        "wall_logs": wall_logs,
+    }
+
+
+def _slim_cleanup_for_client(cleanup: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(cleanup, dict):
+        return cleanup
+    info = {}
+    results = cleanup.get("results") or []
+    if results and isinstance(results[0], dict):
+        payload = ((results[0].get("request") or {}).get("params") or {}).get(
+            "payload"
+        ) or {}
+        result_body = results[0].get("result") or {}
+        cleanup_info = result_body.get("cleanup_info") or {}
+        info = {
+            "deleted_count": cleanup_info.get("deleted_count"),
+            "toolman_generated": payload.get("toolman_generated"),
+            "layer_names": payload.get("layer_names"),
+        }
+    return {
+        "status": cleanup.get("status"),
+        "cleanup_info": info,
+    }
+
+
+def public_plan_result(plan: dict[str, Any]) -> dict[str, Any]:
+    """Agent/MCP-facing plan payload — counts only, no full walls/ops dump."""
+    ops = plan.get("bridge_operations") or []
+    op_types: dict[str, int] = {}
+    for operation in ops:
+        if not isinstance(operation, dict):
+            continue
+        key = str(operation.get("operation_type") or "unknown")
+        op_types[key] = op_types.get(key, 0) + 1
+    return {
+        "project_path": plan.get("project_path"),
+        "design_model_path": plan.get("design_model_path"),
+        "project_name": plan.get("project_name"),
+        "generation_id": plan.get("generation_id"),
+        "operation_count": plan.get("operation_count") or len(ops),
+        "operation_types": op_types,
+        "skipped_count": plan.get("skipped_count"),
+        "skipped_instances": list(plan.get("skipped_instances") or [])[:20],
+        "geometry_qa": _slim_geometry_qa_for_client(plan.get("geometry_qa")),
+    }
+
+
+def public_execution_result(plan: dict[str, Any]) -> dict[str, Any]:
+    """Agent/MCP-facing execute payload — never echo full design_model or ops."""
+    return {
+        "status": plan.get("status"),
+        "reason": plan.get("reason"),
+        "generation_id": plan.get("generation_id"),
+        "project_path": plan.get("project_path"),
+        "design_model_path": plan.get("design_model_path"),
+        "project_name": plan.get("project_name"),
+        "operation_count": plan.get("operation_count")
+        or len(plan.get("bridge_operations") or []),
+        "skipped_count": plan.get("skipped_count"),
+        "skipped_instances": list(plan.get("skipped_instances") or [])[:20],
+        "execution_qa": plan.get("execution_qa"),
+        "geometry_qa": _slim_geometry_qa_for_client(plan.get("geometry_qa")),
+        "preparation_sync": plan.get("preparation_sync"),
+        "pre_execution_cleanup": _slim_cleanup_for_client(
+            plan.get("pre_execution_cleanup")
+        ),
+        "execution_sync": plan.get("execution_sync"),
+        "generation_rollback": _slim_cleanup_for_client(
+            plan.get("generation_rollback")
+        )
+        if plan.get("generation_rollback")
+        else None,
+        "post_execution_audit": plan.get("post_execution_audit"),
+        "component_execution_metrics": (
+            (plan.get("design_model") or {})
+            .get("metadata", {})
+            .get("component_execution_metrics")
+        ),
+        "execution_stages": (
+            (plan.get("design_model") or {}).get("metadata", {}).get("execution_stages")
+        ),
+    }
+
+
+def _summarize_wall_execution(
+    execution_report: dict[str, Any] | None,
+    geometry_qa: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Build execution_qa counters from bridge results + pre-bridge QA."""
+    created = 0
+    updated = 0
+    skipped_dup = 0
+    failed = 0
+    results = (execution_report or {}).get("results") or []
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        op_type = result.get("operation_type")
+        if op_type not in {"create_wall", "create_wall_with_openings"}:
+            continue
+        if not result.get("ok", False):
+            failed += 1
+            continue
+        payload = _query_result_payload(result)
+        action = payload.get("idempotent_action") or payload.get("create_action")
+        if action == "skipped":
+            skipped_dup += 1
+        elif action == "updated":
+            updated += 1
+        else:
+            created += 1
+
+    qa = geometry_qa or {}
+    return {
+        "raw_count": qa.get("raw_count", 0),
+        "normalized_count": qa.get("normalized_count", 0),
+        "created": created,
+        "updated": updated,
+        "skipped_dup": skipped_dup,
+        "failed": failed,
+        "A_dup": qa.get("A_dup", 0),
+        "B_bad_overlap": qa.get("B_bad_overlap", 0),
+        "C_junction": qa.get("C_junction", 0),
+        "coord_anomaly": qa.get("coord_anomaly", 0),
+        "geometry_qa_status": qa.get("status"),
+        "updated_at": utc_now(),
+    }
+
+
 def execute_project_cleanup(
     *,
     layer_names: list[str] | None = None,
     tag: str | None = None,
     clean_scope: str = "managed",
+    generation_id: str | None = None,
+    keep_generation_id: str | None = None,
     stop_on_error: bool = True,
     execute_fn: Callable[..., dict[str, Any]] = execute_bridge_operations,
 ) -> dict[str, Any]:
@@ -812,6 +1410,8 @@ def execute_project_cleanup(
                 layer_names=layer_names,
                 tag=tag,
                 clean_scope=clean_scope,
+                generation_id=generation_id,
+                keep_generation_id=keep_generation_id,
             )
         ],
         stop_on_error=stop_on_error,
@@ -833,6 +1433,7 @@ def execute_project_execution_plan(
     include_components: bool = True,
     include_lighting: bool = True,
     include_scene_info: bool = True,
+    hydrate_from_source_interpretation: bool = True,
     execute_fn: Callable[..., dict[str, Any]] = execute_bridge_operations,
 ) -> dict[str, Any]:
     """Execute the current project truth and sync successful bridge feedback."""
@@ -844,32 +1445,93 @@ def execute_project_execution_plan(
         include_components=include_components,
         include_lighting=include_lighting,
         include_scene_info=include_scene_info,
+        hydrate_from_source_interpretation=hydrate_from_source_interpretation,
     )
-    if plan["skipped_instances"] and not allow_partial:
-        return {
-            **plan,
-            "status": "not_executed",
-            "reason": (
-                "Project execution plan has skipped instances. Pass "
-                "allow_partial=True to execute only planned operations."
-            ),
+    generation_id = plan.get("generation_id")
+    geometry_qa = plan.get("geometry_qa")
+    # Write richer/normalized walls to disk before bridge replay so
+    # design_model.json matches what SketchUp will receive.
+    prepared = (plan.get("design_model") or {}).get("metadata", {}).get("wall_layout_prepared")
+    if prepared:
+        saved_prep, prep_errors = save_design_model(
+            plan["design_model_path"],
+            plan["design_model"],
+        )
+        plan["preparation_sync"] = {"saved": saved_prep, "errors": prep_errors}
+
+    if geometry_qa is not None and not geometry_qa.get("passed", True):
+        execution_qa = _summarize_wall_execution(None, geometry_qa)
+        plan["execution_qa"] = execution_qa
+        meta = plan.setdefault("design_model", {}).setdefault("metadata", {})
+        meta["execution_qa"] = execution_qa
+        stages = meta.setdefault("execution_stages", {})
+        qa_status = str(geometry_qa.get("status") or "geometry_qa_failed")
+        failed_stage = "topology"
+        if "furniture" in qa_status:
+            failed_stage = "furniture"
+        elif "opening" in qa_status:
+            failed_stage = "openings"
+        elif "geometry" in qa_status:
+            failed_stage = "walls"
+        stages["execute"] = {
+            "status": "blocked_by_qa",
+            "failed_stage": failed_stage,
+            "qa_status": qa_status,
+            "updated_at": utc_now(),
         }
+        stages["rollback"] = {
+            "status": "not_required",
+            "policy": f"fix_{failed_stage}_then_retry_execute",
+            "generation_id": generation_id,
+            "updated_at": utc_now(),
+        }
+        # Persist counters on disk; do not echo full design_model to the agent.
+        save_design_model(plan["design_model_path"], plan["design_model"])
+        logger.warning(
+            "geometry_qa_failed generation_id=%s A=%s B=%s blockers=%s",
+            generation_id,
+            geometry_qa.get("A_dup"),
+            geometry_qa.get("B_bad_overlap"),
+            len(geometry_qa.get("blockers") or []),
+        )
+        plan["status"] = qa_status if qa_status.endswith("_failed") else "geometry_qa_failed"
+        topo = geometry_qa.get("topology") if isinstance(geometry_qa.get("topology"), dict) else {}
+        plan["reason"] = (
+            "Wall/topology QA failed before bridge execution. "
+            f"A_dup={geometry_qa.get('A_dup', 0)} "
+            f"B_bad_overlap={geometry_qa.get('B_bad_overlap', 0)} "
+            f"faces={topo.get('face_count', '?')}."
+        )
+        return public_execution_result(plan)
+
+    if plan["skipped_instances"] and not allow_partial:
+        plan["status"] = "not_executed"
+        plan["reason"] = (
+            "Project execution plan has skipped instances. Pass "
+            "allow_partial=True to execute only planned operations."
+        )
+        return public_execution_result(plan)
 
     if clean_before_execute:
+        # Prefer Toolman-attribute cleanup so user handmade objects survive.
+        effective_scope = clean_scope
+        if clean_scope == "managed":
+            effective_scope = "toolman"
         cleanup_report = execute_project_cleanup(
             layer_names=clean_layer_names,
             tag=clean_tag,
-            clean_scope=clean_scope,
+            clean_scope=effective_scope,
+            keep_generation_id=None,
             stop_on_error=True,
             execute_fn=execute_fn,
         )
         plan["pre_execution_cleanup"] = cleanup_report
         if cleanup_report.get("status") != "success":
-            return {
-                **plan,
-                "status": "cleanup_failed",
-                "reason": "Pre-execution cleanup failed; project truth was not replayed.",
-            }
+            plan["status"] = "cleanup_failed"
+            plan["reason"] = (
+                "Pre-execution cleanup failed; project truth was not replayed."
+            )
+            return public_execution_result(plan)
 
     execution_report = execute_fn(
         plan["bridge_operations"],
@@ -877,34 +1539,124 @@ def execute_project_execution_plan(
     )
     plan["execution_report"] = execution_report
     plan["status"] = execution_report.get("status")
+    execution_qa = _summarize_wall_execution(execution_report, geometry_qa)
+    plan["execution_qa"] = execution_qa
 
-    if execution_report.get("status") == "success":
-        if clean_before_execute and clean_scope == "all":
-            audit_report = execute_project_clean_scene_audit(execute_fn=execute_fn)
-            plan["post_execution_audit"] = audit_report
-            if audit_report["status"] != "passed":
-                plan["status"] = "post_execution_audit_failed"
-                plan["reason"] = audit_report["summary"].get("reason")
-                return plan
-
-        sync_report = sync_execution_report_to_design_model(
-            plan["design_model"],
-            execution_report,
-        )
-        plan["design_model"].setdefault("metadata", {})
-        plan["design_model"]["metadata"]["execution_sync"] = {
-            "status": "synced",
-            "source": "execute_project_execution_plan",
+    if execution_report.get("status") != "success":
+        # Roll back this generation's half-built Toolman entities; stage ledger
+        # records which phase to retry after cleanup.
+        rollback_report: dict[str, Any] | None = None
+        if generation_id:
+            rollback_report = execute_project_cleanup(
+                clean_scope="generation",
+                generation_id=generation_id,
+                stop_on_error=False,
+                execute_fn=execute_fn,
+            )
+            plan["generation_rollback"] = rollback_report
+        # Surface first bridge error so soft-fail is not just "failed · A=0 B=0 C=N".
+        fail_reasons: list[str] = []
+        for result in execution_report.get("results") or []:
+            if not isinstance(result, dict) or result.get("ok"):
+                continue
+            payload = _query_result_payload(result)
+            response = result.get("response")
+            response_error = (
+                response.get("error") if isinstance(response, dict) else None
+            )
+            detail = (
+                payload.get("error")
+                or payload.get("message")
+                or result.get("error")
+                or response_error
+            )
+            op_type = result.get("operation_type") or "operation"
+            fail_reasons.append(
+                f"{op_type}: {detail}" if detail else f"{op_type} failed"
+            )
+            if len(fail_reasons) >= 3:
+                break
+        if fail_reasons:
+            plan["reason"] = "; ".join(fail_reasons)
+            plan["error"] = fail_reasons[0]
+        meta = plan["design_model"].setdefault("metadata", {})
+        meta["execution_qa"] = execution_qa
+        stages = meta.setdefault("execution_stages", {})
+        stages["execute"] = {
+            "status": "failed",
+            "failed_stage": "bridge",
+            "bridge_errors": fail_reasons[:5],
             "updated_at": utc_now(),
-            "operation_count": execution_report.get("executed_count", 0),
         }
-        design_model_path = find_design_model_path(project_path)
-        saved, save_errors = save_design_model(
-            str(design_model_path),
-            plan["design_model"],
+        stages["rollback"] = {
+            "status": (rollback_report or {}).get("status", "skipped"),
+            "policy": "retry_from_walls",
+            "scope": "generation",
+            "generation_id": generation_id,
+            "updated_at": utc_now(),
+        }
+        meta["component_execution_metrics"] = summarize_component_execution_metrics(
+            operations=plan.get("bridge_operations"),
+            skipped_instances=plan.get("skipped_instances"),
+            execution_report=execution_report,
         )
-        sync_report["saved"] = saved
-        sync_report["errors"] = save_errors
-        plan["execution_sync"] = sync_report
+        save_design_model(plan["design_model_path"], plan["design_model"])
+        return public_execution_result(plan)
 
-    return plan
+    if clean_before_execute and clean_scope == "all":
+        audit_report = execute_project_clean_scene_audit(execute_fn=execute_fn)
+        plan["post_execution_audit"] = audit_report
+        if audit_report["status"] != "passed":
+            if generation_id:
+                rollback_report = execute_project_cleanup(
+                    clean_scope="generation",
+                    generation_id=generation_id,
+                    stop_on_error=False,
+                    execute_fn=execute_fn,
+                )
+                plan["generation_rollback"] = rollback_report
+            plan["status"] = "post_execution_audit_failed"
+            plan["reason"] = audit_report["summary"].get("reason")
+            plan["design_model"].setdefault("metadata", {})[
+                "execution_qa"
+            ] = execution_qa
+            save_design_model(plan["design_model_path"], plan["design_model"])
+            return public_execution_result(plan)
+
+    sync_report = sync_execution_report_to_design_model(
+        plan["design_model"],
+        execution_report,
+    )
+    plan["design_model"].setdefault("metadata", {})
+    plan["design_model"]["metadata"]["execution_sync"] = {
+        "status": "synced",
+        "source": "execute_project_execution_plan",
+        "updated_at": utc_now(),
+        "operation_count": execution_report.get("executed_count", 0),
+        "generation_id": generation_id,
+    }
+    plan["design_model"]["metadata"]["execution_qa"] = execution_qa
+    plan["design_model"]["metadata"].setdefault("execution_stages", {})[
+        "execute"
+    ] = {
+        "status": "success",
+        "updated_at": utc_now(),
+        "generation_id": generation_id,
+    }
+    plan["design_model"]["metadata"]["component_execution_metrics"] = (
+        summarize_component_execution_metrics(
+            operations=plan.get("bridge_operations"),
+            skipped_instances=plan.get("skipped_instances"),
+            execution_report=execution_report,
+        )
+    )
+    design_model_path = find_design_model_path(project_path)
+    saved, save_errors = save_design_model(
+        str(design_model_path),
+        plan["design_model"],
+    )
+    sync_report["saved"] = saved
+    sync_report["errors"] = save_errors
+    plan["execution_sync"] = sync_report
+
+    return public_execution_result(plan)

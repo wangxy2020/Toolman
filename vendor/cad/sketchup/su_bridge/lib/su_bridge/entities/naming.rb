@@ -1,11 +1,15 @@
 # frozen_string_literal: true
 
+require "securerandom"
+
 module SuBridge
   module Entities
     # Shared Outliner naming for groups created by builders.
     #
     # Chinese SketchUp often shows「组」when both instance name and definition
-    # name are blank. Set both whenever possible.
+    # name are blank. Set instance name to the human label; keep definition
+    # names unique (SketchUp requires unique definition names — reusing
+    # 「Room_北墙」for two groups makes Outliner look like duplicates / wrong type).
     module Naming
       SIDE_LABELS = {
         "south" => "南墙",
@@ -34,16 +38,25 @@ module SuBridge
         label = resolve_label(options, default_prefix)
         group.name = label
 
-        # Outliner in many locales falls back to definition name /「组」.
+        # Definition name must be unique and must NOT repeat the instance label,
+        # otherwise Chinese SketchUp Outliner looks like the same model twice.
         if group.respond_to?(:definition)
           definition = group.definition
           if definition && definition.respond_to?(:name=)
+            entity_id = if group.respond_to?(:entityID)
+                          group.entityID
+                        else
+                          options["entity_id"]
+                        end
+            unique = "TM_##{entity_id || Time.now.to_i}_#{SecureRandom.hex(2)}"
             begin
-              definition.name = label if definition.name.to_s.strip.empty? || definition.name.to_s == label
-              # Always try to align definition name for clarity in Outliner.
-              definition.name = label
+              definition.name = unique
             rescue ArgumentError, RuntimeError
-              # Definition names must be unique — keep instance name at least.
+              begin
+                definition.name = "TM_##{Time.now.to_f}"
+              rescue ArgumentError, RuntimeError
+                # Keep instance name; definition stays engine-assigned.
+              end
             end
           end
         end
@@ -54,17 +67,23 @@ module SuBridge
       def resolve_label(options, default_prefix)
         options ||= {}
 
+        # Prefer explicit leaf labels. Never let wall_id outrank opening labels.
         explicit =
           options["name"] ||
           options["entity_name"] ||
-          options["wall_id"] ||
-          options["wall_segment_id"] ||
           options["opening_id"] ||
           options["door_id"] ||
           options["window_id"]
 
-        label = explicit.to_s.strip
+        label = strip_import_prefix(explicit.to_s.strip)
         return label unless label.empty?
+
+        segment = strip_import_prefix(options["wall_segment_id"].to_s.strip)
+        return humanize_wall_id(segment) unless segment.empty?
+
+        # Only for plain walls without a piece/opening label.
+        wall_id = strip_import_prefix(options["wall_id"].to_s.strip)
+        return humanize_wall_id(wall_id) unless wall_id.empty?
 
         space_id = options["space_id"].to_s.strip
         wall_side = options["wall_side"].to_s.strip
@@ -76,6 +95,19 @@ module SuBridge
         prefix = PREFIX_LABELS[default_prefix] || default_prefix
         entity_id = options["entity_id"]
         "#{prefix}_#{entity_id || Time.now.to_i}"
+      end
+
+      def strip_import_prefix(value)
+        value.to_s.sub(/\Aimport_\d+_/i, "")
+      end
+
+      def humanize_wall_id(value)
+        text = strip_import_prefix(value.to_s.strip)
+        return text if text.empty?
+        if text =~ /\Awall_(\d+)\z/i
+          return "墙_#{$1}"
+        end
+        text
       end
     end
   end

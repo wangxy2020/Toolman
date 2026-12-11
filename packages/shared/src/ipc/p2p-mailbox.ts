@@ -63,6 +63,14 @@ export const P2pWorkflowListItemSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
+  /** How the automation knows the task is done (验收/完成标准). */
+  completionCriteria: z.string().optional(),
+  /** Expected outputs / artifacts when the task succeeds. */
+  deliverables: z.string().optional(),
+  /** Hard constraints (scope, tools, safety) for execution. */
+  constraints: z.string().optional(),
+  /** When true, automation may use macOS Computer Use tools for this task. */
+  allowComputerUse: z.boolean().optional(),
   engine: z.string().optional(),
   updatedAt: z.number().int().positive().optional(),
   parentId: z.string().min(1).optional(),
@@ -77,6 +85,10 @@ export const P2pWorkflowUpsertLocalInputSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(128),
   description: z.string().max(512).optional(),
+  completionCriteria: z.string().max(4000).optional(),
+  deliverables: z.string().max(2000).optional(),
+  constraints: z.string().max(2000).optional(),
+  allowComputerUse: z.boolean().optional(),
   engine: z.string().min(1).max(64).optional(),
   parentId: z.string().min(1).max(64).nullable().optional(),
   sessionId: z.string().min(1).max(64).nullable().optional(),

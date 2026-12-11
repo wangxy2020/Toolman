@@ -1,9 +1,9 @@
 import type { Assistant, Provider, Workspace } from '@toolman/shared'
 import { IconSliders } from '../../components/icons'
 import { HeaderIconButton } from '../../components/layout/HeaderIconButton'
-import { CodeEditorSelector } from './CodeEditorSelector'
 import { AssistantNameSelector } from './AssistantNameSelector'
 import { MultiModelSelector } from './MultiModelSelector'
+import { TaskStatusMenu } from './TaskStatusMenu'
 import { WorkspaceFolderSelector } from './WorkspaceFolderSelector'
 import type { CodeEditorId } from './code-editor-options'
 import { useI18n } from '../../i18n/useI18n'
@@ -15,13 +15,15 @@ interface Props {
   selectedModelIds: string[]
   onModelChange: (modelIds: string[]) => void
   onSelectWorkspaceFolder: () => void
-  onCodeEditorChange: (editorId: CodeEditorId) => void
+  /** Kept for API compatibility; code editor entry is temporarily hidden. */
+  onCodeEditorChange?: (editorId: CodeEditorId) => void
   onOpenMessageSettings: () => void
   onOpenAgentSettings: () => void
   messageSettingsOpen?: boolean
   hasConfiguredProvider: boolean
   onOpenSettings: () => void
   groupProxyMode?: boolean
+  sessionId?: string | null
 }
 
 export function ChatHeader({
@@ -31,13 +33,13 @@ export function ChatHeader({
   selectedModelIds,
   onModelChange,
   onSelectWorkspaceFolder,
-  onCodeEditorChange,
   onOpenMessageSettings,
   onOpenAgentSettings,
   messageSettingsOpen = false,
   hasConfiguredProvider,
   onOpenSettings,
   groupProxyMode = false,
+  sessionId = null,
 }: Props) {
   const { t } = useI18n()
   return (
@@ -67,7 +69,7 @@ export function ChatHeader({
           </button>
         )}
 
-        <CodeEditorSelector workspace={workspace} onChange={onCodeEditorChange} />
+        <TaskStatusMenu workspaceId={workspace?.id} sessionId={sessionId} />
         <HeaderIconButton
           label={t('chat.messageSettings')}
           active={messageSettingsOpen}

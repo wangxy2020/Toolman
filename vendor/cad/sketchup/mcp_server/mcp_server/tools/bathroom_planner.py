@@ -322,6 +322,7 @@ def build_bridge_operations(
     """Build a bridge operation trace without connecting to SketchUp."""
     wall_height = ceiling_height
     wall_thickness = 100
+    t = float(wall_thickness)
     operations: list[dict[str, Any]] = [
         {
             "operation_id": "wall_south",
@@ -339,8 +340,8 @@ def build_bridge_operations(
             "operation_id": "wall_east",
             "operation_type": "create_wall",
             "payload": {
-                "start": [width, 0, 0],
-                "end": [width, depth, 0],
+                "start": [width, t, 0],
+                "end": [width, depth - t, 0],
                 "height": wall_height,
                 "thickness": wall_thickness,
                 "alignment": "inner",
@@ -363,8 +364,8 @@ def build_bridge_operations(
             "operation_id": "wall_west",
             "operation_type": "create_wall",
             "payload": {
-                "start": [0, depth, 0],
-                "end": [0, 0, 0],
+                "start": [0, depth - t, 0],
+                "end": [0, t, 0],
                 "height": wall_height,
                 "thickness": wall_thickness,
                 "alignment": "inner",

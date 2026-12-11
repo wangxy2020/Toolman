@@ -111,6 +111,40 @@ export async function appendRuntimeContextHints(
     hints.push(buildAutonomousSystemHint())
   }
 
+  try {
+    const { findWorkflowCriteriaForSession, formatCriteriaForPrompt } = await import(
+      '../task-runtime/workflow-task-criteria'
+    )
+    const criteria = findWorkflowCriteriaForSession(options.sessionId)
+    const formatted = criteria ? formatCriteriaForPrompt(criteria) : null
+    if (formatted) {
+      hints.push(['## 自动化任务验收', formatted, '未满足完成标准前不要声称任务已完成。'].join('\n\n'))
+    }
+  } catch {
+    // optional: workflow store may be unavailable in some test harnesses
+  }
+
+  try {
+    const { resolveComputerUseEnabled } = await import('../computer-use/computer-use-gate')
+    if (
+      resolveComputerUseEnabled({
+        sessionId: options.sessionId,
+        assistantId: options.assistant?.id,
+      })
+    ) {
+      hints.push(
+        [
+          '## 电脑操作（Computer Use）',
+          '你可以使用 computer_screenshot / click / type / key / scroll 操控用户 macOS 桌面。',
+          '流程：先 screenshot 观察，再行动；每次关键 UI 后再次截屏确认。',
+          '需要系统「屏幕录制」与「辅助功能」权限；若工具报错请提示用户去系统设置授权。',
+        ].join('\n'),
+      )
+    }
+  } catch {
+    // optional
+  }
+
   if (!hasInlineAttachment && options.sendOptions?.memoryEnabled && options.runtime.workspaceId) {
     const memories = await listRelevantMemories(options.runtime.workspaceId, options.userText, {
       assistantId: options.runtime.assistantId,

@@ -1,4 +1,4 @@
-import type { TaskPlan, TaskPlanStep, TaskPlanToolStep } from '@toolman/shared'
+import { repairToolArgsJson, type TaskPlan, type TaskPlanStep, type TaskPlanToolStep } from '@toolman/shared'
 import {
   buildDirectoryListingBashTool,
   buildExcelAnalysisBashTool,
@@ -73,12 +73,9 @@ function extractDirectoryPath(step: TaskPlanStep): string {
 }
 
 function normalizeToolArgsJson(tool: TaskPlanToolStep): TaskPlanToolStep {
-  const argsJson = tool.argsJson?.trim() || '{}'
-  try {
-    JSON.parse(argsJson)
-    return { toolName: tool.toolName.trim(), argsJson }
-  } catch {
-    return { toolName: tool.toolName.trim(), argsJson: '{}' }
+  return {
+    toolName: tool.toolName.trim(),
+    argsJson: repairToolArgsJson(tool.argsJson?.trim() || '{}'),
   }
 }
 
@@ -189,6 +186,7 @@ export function repairTaskPlanStep(step: TaskPlanStep, goal: string, task?: Task
   return coerced ?? step
 }
 
+/** Generic / excel / directory repair only — SketchUp goes through DomainAdapter. */
 export function repairTaskPlan(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
   const goal = plan.goal
   const steps = plan.steps.map((step) => repairTaskPlanStep(step, goal, task))

@@ -27,6 +27,7 @@ import {
   assertTaskCancelTransition,
   assertTaskPauseTransition,
   assertTaskResumeTransition,
+  assertTaskRetryTransition,
   resolveResumeTaskStatus,
 } from './state-machine'
 import {
@@ -46,7 +47,12 @@ import {
 } from './task-queue/task-queue.service'
 import { abortTaskWorkerRun } from './task-queue/task-worker.service'
 import { hasPendingToolSteps } from './orchestrator/orchestrator.service'
-import { isTaskResumable, normalizeInterruptedTask } from './task-queue/task-resume.service'
+import {
+  isTaskResumable,
+  normalizeInterruptedTask,
+  prepareFailedTaskForRetry,
+} from './task-queue/task-resume.service'
+import { startChatAttachedTaskRetry } from './task-retry-chat'
 import { bindTaskToSession, clearStaleTerminalSessionBinding, unbindTaskFromSession } from './session-bind'
 import {
   emitTaskFinished,
@@ -266,6 +272,26 @@ export function controlTask(input: unknown): TaskControlOutput {
       logStructured('task-runtime', 'info', `task cancelled: ${task.id}`)
       emitTaskFinished(task, 'cancelled')
       return { task }
+    }
+    case 'retry': {
+      assertTaskRetryTransition(existing.status)
+      const prepared = prepareFailedTaskForRetry(existing)
+      logStructured(
+        'task-runtime',
+        'info',
+        `task retry from failed: ${prepared.id} pendingTools=${hasPendingToolSteps(prepared)}`,
+      )
+      emitTaskResumed(prepared, 'pending')
+      // Prefer chat-attached continue so the message pane streams progress.
+      const chat = startChatAttachedTaskRetry(prepared.id)
+      if (!chat && isTaskResumable(prepared)) {
+        const skipPlan = prepared.history.length > 0 && hasPendingToolSteps(prepared)
+        enqueueTaskRun(prepared.id, {
+          skipPlan,
+          workerId: `retry-${prepared.id.slice(0, 8)}`,
+        })
+      }
+      return { task: prepared }
     }
     default:
       throw new Error(`未知操作: ${String(data.action)}`)

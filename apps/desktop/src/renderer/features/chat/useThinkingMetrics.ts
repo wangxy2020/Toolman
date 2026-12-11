@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ContentBlock } from '@toolman/shared'
+import { isTaskProgressThinkingText } from './message-utils'
 
 function readThinkingMeta(blocks: ContentBlock[]): {
   hasThinking: boolean
@@ -62,8 +63,12 @@ export function resolveThinkingDurationSeconds(options: {
 export function useThinkingMetrics(streaming: boolean, blocks: ContentBlock[]) {
   const { hasThinking, startedAtMs, storedDurationSeconds } = readThinkingMeta(blocks)
   const hasAnswerText = blocks.some(
-    (block) => block.type === 'text' && block.text.trim().length > 0,
+    (block) =>
+      block.type === 'text' &&
+      block.text.trim().length > 0 &&
+      !isTaskProgressThinkingText(block.text),
   )
+  // Live timer only while streaming and before final answer text lands.
   const active = streaming && hasThinking && !hasAnswerText
 
   const startRef = useRef<number | null>(null)

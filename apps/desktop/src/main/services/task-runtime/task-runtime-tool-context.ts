@@ -27,7 +27,7 @@ function resolveToolShortName(toolName: string): string {
 
 /** Align L2 tool surface with L1: connect MCP servers and resolve the same tool definitions. */
 export async function prepareTaskToolRuntime(
-  task: Pick<AgentTask, 'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot'>,
+  task: Pick<AgentTask, 'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot' | 'sessionId'>,
 ): Promise<TaskToolRuntimeContext> {
   const assistant = task.assistantId ? getAssistantRow(task.assistantId) : null
   const runtime = parseAssistantRuntime(assistant, task.workspaceId)
@@ -40,9 +40,16 @@ export async function prepareTaskToolRuntime(
     logStructured('task-runtime', 'warn', `task MCP preconnect partial failure: taskId=${task.id} error=${message}`)
   }
 
+  const { resolveComputerUseEnabled } = await import('../computer-use/computer-use-gate')
+  const computerUseEnabled = resolveComputerUseEnabled({
+    sessionId: task.sessionId,
+    assistantId: task.assistantId,
+  })
+
   const definitions = await resolveToolDefinitions(runtime.mcpServerIds, {
     notesEnabled: true,
     autonomousMode: runtime.autonomousMode,
+    computerUseEnabled,
   })
   const toolNames = [...new Set(definitions.map((def) => def.function.name))].sort()
 

@@ -15,6 +15,8 @@ export type AgentSettingsFormState = {
   description: string
   systemPrompt: string
   modelId: string
+  /** Empty string = follow main modelId for planner/reflection. */
+  plannerModelId: string
   workingDirectory: string
   autonomousMode: boolean
   heartbeatEnabled: boolean
@@ -46,6 +48,7 @@ export function buildAgentSettingsFormState(
     description: assistant.description ?? '',
     systemPrompt: assistant.systemPrompt,
     modelId: displayModelId,
+    plannerModelId: assistant.parameters.plannerModelId?.trim() ?? '',
     workingDirectory: assistant.parameters.workingDirectory ?? '',
     autonomousMode: assistant.parameters.autonomousMode ?? false,
     heartbeatEnabled: assistant.parameters.heartbeatEnabled ?? false,
@@ -80,6 +83,7 @@ export function buildAgentSettingsParameters(
     workingDirectory: state.workingDirectory || undefined,
     autonomousMode: state.autonomousMode,
     longTaskMode: false,
+    plannerModelId: state.plannerModelId.trim() || undefined,
     heartbeatEnabled: state.heartbeatEnabled,
     heartbeatIntervalMinutes: state.heartbeatInterval,
     permissionMode: state.permissionMode,

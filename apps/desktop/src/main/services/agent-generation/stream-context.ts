@@ -11,6 +11,9 @@ export function createGenerationStreamContext(options: {
   const messages = getMessageRepository()
   const buffers = new MessageStreamBuffers()
   let persistTimer: ReturnType<typeof setTimeout> | null = null
+  let thinkingEmitTimer: ReturnType<typeof setTimeout> | null = null
+  let pendingThinkingEmit = false
+  const THINKING_EMIT_THROTTLE_MS = 120
 
   const persistBlocks = (immediate = false) => {
     const flush = () => {
@@ -53,21 +56,50 @@ export function createGenerationStreamContext(options: {
     })
   }
 
+  const flushThinkingEmit = () => {
+    thinkingEmitTimer = null
+    if (!pendingThinkingEmit) return
+    pendingThinkingEmit = false
+    const thinking = buffers.toContentBlocks().find((block) => block.type === 'thinking')
+    if (thinking?.type === 'thinking') {
+      emitThinkingDelta(thinking.text, null, true)
+    }
+  }
+
+  const scheduleThinkingEmit = (immediate = false) => {
+    if (immediate) {
+      if (thinkingEmitTimer) {
+        clearTimeout(thinkingEmitTimer)
+        thinkingEmitTimer = null
+      }
+      pendingThinkingEmit = true
+      flushThinkingEmit()
+      return
+    }
+    pendingThinkingEmit = true
+    if (thinkingEmitTimer) return
+    thinkingEmitTimer = setTimeout(flushThinkingEmit, THINKING_EMIT_THROTTLE_MS)
+  }
+
   const appendStatus = (text: string) => {
     buffers.appendStatus(text)
     persistBlocks(true)
-    const thinking = buffers.toContentBlocks().find((block) => block.type === 'thinking')
-    emitThinkingDelta(thinking?.type === 'thinking' ? thinking.text : text, null, true)
+    scheduleThinkingEmit(true)
   }
 
   const appendThinking = (text: string) => {
     buffers.appendThinking(text)
     persistBlocks()
-    const thinking = buffers.toContentBlocks().find((block) => block.type === 'thinking')
-    emitThinkingDelta(thinking?.type === 'thinking' ? thinking.text : text, null, true)
+    // Throttle full-replace thinking deltas — unthrottled tool-loop streams white-screened the UI.
+    scheduleThinkingEmit()
   }
 
   const emitThinkingDurationIfNeeded = () => {
+    if (thinkingEmitTimer) {
+      clearTimeout(thinkingEmitTimer)
+      thinkingEmitTimer = null
+    }
+    if (pendingThinkingEmit) flushThinkingEmit()
     buffers.finalizeThinkingDuration()
     const thinkingDurationSeconds = buffers.getThinkingDurationSeconds()
     if (thinkingDurationSeconds === null) return
@@ -75,6 +107,9 @@ export function createGenerationStreamContext(options: {
   }
 
   const appendText = (text: string) => {
+    if (pendingThinkingEmit || thinkingEmitTimer) {
+      scheduleThinkingEmit(true)
+    }
     const durationBefore = buffers.getThinkingDurationSeconds()
     buffers.appendText(text)
     persistBlocks()

@@ -45,10 +45,23 @@ RSpec.describe SuBridge::Entities::WallBuilder do
   end
 
   class FakeWallGroup
-    attr_reader :entities
+    attr_reader :entities, :attributes
 
     def initialize
       @entities = FakeWallEntities.new
+      @attributes = {}
+    end
+
+    def set_attribute(dict, key, value)
+      @attributes[[dict, key]] = value
+    end
+
+    def get_attribute(dict, key)
+      @attributes[[dict, key]]
+    end
+
+    def entityID
+      99
     end
   end
 
@@ -123,6 +136,30 @@ RSpec.describe SuBridge::Entities::WallBuilder do
       group.entities.faces.zip(expected_wall_normals(vertices)).each do |face, expected_normal|
         expect(dot(face.normal, expected_normal)).to be > 0.99
       end
+    end
+
+    it "writes Toolman attributes and converts mm at the SketchUp boundary" do
+      group = FakeWallGroup.new
+      allow(Sketchup).to receive(:active_model).and_return(FakeWallModel.new(group))
+      allow(SuBridge::Entities::Naming).to receive(:apply_group_name)
+
+      vertices = described_class.calculate_vertices([0, 0, 0], [2540, 0, 0], 2800, 200, "center")
+      described_class.create_wall_group(
+        vertices,
+        {
+          "toolman_wall_id" => "wall_a",
+          "toolman_source_id" => "wall_a",
+          "toolman_generation_id" => "gen-1",
+          "toolman_geometry_hash" => "hash1",
+          "toolman_generated" => true,
+        }
+      )
+
+      expect(group.get_attribute("Toolman", "toolman_generated")).to eq(true)
+      expect(group.get_attribute("Toolman", "toolman_wall_id")).to eq("wall_a")
+      expect(group.get_attribute("Toolman", "toolman_generation_id")).to eq("gen-1")
+      expect(group.get_attribute("Toolman", "toolman_geometry_hash")).to eq("hash1")
+      expect(described_class.mm_to_inch(25.4)).to eq(1.0)
     end
   end
 end

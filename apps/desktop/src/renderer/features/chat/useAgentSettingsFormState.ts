@@ -14,6 +14,7 @@ export function useAgentSettingsFormState(assistant: Assistant, displayModelId: 
   const [description, setDescription] = useState(initial.description)
   const [systemPrompt, setSystemPrompt] = useState(initial.systemPrompt)
   const [modelId, setModelId] = useState(initial.modelId)
+  const [plannerModelId, setPlannerModelId] = useState(initial.plannerModelId)
   const [workingDirectory, setWorkingDirectory] = useState(initial.workingDirectory)
   const [autonomousMode, setAutonomousMode] = useState(initial.autonomousMode)
   const [heartbeatEnabled, setHeartbeatEnabled] = useState(initial.heartbeatEnabled)
@@ -41,6 +42,7 @@ export function useAgentSettingsFormState(assistant: Assistant, displayModelId: 
     setDescription(next.description)
     setSystemPrompt(next.systemPrompt)
     setModelId(next.modelId)
+    setPlannerModelId(next.plannerModelId)
     setWorkingDirectory(next.workingDirectory)
     setAutonomousMode(next.autonomousMode)
     setHeartbeatEnabled(next.heartbeatEnabled)
@@ -68,6 +70,7 @@ export function useAgentSettingsFormState(assistant: Assistant, displayModelId: 
     description,
     systemPrompt,
     modelId,
+    plannerModelId,
     workingDirectory,
     autonomousMode,
     heartbeatEnabled,
@@ -96,6 +99,7 @@ export function useAgentSettingsFormState(assistant: Assistant, displayModelId: 
     setDescription,
     setSystemPrompt,
     setModelId,
+    setPlannerModelId,
     setWorkingDirectory,
     setAutonomousMode,
     setHeartbeatEnabled,
