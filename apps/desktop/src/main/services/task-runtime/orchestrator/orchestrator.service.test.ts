@@ -110,6 +110,13 @@ describe('orchestrator helpers', () => {
     expect(
       needsTaskPlanning({
         ...baseTask(),
+        history: [{ id: '1', kind: 'tool', title: 'x', status: 'completed', retryCount: 0 }],
+        metadata: { lastReflection: { verdict: 'continue' } },
+      }),
+    ).toBe(true)
+    expect(
+      needsTaskPlanning({
+        ...baseTask(),
         history: [{ id: '1', kind: 'tool', title: 'x', status: 'pending', retryCount: 0 }],
       }),
     ).toBe(false)

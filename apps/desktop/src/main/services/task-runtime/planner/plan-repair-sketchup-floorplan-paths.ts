@@ -10,7 +10,10 @@ import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 type TaskPlanContext = Pick<
   import('@toolman/shared').AgentTask,
   'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot' | 'metadata'
->
+> & {
+  goal?: string
+  title?: string
+}
 
 const FLOORPLAN_EXTS = new Set([
   '.dwg',
@@ -92,6 +95,47 @@ function rankFloorplanPath(path: string): number {
   return 4
 }
 
+/** Drawing name written in the user message, including names that contain spaces. */
+export function requestedFloorplanHintFromText(text: string | undefined): string {
+  const raw = text ?? ''
+  const extAt = raw.search(/\.(?:dwg|dxf|pdf)\b/i)
+  if (extAt < 0) return ''
+  let start = extAt
+  while (start > 0 && /[A-Za-z0-9._\- \u4e00-\u9fff]/.test(raw[start - 1]!)) start -= 1
+  const ext = raw.slice(extAt, extAt + 4)
+  return `${raw.slice(start, extAt).trim()}${ext}`.trim()
+}
+
+function drawingMatchesHint(relativePath: string, hint: string): boolean {
+  if (!hint) return false
+  const file = relativePath.split(/[/\\]/).pop() ?? relativePath
+  const hintName = hint.split(/[/\\]/).pop() ?? hint
+  const fileStem = file.replace(/\.[^.]+$/, '').toLowerCase()
+  const hintStem = hintName.replace(/\.[^.]+$/, '').toLowerCase()
+  return (
+    file.toLowerCase() === hintName.toLowerCase() ||
+    fileStem === hintStem ||
+    fileStem.includes(hintStem) ||
+    hintStem.includes(fileStem)
+  )
+}
+
+function findNamedFloorplanRelativePath(workspaceRoot: string, hint: string): string | null {
+  if (!hint) return null
+  const cad = walkFloorplanFiles(workspaceRoot, { cadOnly: true, maxFiles: 40 })
+  const files = cad.length > 0 ? cad : walkFloorplanFiles(workspaceRoot, { maxFiles: 80 })
+  const matched = files
+    .map((absolute) => relative(workspaceRoot, absolute).split('\\').join('/') || absolute)
+    .filter((rel) => drawingMatchesHint(rel, hint) && rankFloorplanPath(join(workspaceRoot, rel)) <= 2)
+  if (matched.length === 0) return null
+  matched.sort(
+    (left, right) =>
+      rankFloorplanPath(join(workspaceRoot, left)) - rankFloorplanPath(join(workspaceRoot, right)) ||
+      left.localeCompare(right),
+  )
+  return matched[0] ?? null
+}
+
 export function findFirstFloorplanRelativePath(workspaceRoot: string): string | null {
   const root = workspaceRoot.trim()
   if (!root || !existsSync(root)) return null
@@ -147,10 +191,13 @@ export function findFloorplanRelativePathForTask(task?: TaskPlanContext): string
     const parent = workspaceRoot.match(/^(.*)\/\.toolman\/tasks(?:\/|$)/)?.[1]
     if (parent) roots.push(parent)
   }
+  const hint = requestedFloorplanHintFromText(`${task.goal ?? ''} ${task.title ?? ''}`)
   const seen = new Set<string>()
   for (const root of roots) {
     if (!root || seen.has(root) || !existsSync(root)) continue
     seen.add(root)
+    const named = findNamedFloorplanRelativePath(root, hint)
+    if (named) return named
     const fromImport = findImportSessionSourceRelativePath(root)
     const fromWalk = findFirstFloorplanRelativePath(root)
     // Prefer project-root CAD; fall back to already-registered import source.

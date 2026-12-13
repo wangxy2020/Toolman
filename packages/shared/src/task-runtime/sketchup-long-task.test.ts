@@ -122,6 +122,10 @@ describe('looksLikeSketchUpIncrementalEdit', () => {
     expect(looksLikeSketchUpIncrementalEdit('画一个5*5m的房间，要有墙、门和窗户')).toBe(false)
   })
 
+  it('rejects floor rebuilds that mention a thickness in millimetres', () => {
+    expect(looksLikeSketchUpIncrementalEdit('按照墙体内轮廓，创建地面，厚度50mm。')).toBe(false)
+  })
+
   it('rejects hard rebuilds', () => {
     expect(looksLikeSketchUpIncrementalEdit('按平面图重新建模')).toBe(false)
     expect(looksLikeSketchUpFullRebuild('按平面图重新建模')).toBe(true)

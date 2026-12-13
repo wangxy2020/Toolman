@@ -10,6 +10,7 @@ from mcp.types import Tool, Resource, TextContent
 from mcp.server.fastmcp import FastMCP
 
 from mcp_server.tools import placement_tools
+from mcp_server.tools.parsed_furniture import place_parsed_furniture as place_parsed_furniture_impl
 from mcp_server.bridge_install import launch_bridge
 from mcp_server.bridge.socket_bridge import SocketBridge
 from mcp_server.protocol.jsonrpc import JsonRpcRequest
@@ -98,6 +99,8 @@ from mcp_server.tools.import_pipeline import (
     normalize_imported_wall_alignment as normalize_imported_wall_alignment_file,
     prepare_import_source as prepare_import_source_file,
     record_import_correction as record_import_correction_file,
+    merge_sheet_into_design_model as merge_sheet_into_design_model_file,
+    apply_design_model_correction_file,
     repair_imported_boundary_coverage as repair_imported_boundary_coverage_file,
     repair_imported_shell_overreach as repair_imported_shell_overreach_file,
     register_import_source as register_import_source_file,
@@ -1955,6 +1958,7 @@ async def import_floorplan_to_model(
     wall_height: float = 2800,
     wall_thickness: float = 120,
     overwrite: bool = False,
+    sheet_role: str = "architectural",
 ) -> TextContent:
     """Import a floor plan source directly into editable design_model.json truth."""
     try:
@@ -1973,6 +1977,7 @@ async def import_floorplan_to_model(
             wall_height=wall_height,
             wall_thickness=wall_thickness,
             overwrite=overwrite,
+            sheet_role=sheet_role,
         )
         return TextContent(
             type="text",
@@ -2348,6 +2353,48 @@ async def record_import_correction(
 
 
 @mcp.tool()
+async def merge_sheet_into_design_model(
+    project_path: str,
+    source_interpretation_path: str,
+    import_id: str,
+    sheet_role: str = "furniture",
+) -> TextContent:
+    """Merge furniture, ceiling, or MEP candidates from one sheet into design_model.json."""
+    try:
+        result = merge_sheet_into_design_model_file(
+            project_path,
+            source_interpretation_path=source_interpretation_path,
+            import_id=import_id,
+            sheet_role=sheet_role,
+        )
+        return TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))
+    except Exception as e:
+        return TextContent(type="text", text=f"Sheet merge failed: {str(e)}")
+
+
+@mcp.tool()
+async def apply_design_model_correction(
+    project_path: str,
+    target_kind: str,
+    target_id: str,
+    patch: dict[str, Any],
+    summary: str,
+) -> TextContent:
+    """Apply a structured user edit to design_model.json and refresh the preview."""
+    try:
+        result = apply_design_model_correction_file(
+            project_path,
+            target_kind=target_kind,
+            target_id=target_id,
+            patch=patch,
+            summary=summary,
+        )
+        return TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))
+    except Exception as e:
+        return TextContent(type="text", text=f"Design model correction failed: {str(e)}")
+
+
+@mcp.tool()
 async def repair_imported_region(
     project_path: str,
     import_id: str,
@@ -2535,6 +2582,21 @@ async def set_project_space(
 
 
 @mcp.tool()
+async def place_parsed_furniture(project_path: str) -> TextContent:
+    """Place furniture already stored by a previous floorplan parse.
+
+    Uses the saved name, size, and position. Does not re-parse the drawing
+    and does not rebuild walls. Parsed pieces without a library model are
+    placed as named boxes of the parsed size.
+    """
+    try:
+        result = place_parsed_furniture_impl(project_path)
+        return TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2))
+    except Exception as e:
+        return TextContent(type="text", text=f"Place parsed furniture failed: {str(e)}")
+
+
+@mcp.tool()
 async def organize_project_entities(
     project_path: str,
     scheme: str = "by_category",
@@ -2548,8 +2610,8 @@ async def organize_project_entities(
 
     Default hierarchy (by_category):
       L1 大类（01_结构 / 02_门窗 / 03_家具 / …）
-      L2 种类（墙体、组件、灯具…）
-      L3 细类/type（sofa、door…）
+      L2 仅门窗分门/窗。过梁、窗台按名称末段归结构。家具不再按 cabinet/furniture 拆组。
+      L3 仅真实门窗零件装配。
 
     Other schemes: by_layer, by_space. Run after execute_project_model.
     Each level is a SketchUp Group so later ops can target a folder.
@@ -2668,6 +2730,7 @@ async def create_wall(
     thickness: float,
     alignment: str = "center",
     name: str | None = None,
+    wall_id: str | None = None,
 ) -> TextContent:
     """Create a wall in SketchUp.
 
@@ -2694,6 +2757,9 @@ async def create_wall(
         }
         if name and name.strip():
             payload["name"] = name.strip()
+        if wall_id and wall_id.strip():
+            payload["wall_id"] = wall_id.strip()
+        elif name and name.strip():
             payload["wall_id"] = name.strip()
         request = JsonRpcRequest(
             method="execute_operation",
@@ -2805,6 +2871,62 @@ async def execute_bridge_operation_batch(
 
 
 @mcp.tool()
+async def create_line(
+    points: list[list[float]],
+    closed: bool = True,
+    layer: str | None = None,
+    name: str | None = None,
+) -> TextContent:
+    """Draw a line loop. A closed loop becomes a face that push_pull can extrude."""
+    bridge = SocketBridge()
+    try:
+        bridge.connect()
+        request = JsonRpcRequest(
+            method="execute_operation",
+            params={
+                "operation_id": f"line_{id(create_line)}",
+                "operation_type": "create_line",
+                "payload": {
+                    "points": points,
+                    "closed": closed,
+                    "layer": layer,
+                    "name": name,
+                },
+                "rollback_on_failure": True,
+            },
+        )
+        response = bridge.send(request.to_dict())
+        if "error" in response:
+            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+        return TextContent(type="text", text=json.dumps(response.get("result", {}), ensure_ascii=False))
+    finally:
+        bridge.disconnect()
+
+
+@mcp.tool()
+async def push_pull(entity_ids: list[str], distance: float) -> TextContent:
+    """Extrude a face, or the face inside a group, by distance millimeters."""
+    bridge = SocketBridge()
+    try:
+        bridge.connect()
+        request = JsonRpcRequest(
+            method="execute_operation",
+            params={
+                "operation_id": f"push_pull_{id(push_pull)}",
+                "operation_type": "push_pull",
+                "payload": {"entity_ids": entity_ids, "distance": distance},
+                "rollback_on_failure": True,
+            },
+        )
+        response = bridge.send(request.to_dict())
+        if "error" in response:
+            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+        return TextContent(type="text", text=json.dumps(response.get("result", {}), ensure_ascii=False))
+    finally:
+        bridge.disconnect()
+
+
+@mcp.tool()
 async def create_face(vertices: list[list[float]], layer: str | None = None) -> TextContent:
     """Create a face from vertices."""
     bridge = SocketBridge()
@@ -2835,22 +2957,29 @@ async def create_box(
     width: float,
     depth: float,
     height: float,
+    name: str | None = None,
+    layer: str | None = None,
 ) -> TextContent:
     """Create a 3D box."""
     bridge = SocketBridge()
     try:
         bridge.connect()
+        payload = {
+            "corner": [corner_x, corner_y, corner_z],
+            "width": width,
+            "depth": depth,
+            "height": height,
+        }
+        if name:
+            payload["name"] = name
+        if layer:
+            payload["layer"] = layer
         request = JsonRpcRequest(
             method="execute_operation",
             params={
                 "operation_id": f"box_{id(create_box)}",
                 "operation_type": "create_box",
-                "payload": {
-                    "corner": [corner_x, corner_y, corner_z],
-                    "width": width,
-                    "depth": depth,
-                    "height": height,
-                },
+                "payload": payload,
                 "rollback_on_failure": True,
             }
         )

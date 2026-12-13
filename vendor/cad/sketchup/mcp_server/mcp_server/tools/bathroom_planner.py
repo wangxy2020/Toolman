@@ -528,10 +528,11 @@ def save_bathroom_plan(project_path: str | Path, plan: dict[str, Any]) -> dict[s
     cache_path.mkdir(parents=True, exist_ok=True)
     snapshot_dir.mkdir(exist_ok=True)
 
-    design_model_path.write_text(
-        json.dumps(plan["design_model"], ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    from mcp_server.resources.design_model_schema import save_design_model
+
+    saved, save_errors = save_design_model(str(design_model_path), plan["design_model"])
+    if not saved:
+        raise ValueError("; ".join(save_errors))
     design_rules_path.write_text(
         json.dumps(plan["design_rules"], ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",

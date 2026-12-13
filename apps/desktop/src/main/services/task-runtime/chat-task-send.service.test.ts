@@ -115,6 +115,7 @@ describe('prepareTaskForChatSend', () => {
     expect(clearTaskEventLog).toHaveBeenCalled()
   })
 
+
   it('resets active tasks when goal changes', () => {
     const task = {
       ...baseTask(),
@@ -201,6 +202,31 @@ describe('prepareTaskForChatSend', () => {
     expect(result.metadata?.branchOnlyEdit).toBe(true)
     expect(result.history.some((step) => /平移|选中/i.test(step.title))).toBe(true)
     expect(clearTaskEventLog).not.toHaveBeenCalled()
+  })
+
+  it('rebuilds floors instead of treating a contour floor request as a branch tweak', () => {
+    const task = {
+      ...baseTask(),
+      status: 'completed' as const,
+      title: '按照墙体内轮廓，创建地面，厚度50mm。',
+      goal: '按照墙体内轮廓，创建地面，厚度50mm。',
+      history: [
+        {
+          id: '1',
+          kind: 'tool' as const,
+          title: '创建地面 主卧',
+          status: 'completed' as const,
+          retryCount: 0,
+          lane: 'trunk' as const,
+        },
+      ],
+    }
+    mockTaskStore(task)
+
+    const result = prepareTaskForChatSend(task.id, '按照墙体内轮廓，创建地面，厚度50mm。')
+
+    expect(result.history).toEqual([])
+    expect(result.metadata?.branchOnlyEdit).toBeUndefined()
   })
 
   it('still resets SketchUp history for a full rebuild goal', () => {
@@ -424,6 +450,7 @@ describe('buildTaskAssistantReply', () => {
     expect(reply).toContain('coarse 占位壳')
     expect(reply).toContain('floorplan_parse_report.md')
   })
+
 
   it('localizes English place_component validation failures', () => {
     const task: AgentTask = {

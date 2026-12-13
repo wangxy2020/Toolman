@@ -9,6 +9,9 @@ from mcp_server.resources.design_model_schema import save_design_model
 from mcp_server.tools.project_executor import build_project_execution_plan
 
 
+from design_model_io import read_saved_design_model
+
+
 @pytest.mark.asyncio
 async def test_set_project_space_writes_rectangular_space_truth(tmp_path):
     from mcp_server.server import get_project_state, set_project_space
@@ -24,7 +27,7 @@ async def test_set_project_space_writes_rectangular_space_truth(tmp_path):
         height=2800,
     )
     data = json.loads(response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
     state_response = await get_project_state(str(tmp_path))
     state = json.loads(state_response.text)
     plan = build_project_execution_plan(tmp_path)
@@ -50,7 +53,7 @@ async def test_set_project_space_clears_stale_wall_execution_feedback(tmp_path):
 
     init_project(tmp_path, template="empty")
     design_model_path = tmp_path / "design_model.json"
-    design_model = json.loads(design_model_path.read_text())
+    design_model = read_saved_design_model(design_model_path)
     design_model["spaces"]["studio_001"] = {
         "type": "office",
         "bounds": {"min": [0, 0, 0], "max": [3000, 3000, 2400]},
@@ -76,7 +79,7 @@ async def test_set_project_space_clears_stale_wall_execution_feedback(tmp_path):
         height=2600,
     )
     data = json.loads(response.text)
-    design_model = json.loads(design_model_path.read_text())
+    design_model = read_saved_design_model(design_model_path)
 
     assert data["previous_execution_cleared"] is True
     assert "execution" not in design_model["spaces"]["studio_001"]

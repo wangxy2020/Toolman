@@ -21,6 +21,7 @@ export function MessageImageBlock({ blobHash, mimeType, alt, path }: Props) {
   const [src, setSrc] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
+  const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -37,6 +38,15 @@ export function MessageImageBlock({ blobHash, mimeType, alt, path }: Props) {
       cancelled = true
     }
   }, [blobHash])
+
+  useEffect(() => {
+    if (!expanded) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExpanded(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [expanded])
 
   const handleOpen = async () => {
     if (!path) return
@@ -65,21 +75,51 @@ export function MessageImageBlock({ blobHash, mimeType, alt, path }: Props) {
     />
   )
 
-  if (!path) {
-    return image
-  }
-
   return (
     <div className="tm-message-image-wrap">
       <button
         type="button"
         className="tm-message-image-open-btn"
-        onClick={() => void handleOpen()}
-        title={`打开 ${alt ?? '图片'}`}
+        onClick={() => setExpanded(true)}
+        title={`点击放大 ${alt ?? '图片'}`}
+        aria-label={`放大查看 ${alt ?? '图片'}`}
       >
         {image}
       </button>
+      {path ? (
+        <button
+          type="button"
+          className="tm-message-image-path-open"
+          onClick={() => void handleOpen()}
+        >
+          在默认图片应用中打开
+        </button>
+      ) : null}
       {openError ? <div className="tm-message-image-error">{openError}</div> : null}
+      {expanded ? (
+        <div
+          className="tm-message-image-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={alt ?? '图片预览'}
+          onClick={() => setExpanded(false)}
+        >
+          <button
+            type="button"
+            className="tm-message-image-lightbox-close"
+            onClick={() => setExpanded(false)}
+            aria-label="关闭图片预览"
+          >
+            ×
+          </button>
+          <img
+            className="tm-message-image-lightbox-img"
+            src={src}
+            alt={alt ?? '图片'}
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      ) : null}
     </div>
   )
 }

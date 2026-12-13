@@ -2,33 +2,53 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { AgentTask, TaskPlan, TaskStepRecord } from '@toolman/shared'
-import { buildSketchUpLongTaskGoal, parseToolArgsJsonLenient } from '@toolman/shared'
+import { buildSketchUpLongTaskGoal, parseToolArgsJsonLenient, resolveTaskStepLane } from '@toolman/shared'
 
 import {
+  looksLikeExplicitModelConfirm,
+  looksLikeParsedFurniturePlacementGoal,
   looksLikeSketchUpContinueExecuteGoal,
   looksLikeSketchUpGoal,
 } from '../planner/plan-repair-goals.js'
-import { repairSketchUpCadPlan } from '../planner/plan-repair-sketchup.js'
+import {
+  buildConfirmedFloorplanExecutePlan,
+  repairSketchUpCadPlan,
+} from '../planner/plan-repair-sketchup.js'
 import {
   dedupeSketchUpHistory,
   demoteIneffectiveSketchUpCompletedSteps,
+  mergeSketchUpPhasedHistory,
   normalizeSketchUpStepKey,
   wasSketchUpCadPipelineStepEffective,
 } from '../sketchup-history-merge'
 import { looksLikeMcpSoftToolFailure } from '../soft-tool-failure'
+import { presentDomainFiles, readComposedDesignModel } from '../design-model-files'
 import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 import type { DomainOutcome, LongTaskDomainAdapter } from './types'
 
 function stepOutputText(step: TaskStepRecord): string {
-  if (step.output && typeof step.output === 'object' && step.output !== null) {
-    const text = (step.output as { text?: unknown }).text
+  const output = step.output
+  if (output && typeof output === 'object') {
+    const text = output.text
     if (typeof text === 'string' && text.trim()) return text.trim()
+    try {
+      return JSON.stringify(output)
+    } catch {
+      return ''
+    }
   }
   return step.error?.trim() || ''
 }
 
+function digestHistory(task: AgentTask): TaskStepRecord[] {
+  const history = dedupeSketchUpHistory(task.history)
+  if (task.metadata?.branchOnlyEdit !== true) return history
+  const branch = history.filter((step) => resolveTaskStepLane(step) === 'branch')
+  return branch.length > 0 ? branch : history
+}
+
 function formatSketchUpDigest(task: AgentTask): string {
-  const lines = dedupeSketchUpHistory(task.history)
+  const lines = digestHistory(task)
     .filter((step) => step.kind === 'tool')
     .map((step) => {
       const softFail =
@@ -151,11 +171,15 @@ function formatSceneDigestText(raw: string): string {
     const edges = Number(counts.edges ?? 0) || 0
     const groups = Number(counts.groups ?? 0) || 0
     const components = Number(counts.components ?? 0) || 0
-    return [
+    const lines = [
       '场景摘要：',
       `面 ${faces} · 边 ${edges} · 群组 ${groups} · 组件 ${components}`,
       layers.length ? `图层：${layers.slice(0, 12).join('、')}${layers.length > 12 ? '…' : ''}` : '图层：（无）',
-    ].join('\n')
+    ]
+    if (groups === 0 && faces === 0) {
+      lines.push('场景中没有落模墙体。')
+    }
+    return lines.join('\n')
   } catch {
     return '已读取场景信息。'
   }
@@ -163,7 +187,7 @@ function formatSceneDigestText(raw: string): string {
 
 function formatOrganizeDigestText(raw: string): string {
   const trimmed = raw.trim()
-  if (!trimmed.startsWith('{')) return '分组步骤已执行。'
+  if (!trimmed.startsWith('{')) return `分组没有完成。${trimmed}`
   try {
     const parsed = JSON.parse(trimmed) as {
       status?: unknown
@@ -238,14 +262,56 @@ function pathLengthMm(path: unknown): number | null {
   return Math.hypot(dx, dy)
 }
 
+function displayImportedModelId(id: string): string {
+  return id.replace(/^import_\d+_/, '')
+}
+
 type DesignModelLike = {
   project_name?: unknown
   metadata?: {
     units?: unknown
     ceiling_height?: unknown
+    source_room_ceilings?: Array<{ name?: unknown; ceiling_mm?: unknown }>
+    authority?: { topology_gate?: unknown }
+    topology?: {
+      status?: unknown
+      passed?: unknown
+      face_count?: unknown
+      blockers?: unknown[]
+      room_label_coverage?: {
+        source_label_count?: unknown
+        mapped_count?: unknown
+        unmapped_count?: unknown
+        unlocated_count?: unknown
+        unmapped_labels?: unknown[]
+      }
+    }
+    geometry_qa?: {
+      status?: unknown
+      passed?: unknown
+      blocker_count?: unknown
+      blockers?: unknown[]
+    }
+    opening_resolution?: {
+      candidate_count?: unknown
+      modeled_count?: unknown
+      removed_conflict_count?: unknown
+      conflicts?: { removed_openings?: unknown[] }
+    }
+    wall_layout_prepared?: {
+      source_wall_candidate_count?: unknown
+      wall_count?: unknown
+      removed_by_contained_segment_dedupe?: unknown
+      removed_by_thickness_stub_or_cap_cleanup?: unknown
+      removed_by_parallel_solid_dedupe?: unknown
+    }
     execution_sync?: { status?: unknown; reason?: unknown; details?: { import_id?: unknown } }
   }
-  spaces?: Record<string, { type?: unknown; bounds?: { min?: unknown[]; max?: unknown[] } }>
+  spaces?: Record<string, {
+    type?: unknown
+    bounds?: { min?: unknown[]; max?: unknown[] }
+    source?: { candidate_id?: unknown }
+  }>
   walls?: Record<
     string,
     { height?: unknown; thickness?: unknown; path?: unknown; layer?: unknown }
@@ -267,11 +333,8 @@ function readDesignModelFromWorkspace(task: AgentTask): DesignModelLike | null {
   for (const root of candidates) {
     const path = join(root, 'design_model.json')
     if (!existsSync(path)) continue
-    try {
-      return JSON.parse(readFileSync(path, 'utf8')) as DesignModelLike
-    } catch {
-      continue
-    }
+    const composed = readComposedDesignModel(path)
+    if (composed) return composed as DesignModelLike
   }
   return null
 }
@@ -343,6 +406,8 @@ function formatImportMetaFromText(raw: string): string[] {
 function formatDesignModelConfirmDigest(
   model: DesignModelLike,
   importMetaLines: string[] = [],
+  designModelPath?: string,
+  parsedRoomCeilings: Array<{ name: string; ceiling_mm: number }> = [],
 ): string {
   const spaces = model.spaces && typeof model.spaces === 'object' ? model.spaces : {}
   const walls = model.walls && typeof model.walls === 'object' ? model.walls : {}
@@ -353,22 +418,77 @@ function formatDesignModelConfirmDigest(
     sync?.reason === 'floorplan_imported' ||
     /import/i.test(String(sync?.reason ?? ''))
 
-  const lines: string[] = ['### 提取结果（请确认）']
+  const topology = model.metadata?.topology
+  const geometryQa = model.metadata?.geometry_qa
+  const topologyRequired = model.metadata?.authority?.topology_gate === 'validated_required'
+  const topologyPassed = topology?.passed === true || topology?.status === 'validated'
+  const topologyFailed =
+    topology?.passed === false ||
+    /failed/i.test(String(topology?.status ?? '')) ||
+    (topologyRequired && !topologyPassed)
+  const geometryFailed =
+    geometryQa?.passed === false || /failed/i.test(String(geometryQa?.status ?? ''))
+  const qaFailed = topologyFailed || geometryFailed
+
+  const lines: string[] = ['### 提取结果（请确认）：实际落模数据 design_model.json']
   if (typeof model.project_name === 'string' && model.project_name.trim()) {
     lines.push(`项目：${model.project_name.trim()}`)
   }
+  if (designModelPath) lines.push(`文件：${designModelPath}`)
+  const domainFiles = presentDomainFiles(model as Record<string, unknown>)
+  if (domainFiles.length) lines.push(`分领域文件：${domainFiles.join('、')}`)
+  if (model.metadata?.units != null) lines.push(`坐标单位：${String(model.metadata.units)}`)
   for (const meta of importMetaLines) lines.push(meta)
   if (sync?.status != null) {
     lines.push(
       `落模同步：${String(sync.status)}${sync.reason ? `（${String(sync.reason)}）` : ''}`,
     )
   }
+  const roomCeilings = Array.isArray(model.metadata?.source_room_ceilings)
+    ? model.metadata.source_room_ceilings.filter(
+        (item) => item && typeof item.ceiling_mm === 'number' && item.ceiling_mm > 0,
+      )
+    : parsedRoomCeilings
+  if (roomCeilings.length) {
+    const heights = [...new Set(roomCeilings.map((item) => Number(item.ceiling_mm)))]
+    const names = [...new Set(roomCeilings.map((item) => String(item.name || '房间')))]
+    if (heights.length === 1) {
+      lines.push(`图纸房间净高（${names.length} 个标注）：${formatMm(heights[0])}`)
+    } else {
+      lines.push(
+        `图纸房间净高：${roomCeilings
+          .slice(0, 8)
+          .map((item) => `${String(item.name || '房间')} ${formatMm(item.ceiling_mm)}`)
+          .join('、')}`,
+      )
+    }
+  }
   if (model.metadata?.ceiling_height != null) {
-    lines.push(`默认净高：${formatMm(model.metadata.ceiling_height)}`)
+    const modelHeight = Number(model.metadata.ceiling_height)
+    const sourceHeights = [...new Set(roomCeilings.map((item) => Number(item.ceiling_mm)))]
+    const mismatch = sourceHeights.length === 1 && sourceHeights[0] !== modelHeight
+    lines.push(
+      `模型默认净高：${formatMm(modelHeight)}${mismatch ? `（与图纸标注 ${formatMm(sourceHeights[0])} 不一致，当前落模数据未同步）` : ''}`,
+    )
   }
 
   const spaceEntries = Object.entries(spaces)
-  lines.push(`空间：${spaceEntries.length}`)
+  const extentOnlyCandidate =
+    spaceEntries.length === 1 && Boolean(spaceEntries[0]?.[1]?.source?.candidate_id)
+  lines.push(
+    extentOnlyCandidate
+      ? '空间外包候选：1（不是已识别房间数）'
+      : `空间：${spaceEntries.length}`,
+  )
+  const roomLabelCoverage = topology?.room_label_coverage
+  if (
+    roomLabelCoverage &&
+    Number.isFinite(Number(roomLabelCoverage.source_label_count))
+  ) {
+    lines.push(
+      `图纸房间名称 ${Number(roomLabelCoverage.source_label_count)} 个；拓扑空间 ${Number(topology?.face_count ?? 0)} 个；标签映射 ${Number(roomLabelCoverage.mapped_count ?? 0)} 个，未映射 ${Number(roomLabelCoverage.unmapped_count ?? 0)} 个。`,
+    )
+  }
   for (const [id, space] of spaceEntries.slice(0, 8)) {
     const min = space?.bounds?.min
     const max = space?.bounds?.max
@@ -381,12 +501,41 @@ function formatDesignModelConfirmDigest(
     const dims =
       [w, d, h].every(Number.isFinite) ? `${formatMm(w)} × ${formatMm(d)} × ${formatMm(h)}` : '尺寸未知'
     const type = typeof space?.type === 'string' && space.type.trim() ? space.type.trim() : 'space'
-    lines.push(`- ${id}（${type}）：${dims}`)
+    const displayId = extentOnlyCandidate ? '户型外包候选' : displayImportedModelId(id)
+    lines.push(`- ${displayId}（${type}）：${dims}`)
   }
   if (spaceEntries.length > 8) lines.push(`- …另有 ${spaceEntries.length - 8} 个空间`)
 
   const wallEntries = Object.entries(walls)
   lines.push(`墙体：${wallEntries.length}`)
+  const wallPreparation = model.metadata?.wall_layout_prepared
+  if (
+    wallPreparation &&
+    Number.isFinite(Number(wallPreparation.source_wall_candidate_count)) &&
+    Number(wallPreparation.source_wall_candidate_count) !== wallEntries.length
+  ) {
+    lines.push(
+      `墙线候选 ${Number(wallPreparation.source_wall_candidate_count)} 段，落模墙体 ${wallEntries.length} 面；共线重复 ${Number(wallPreparation.removed_by_contained_segment_dedupe ?? 0)} 段、墙厚端帽/短筋 ${Number(wallPreparation.removed_by_thickness_stub_or_cap_cleanup ?? 0)} 段、平行实体重复 ${Number(wallPreparation.removed_by_parallel_solid_dedupe ?? 0)} 面已规范化。`,
+    )
+  }
+  const points = wallEntries.flatMap(([, wall]) =>
+    Array.isArray(wall?.path)
+      ? wall.path.filter((point): point is number[] =>
+          Array.isArray(point) &&
+          point.length >= 2 &&
+          Number.isFinite(Number(point[0])) &&
+          Number.isFinite(Number(point[1])),
+        )
+      : [],
+  )
+  if (points.length) {
+    const xs = points.map((point) => Number(point[0]))
+    const ys = points.map((point) => Number(point[1]))
+    lines.push(
+      `墙体坐标范围：X ${formatMm(Math.min(...xs))}～${formatMm(Math.max(...xs))}，` +
+        `Y ${formatMm(Math.min(...ys))}～${formatMm(Math.max(...ys))}`,
+    )
+  }
   for (const [id, wall] of wallEntries.slice(0, 12)) {
     const len = pathLengthMm(wall?.path)
     const bits = [
@@ -394,12 +543,22 @@ function formatDesignModelConfirmDigest(
       wall?.height != null ? `高 ${formatMm(wall.height)}` : null,
       wall?.thickness != null ? `厚 ${formatMm(wall.thickness)}` : null,
     ].filter(Boolean)
-    lines.push(`- ${id}${bits.length ? `：${bits.join(' · ')}` : ''}`)
+    lines.push(`- ${displayImportedModelId(id)}${bits.length ? `：${bits.join(' · ')}` : ''}`)
   }
   if (wallEntries.length > 12) lines.push(`- …另有 ${wallEntries.length - 12} 面墙`)
 
   const openingEntries = Object.entries(openings)
   lines.push(`门窗洞口：${openingEntries.length}`)
+  const openingResolution = model.metadata?.opening_resolution
+  if (
+    openingResolution &&
+    Number.isFinite(Number(openingResolution.candidate_count)) &&
+    Number(openingResolution.candidate_count) !== openingEntries.length
+  ) {
+    lines.push(
+      `洞口识别候选 ${Number(openingResolution.candidate_count)} 个；当前建模 ${openingEntries.length} 个；冲突剔除 ${Number(openingResolution.removed_conflict_count ?? 0)} 个。`,
+    )
+  }
   for (const [id, opening] of openingEntries.slice(0, 12)) {
     const type =
       typeof opening?.type === 'string' && opening.type.trim() ? opening.type.trim() : 'opening'
@@ -407,9 +566,29 @@ function formatDesignModelConfirmDigest(
       opening?.width != null ? `宽 ${formatMm(opening.width)}` : null,
       opening?.height != null ? `高 ${formatMm(opening.height)}` : null,
     ].filter(Boolean)
-    lines.push(`- ${id}（${type}）${bits.length ? `：${bits.join(' · ')}` : ''}`)
+    lines.push(`- ${displayImportedModelId(id)}（${type}）${bits.length ? `：${bits.join(' · ')}` : ''}`)
   }
   if (openingEntries.length > 12) lines.push(`- …另有 ${openingEntries.length - 12} 个洞口`)
+
+  if (topology?.status != null || geometryQa?.status != null) {
+    lines.push(
+      `拓扑校验：${topology?.status == null ? '未记录' : String(topology.status)}（闭合空间 ${topology?.face_count ?? '未知'}）`,
+    )
+    lines.push(
+      `几何 QA：${geometryQa?.status == null ? '未记录' : String(geometryQa.status)}（阻断项 ${geometryQa?.blocker_count ?? '未知'}）`,
+    )
+    const blockers = [
+      ...(Array.isArray(topology?.blockers) ? topology.blockers : []),
+      ...(Array.isArray(geometryQa?.blockers) ? geometryQa.blockers : []),
+    ]
+    for (const blocker of blockers.slice(0, 5)) {
+      if (typeof blocker === 'string') lines.push(`- QA 阻断：${blocker}`)
+      else if (blocker && typeof blocker === 'object') {
+        const item = blocker as { relation?: unknown; detail?: unknown }
+        lines.push(`- QA 阻断：${String(item.detail ?? item.relation ?? '需要检查')}`)
+      }
+    }
+  }
 
   const flags = Array.isArray(model.quality_flags) ? model.quality_flags : []
   if (flags.length > 0) {
@@ -427,7 +606,12 @@ function formatDesignModelConfirmDigest(
     Object.keys(spaces).length <= 1 &&
     (dirty || /import|floorplan/i.test(String(sync?.reason ?? '')))
 
-  if (looksCoarseShell) {
+  if (qaFailed) {
+    lines.push('')
+    lines.push(
+      '⛔ 建模数据校验未通过，当前不得继续落模。请依据上面的 QA 阻断项修正解析/几何数据，重新生成并核对 design_model.json。',
+    )
+  } else if (looksCoarseShell) {
     lines.push('')
     lines.push(
       '⚠ 以上更像 coarse 占位壳（非测绘图级识别）。若目标是「解析/提取可建模信息」，请先查看矢量识别报告 `scripts/su_phases/floorplan_parse_report.md`，不要把本壳当作已读懂图纸。',
@@ -435,7 +619,7 @@ function formatDesignModelConfirmDigest(
   } else if (dirty) {
     lines.push('')
     lines.push(
-      '尚未写入 SketchUp 场景几何。请核对以上提取结果；确认后回复「继续落模」或「下一阶段」。',
+      '尚未写入 SketchUp 场景几何。请核对以上实际落模数据及文件；确认后回复「继续落模」或「下一阶段」。',
     )
   }
 
@@ -469,12 +653,51 @@ function readFloorplanParseReport(task: AgentTask): string | null {
   return null
 }
 
+function readRoomCeilingsFromParseReport(
+  report: string | null,
+): Array<{ name: string; ceiling_mm: number }> {
+  if (!report) return []
+  const section = report.match(/## 房间净高[\s\S]*?(?=\n## |\s*$)/)?.[0] ?? ''
+  return [...section.matchAll(/^\s*-\s*(.+?)：室内净高\s*(\d{3,4})\s*mm\s*$/gm)].map(
+    (match) => ({ name: match[1]!.trim(), ceiling_mm: Number(match[2]) }),
+  )
+}
+
+function readModelPreviewPath(task: AgentTask, preferDesignModel: boolean): string | null {
+  const candidates = new Set<string>()
+  try {
+    const resolved = resolveTaskToolWorkingDirectory(task)
+    if (resolved?.trim()) candidates.add(resolved.trim())
+  } catch {
+    // ignore — fall back to workspaceRoot
+  }
+  if (task.workspaceRoot?.trim()) candidates.add(task.workspaceRoot.trim())
+  for (const root of candidates) {
+    const names = preferDesignModel
+      ? ['design_model_preview.svg']
+      : ['floorplan_wall_overlay.png']
+    for (const name of names) {
+      const path = join(root, 'scripts/su_phases', name)
+      if (existsSync(path)) return path
+    }
+  }
+  return null
+}
+
 function formatSketchUpBody(task: AgentTask): string {
-  const unique = dedupeSketchUpHistory(task.history).filter((step) => step.kind === 'tool')
+  const unique = digestHistory(task).filter((step) => step.kind === 'tool')
   const parseBash = [...unique]
     .reverse()
     .find((step) => {
       if (step.status !== 'completed') return false
+      if (!/^bash$/i.test(String(step.input?.toolName ?? '').split('__').pop() || '')) return false
+      const argsJson = typeof step.input?.argsJson === 'string' ? step.input.argsJson : ''
+      return /floorplan_parse|ezdxf|dwg2dxf/i.test(argsJson)
+    })
+  const failedParseBash = [...unique]
+    .reverse()
+    .find((step) => {
+      if (step.status !== 'failed') return false
       if (!/^bash$/i.test(String(step.input?.toolName ?? '').split('__').pop() || '')) return false
       const argsJson = typeof step.input?.argsJson === 'string' ? step.input.argsJson : ''
       return /floorplan_parse|ezdxf|dwg2dxf/i.test(argsJson)
@@ -484,6 +707,15 @@ function formatSketchUpBody(task: AgentTask): string {
     .find(
       (step) =>
         step.status === 'completed' &&
+        /import_source_pipeline|import_floorplan_to_model/i.test(
+          String(step.input?.toolName ?? ''),
+        ),
+    )
+  const failedImportStep = [...unique]
+    .reverse()
+    .find(
+      (step) =>
+        step.status === 'failed' &&
         /import_source_pipeline|import_floorplan_to_model/i.test(
           String(step.input?.toolName ?? ''),
         ),
@@ -520,9 +752,13 @@ function formatSketchUpBody(task: AgentTask): string {
 
   const parts: string[] = []
   const goal = task.goal || ''
+  const furniturePlacement =
+    looksLikeParsedFurniturePlacementGoal(goal) ||
+    looksLikeParsedFurniturePlacementGoal(task.title || '')
   const continueModel =
-    looksLikeSketchUpContinueExecuteGoal(goal) ||
-    looksLikeSketchUpContinueExecuteGoal(task.title || '')
+    !furniturePlacement &&
+    (looksLikeSketchUpContinueExecuteGoal(goal) ||
+      looksLikeSketchUpContinueExecuteGoal(task.title || ''))
   const ranExecuteOrScene = unique.some(
     (step) =>
       step.status === 'completed' &&
@@ -531,9 +767,17 @@ function formatSketchUpBody(task: AgentTask): string {
         normalizeSketchUpStepKey(step.title) === 'scene' ||
         /get_scene_info/i.test(String(step.input?.toolName ?? ''))),
   )
-  const reportMd = readFloorplanParseReport(task)
+  const workspaceReportMd = failedParseBash ? null : readFloorplanParseReport(task)
+  // The report on disk belongs to whichever task last parsed; only this task's parse may show it.
+  const reportMd = parseBash ? workspaceReportMd : null
+  const wallOverlayPreviewPath = failedImportStep
+    ? null
+    : readModelPreviewPath(task, Boolean(importStep))
   // Continue/modeling must not dump the same report and ask again.
   const askParseConfirm = Boolean(reportMd || parseBash) && !continueModel && !ranExecuteOrScene
+  if (failedParseBash) {
+    parts.push('本次图纸解析命令失败，未生成可确认的解析结果；不会展示工作区中的旧解析报告。')
+  }
   if (askParseConfirm && reportMd) {
     const clipped = reportMd.length > 3500 ? `${reportMd.slice(0, 3500)}\n…` : reportMd
     parts.push(`### 图纸矢量识别（请确认）\n${clipped}`)
@@ -544,29 +788,43 @@ function formatSketchUpBody(task: AgentTask): string {
         `### 图纸矢量识别（请确认）\n${text}\n\n完整报告见 scripts/su_phases/floorplan_parse_report.md。`,
       )
     }
-  } else if (reportMd && continueModel && !ranExecuteOrScene) {
+  } else if (workspaceReportMd && continueModel && !ranExecuteOrScene) {
     parts.push('已采用既有识别报告（不再重新确认），继续落模。')
   }
 
-  const importOut = importStep ? stepOutputText(importStep) : ''
-  const importSoftFailed = Boolean(importStep && looksLikeMcpSoftToolFailure(importOut))
+  const importOutputStep = importStep ?? failedImportStep
+  const importOut = importOutputStep ? stepOutputText(importOutputStep) : ''
+  const importSoftFailed = Boolean(importOutputStep && looksLikeMcpSoftToolFailure(importOut))
   const importMeta =
     importStep && !importSoftFailed ? formatImportMetaFromText(importOut) : []
   const fromState = projectState
     ? parseDesignModelFromStepText(stepOutputText(projectState))
     : null
-  const fromDisk =
-    importStep || projectState || /导入|图纸|extract|design_model|平面图/i.test(task.goal || '')
-      ? readDesignModelFromWorkspace(task)
-      : null
+  // Only show design_model when this task actually imported it or queried
+  // project state. A parse-only task must not inherit an older model from disk.
+  const fromDisk = importStep || projectState ? readDesignModelFromWorkspace(task) : null
   const designModel = fromDisk || fromState
   if (importSoftFailed) {
     parts.push(
-      `### 导入失败\n${importOut}\n\n请确认工作区有图纸源文件；系统应自动创建 design_model.json 后再导入。不要把失败导入当作已落模。`,
+      `### 导入失败\n${importOut}\n\n请确认工作区和源文件路径后重试。该任务没有生成 design_model.json 几何预览；PNG/SVG 识别叠加图仅用于检查解析线条，不代表实际落模数据。`,
     )
-  } else if (!reportMd && designModel && (importStep || projectState || fromDisk)) {
-    parts.push(formatDesignModelConfirmDigest(designModel, importMeta))
-  } else if (!reportMd && importStep) {
+  } else if (designModel && (importStep || projectState || fromDisk)) {
+    let designModelPath: string | undefined
+    try {
+      const root = resolveTaskToolWorkingDirectory(task) || task.workspaceRoot
+      if (root?.trim()) designModelPath = join(root.trim(), 'design_model.json')
+    } catch {
+      // Keep the data digest visible even if path resolution is unavailable.
+    }
+    parts.push(
+      formatDesignModelConfirmDigest(
+        designModel,
+        importMeta,
+        designModelPath,
+        readRoomCeilingsFromParseReport(workspaceReportMd),
+      ),
+    )
+  } else if (importStep) {
     if (/Floorplan import failed|import failed|source_path/i.test(importOut)) {
       parts.push(
         `### 提取失败\n${importOut}\n\n请重新解析图纸（矢量识别），不要把失败导入当作识别结果。`,
@@ -574,15 +832,28 @@ function formatSketchUpBody(task: AgentTask): string {
     } else {
       const metaLines = importMeta.length
         ? importMeta
-        : ['图纸已导入 design_model（输出过长已截断，请打开 design_model.json 核对）。']
+        : ['导入工具已返回，但当前未能读取项目目录中的 design_model.json。']
       parts.push(
-        ['### 提取结果（请确认）', ...metaLines, '', '确认后回复「继续落模」或「下一阶段」。'].join(
-          '\n',
-        ),
+        [
+          '### 实际落模数据不可用',
+          ...metaLines,
+          '未能读取并展示 design_model.json 前，请勿确认落模；先检查工作目录和导入工具返回的文件路径。',
+        ].join('\n'),
       )
     }
   }
 
+  if (wallOverlayPreviewPath?.endsWith('design_model_preview.svg')) {
+    parts.push(
+      'design_model.json 实际落模几何预览（含该文件记录的拓扑/几何 QA 状态）已附在消息下方。',
+    )
+  } else if (wallOverlayPreviewPath && parseBash) {
+    parts.push('墙体识别叠加图已附在消息下方。')
+  }
+
+  if (continueModel && !executeStep) {
+    parts.push('本次没有执行 execute_project_model，SketchUp 中尚未写入墙体。')
+  }
   if (executeStep) {
     const text = stepOutputText(executeStep)
     if (text) parts.push(`### 落模执行\n${formatExecuteProjectDigestText(text)}`)
@@ -610,8 +881,31 @@ export const sketchUpDomainAdapter: LongTaskDomainAdapter = {
   repairPlan(plan: TaskPlan, task: AgentTask): TaskPlan {
     return repairSketchUpCadPlan(plan, task)
   },
-  mergeHistoryOnRetry(_task, _plan, priorHistory) {
-    // Drop false-completed import/execute soft-fails so retry reopens the truth pipeline.
+  mergeHistoryOnRetry(task, plan, priorHistory) {
+    const goal = (task.goal || task.title || plan.goal || '').trim()
+    const furnitureIntent = `${task.title ?? ''}\n${task.goal ?? ''}\n${plan.goal ?? ''}`
+    const needsExecute =
+      !looksLikeParsedFurniturePlacementGoal(furnitureIntent) &&
+      (looksLikeExplicitModelConfirm(goal) || looksLikeSketchUpContinueExecuteGoal(goal))
+    const hasExecute = priorHistory.some(
+      (step) =>
+        step.status === 'completed' &&
+        /execute_project_model/i.test(String(step.input?.toolName ?? '')) &&
+        wasSketchUpCadPipelineStepEffective(step),
+    )
+    // Retry of an organize-only trunk must rebuild execute; otherwise the
+    // leftover checklist never writes walls and scene-info can still "pass".
+    if (needsExecute && !hasExecute) {
+      let nextPlan = plan.steps.length > 0 ? repairSketchUpCadPlan(plan, task) : plan
+      if (
+        !nextPlan.steps.some((step) =>
+          /execute_project_model/i.test(step.tool?.toolName ?? ''),
+        )
+      ) {
+        nextPlan = repairSketchUpCadPlan(buildConfirmedFloorplanExecutePlan(goal), task)
+      }
+      return mergeSketchUpPhasedHistory(task, nextPlan, priorHistory)
+    }
     return dedupeSketchUpHistory(demoteIneffectiveSketchUpCompletedSteps(priorHistory))
   },
   formatOutcome(task: AgentTask): DomainOutcome {
@@ -628,7 +922,7 @@ export const sketchUpDomainAdapter: LongTaskDomainAdapter = {
     // Organize before execute burns the run; skip so落模 can still proceed.
     if (
       /organize_project_entities/i.test(toolName) &&
-      /Run execute_project_model first|No entities with entity_id to organize|No design_model\.json and scene query returned no entities/i.test(
+      /Run execute_project_model first|No entities with entity_id to organize|No design_model\.json and scene query returned no entities|Bridge batch failed while organizing|Failed to explode prior organize folders|Failed to flatten prior Outliner folders/i.test(
         error,
       )
     ) {

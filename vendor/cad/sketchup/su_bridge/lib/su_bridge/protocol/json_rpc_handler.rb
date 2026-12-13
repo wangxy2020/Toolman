@@ -27,16 +27,16 @@ module SuBridge
     def self.parse_request(data)
       JSON.parse(data)
     rescue JSON::ParserError => e
-      raise ValidationError, "Invalid JSON: #{e.message}"
+      raise ::SuBridge::UndoManager::ValidationError, "Invalid JSON: #{e.message}"
     end
 
     def self.validate_request(request)
       unless request["jsonrpc"] == "2.0"
-        raise ValidationError, "Invalid JSON-RPC version"
+        raise ::SuBridge::UndoManager::ValidationError, "Invalid JSON-RPC version"
       end
 
       unless request["method"]
-        raise ValidationError, "Missing method"
+        raise ::SuBridge::UndoManager::ValidationError, "Missing method"
       end
 
       true

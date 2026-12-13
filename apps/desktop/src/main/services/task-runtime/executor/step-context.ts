@@ -25,7 +25,20 @@ export function findPreviousCompletedToolStep(
 }
 
 export function summarizeStepOutputText(step: TaskStepRecord): string | undefined {
-  return summarizeStepOutput(step.output)
+  const output = step.output
+  if (output && typeof output === 'object' && 'text' in output) {
+    const text = (output as { text?: unknown }).text
+    if (typeof text === 'string' && text.trim()) return text
+  }
+  return summarizeStepOutput(output)
+}
+
+function entityIdsFromListedArray(text: string): string[] {
+  const listed = text.match(/['"]entity_ids['"]\s*:\s*\[([^\]]*)/)
+  if (!listed?.[1]) return []
+  return [...listed[1].matchAll(/['"]([^'"]+)['"]/g)]
+    .map((item) => item[1] ?? '')
+    .filter((id) => id.trim() && id !== RESOLVE_PLACEHOLDER)
 }
 
 function parseFsListOutput(text: string): Array<{ type: 'dir' | 'file'; name: string }> {
@@ -103,25 +116,62 @@ export function needsWallIdInjection(wallId: unknown): boolean {
   return false
 }
 
-/** Pull entity IDs from resolve_entities / query_entities JSON. */
-export function extractEntityIdsFromResolveOutput(text: string): string[] {
+const OPENING_WALL_PIECE_RE = /(?:窗台|门槛|过梁|左段|右段|sill|header|solid)(?:_\d+)?$/i
+
+function entityIdFromRow(row: Record<string, unknown>): string | null {
+  const raw = row.entityID ?? row.entity_id ?? row.id
+  if (raw == null) return null
+  const id = String(raw).trim()
+  return id || null
+}
+
+function isOpeningWallPieceName(name: unknown): boolean {
+  return typeof name === 'string' && OPENING_WALL_PIECE_RE.test(name.trim())
+}
+
+function previousQueryHasEntityList(text: string): boolean {
   try {
     const parsed = JSON.parse(text) as Record<string, unknown>
-    if (Array.isArray(parsed.entity_ids)) {
-      return parsed.entity_ids.map(String).filter((id) => id.trim())
-    }
+    return Array.isArray(parsed.entities) || Array.isArray(parsed.entity_ids)
+  } catch {
+    return false
+  }
+}
+
+/** Pull entity IDs from resolve_entities / query_entities JSON. */
+export function extractEntityIdsFromResolveOutput(
+  text: string,
+  options?: { skipOpeningWallPieces?: boolean },
+): string[] {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>
+    const skipPieces = options?.skipOpeningWallPieces === true
     if (Array.isArray(parsed.entities)) {
       const ids: string[] = []
       for (const entity of parsed.entities) {
         if (!entity || typeof entity !== 'object') continue
-        const row = entity as { entityID?: unknown; entity_id?: unknown; id?: unknown }
-        const raw = row.entityID ?? row.entity_id ?? row.id
-        if (raw != null && String(raw).trim()) ids.push(String(raw))
+        const row = entity as Record<string, unknown>
+        if (skipPieces && isOpeningWallPieceName(row.name)) continue
+        if (
+          skipPieces &&
+          typeof row.type === 'string' &&
+          row.type !== 'group' &&
+          row.type !== 'component'
+        ) {
+          continue
+        }
+        const id = entityIdFromRow(row)
+        if (id) ids.push(id)
       }
       return ids
     }
+    if (Array.isArray(parsed.entity_ids)) {
+      return parsed.entity_ids.map(String).filter((id) => id.trim())
+    }
     return []
   } catch {
+    const listed = entityIdsFromListedArray(text)
+    if (listed.length > 0) return listed
     return extractEntityIdsFromSelectionOutput(text)
   }
 }
@@ -132,7 +182,18 @@ export function injectStepContextIntoToolArgs(
   argsJson: string,
   previousOutput: string | undefined,
 ): string {
-  if (!previousOutput?.trim()) return argsJson
+  if (!previousOutput?.trim()) {
+    try {
+      const args = JSON.parse(argsJson) as Record<string, unknown>
+      if (args.skip_opening_wall_pieces === true) {
+        delete args.skip_opening_wall_pieces
+        return JSON.stringify(args)
+      }
+    } catch {
+      return argsJson
+    }
+    return argsJson
+  }
 
   let args: Record<string, unknown>
   try {
@@ -158,14 +219,17 @@ export function injectStepContextIntoToolArgs(
   }
 
   const selectionTools =
-    /^(move_entity|rotate_entity|scale_entity|apply_material|copy_entity|delete_entity|rename_entity|set_layer|create_group)$/
+    /^(move_entity|rotate_entity|scale_entity|apply_material|copy_entity|delete_entity|rename_entity|set_layer|create_group|push_pull)$/
 
   if (selectionTools.test(base) && needsSelectionEntityIds(args)) {
     const ids = args.entity_ids
     const wantsResolve =
       Array.isArray(ids) && ids.some((id) => String(id) === RESOLVE_PLACEHOLDER)
+    const skipOpeningWallPieces =
+      base === 'delete_entity' && args.skip_opening_wall_pieces === true
+    if (skipOpeningWallPieces) delete args.skip_opening_wall_pieces
     const fromPrev = wantsResolve
-      ? extractEntityIdsFromResolveOutput(previousOutput)
+      ? extractEntityIdsFromResolveOutput(previousOutput, { skipOpeningWallPieces })
       : extractEntityIdsFromSelectionOutput(previousOutput)
     if (fromPrev.length > 0) {
       args.entity_ids = fromPrev
@@ -173,6 +237,11 @@ export function injectStepContextIntoToolArgs(
       if (base === 'rename_entity' && fromPrev[0] && args.entity_id == null) {
         args.entity_id = fromPrev[0]
       }
+    } else if (
+      skipOpeningWallPieces ||
+      (base === 'delete_entity' && wantsResolve && previousQueryHasEntityList(previousOutput))
+    ) {
+      args.entity_ids = []
     }
   }
 

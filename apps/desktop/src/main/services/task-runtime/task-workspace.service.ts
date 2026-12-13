@@ -122,8 +122,18 @@ export function buildTaskWorkingDirectoryMetadata(
 
 /** Tool sandbox root for task execution — matches L1 chat (assistant / workspace folder). */
 export function resolveTaskToolWorkingDirectory(
-  task: Pick<AgentTask, 'id' | 'workspaceRoot' | 'assistantId' | 'workspaceId'>,
+  task: Pick<AgentTask, 'id' | 'workspaceRoot' | 'assistantId' | 'workspaceId'> & {
+    metadata?: Record<string, unknown>
+  },
 ): string {
+  // A task's resolved directory is captured when it is created. Re-reading the
+  // assistant's current setting can silently redirect a resumed task (including
+  // relative MCP paths) into a different project directory.
+  const captured = task.metadata?.[TASK_RESOLVED_WORKING_DIRECTORY_KEY]
+  if (typeof captured === 'string' && captured.trim()) {
+    return resolveWorkingDirectory(captured.trim())
+  }
+
   if (task.assistantId) {
     const assistant = getAssistantRow(task.assistantId)
     const configured = resolveAssistantWorkingDirectory(assistant, task.workspaceId)

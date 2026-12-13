@@ -8,8 +8,10 @@ from pathlib import Path
 from mcp_server.tools.floorplan_topology import (
     apply_topology_to_design_model,
     assess_topology_qa,
+    reconcile_room_labels,
     rebuild_floorplan_topology,
 )
+from mcp_server.tools.wall_layout_normalize import align_orthogonal_wall_butts_stable
 from mcp_server.tools.furniture_clearance_qa import assess_furniture_clearance
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -49,6 +51,58 @@ def test_golden_rect_room_topology_and_hosted_opening():
     assert isinstance(first.get("footprint"), list) and len(first["footprint"]) >= 3
 
 
+def test_validated_topology_replaces_import_extent_candidate_only():
+    fixture = _load("golden_rect_room.json")
+    topology = rebuild_floorplan_topology(fixture["walls"], fixture["openings"])
+    design_model = {
+        "walls": fixture["walls"],
+        "openings": fixture["openings"],
+        "spaces": {
+            "import_001_space_candidate": {
+                "bounds": {"min": [0, 0, 0], "max": [6000, 5000, 2800]},
+                "source": {
+                    "kind": "import_floorplan",
+                    "import_id": "import_001",
+                    "candidate_id": "import_001_space_candidate",
+                },
+            },
+            "manual_room": {"type": "bedroom", "source": {"kind": "user"}},
+            "stale_topology_room": {
+                "type": "other",
+                "source": {"generator": "floorplan_topology"},
+            },
+        },
+    }
+    apply_topology_to_design_model(
+        design_model,
+        topology,
+        candidate_import_id="import_001",
+    )
+    assert "import_001_space_candidate" not in design_model["spaces"]
+    assert "manual_room" in design_model["spaces"]
+    assert "stale_topology_room" not in design_model["spaces"]
+    assert len(design_model["spaces"]) == topology["space_count"] + 1
+
+
+def test_room_label_coverage_is_reported_separately_from_closed_faces():
+    result = reconcile_room_labels(
+        [
+            {"name": "卧室", "x_local": 500, "y_local": 500},
+            {"name": "厨房", "x_local": 5000, "y_local": 5000},
+            {"name": "未知位置"},
+        ],
+        {
+            "room_a": {
+                "footprint": [[0, 0], [1000, 0], [1000, 1000], [0, 1000]]
+            }
+        },
+    )
+    assert result["source_label_count"] == 3
+    assert result["mapped_count"] == 1
+    assert result["unmapped_labels"] == ["厨房"]
+    assert result["unlocated_labels"] == ["未知位置"]
+
+
 def test_golden_l_room_closes_without_double_outer_hull_only():
     fixture = _load("golden_l_room.json")
     topology = rebuild_floorplan_topology(fixture["walls"], fixture.get("openings") or {})
@@ -59,6 +113,17 @@ def test_golden_l_room_closes_without_double_outer_hull_only():
     assert expected["area_mm2_min"] <= area <= expected["area_mm2_max"]
     # Shared corners: edge count tracks segments, not duplicate walls.
     assert topology["edge_count"] == expected["wall_count"]
+
+
+def test_butt_aligned_rect_still_closes_rooms():
+    fixture = _load("golden_rect_room.json")
+    aligned = align_orthogonal_wall_butts_stable(fixture["walls"])
+    topology = rebuild_floorplan_topology(aligned, fixture["openings"])
+    expected = fixture["expected"]
+    assert topology["passed"] is True
+    assert expected["min_face_count"] <= topology["face_count"] <= expected["max_face_count"]
+    qa = assess_topology_qa(topology, require_authority_validated=True)
+    assert qa["passed"] is True
 
 
 def test_open_chain_fails_topology():

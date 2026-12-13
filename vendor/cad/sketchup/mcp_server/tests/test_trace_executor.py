@@ -84,6 +84,33 @@ def test_execute_bridge_operations_stops_on_error_by_default():
     assert len(bridge.requests) == 1
 
 
+def test_failed_batch_is_not_replayed_operation_by_operation():
+    bridge = FakeBridge(
+        [
+            {
+                "error": {
+                    "code": -32001,
+                    "message": "No entities found for IDs: 30608, 30677",
+                }
+            },
+            {"result": {"entity_ids": ["2"]}},
+        ]
+    )
+    operations = [
+        {
+            "operation_id": "group_window",
+            "operation_type": "create_group",
+            "payload": {"entity_ids": ["30608", "30677"], "name": "窗_001"},
+        }
+    ]
+
+    report = execute_bridge_operations(operations, bridge=bridge)
+
+    assert report["status"] == "failed"
+    assert len(bridge.requests) == 1
+    assert bridge.requests[0]["method"] == "execute_operations"
+
+
 def test_sync_execution_report_to_design_model_records_entity_ids():
     design_model = {
         "spaces": {
@@ -173,6 +200,37 @@ def test_sync_execution_report_to_design_model_records_entity_ids():
     assert design_model["components"]["toilet_001"]["entity_id"] == "su-toilet"
     assert design_model["lighting"]["ceiling_light_001"]["entity_id"] == "su-light"
     assert "place_toilet_001" in design_model["execution"]["bridge_operations"]
+
+
+def test_sync_execution_report_reads_batch_result_when_response_is_null():
+    design_model = {
+        "walls": {
+            "wall_001": {"path": [[0, 0, 0], [3000, 0, 0]]},
+        },
+    }
+    execution_report = {
+        "status": "success",
+        "results": [
+            {
+                "operation_id": "wall_001",
+                "operation_type": "create_wall",
+                "ok": True,
+                "result": {
+                    "status": "success",
+                    "entity_ids": ["su-wall"],
+                    "spatial_delta": {},
+                },
+                "response": None,
+            }
+        ],
+    }
+
+    sync = sync_execution_report_to_design_model(design_model, execution_report)
+
+    assert sync["recorded_operations"] == ["wall_001"]
+    assert design_model["execution"]["bridge_operations"]["wall_001"]["entity_ids"] == [
+        "su-wall"
+    ]
 
 
 def test_sync_execution_report_aggregates_split_wall_segments():

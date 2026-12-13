@@ -12,11 +12,15 @@ import {
 
 import { encodeMcpToolName } from '../../mcp-tool-utils'
 import { tryMatchSketchUpBranchEditMacro } from '../branch-edit-macros.js'
+import { readComposedDesignModel } from '../design-model-files.js'
 import {
   looksLikeExplicitModelConfirm,
   looksLikeSketchUpCadGoal,
   looksLikeSketchUpContinueExecuteGoal,
   looksLikeSketchUpFloorplanParseGoal,
+  looksLikeParsedFurniturePlacementGoal,
+  looksLikeWallContourFloorGoal,
+  wallContourFloorThicknessMm,
   looksLikeSketchUpFloorplanParseOnlyGoal,
   looksLikeSketchUpGoal,
   looksLikeSketchUpInteriorFitOutGoal,
@@ -55,7 +59,10 @@ const ROOM_SHELL_TOOL_RE =
 type TaskPlanContext = Pick<
   import('@toolman/shared').AgentTask,
   'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot' | 'metadata'
->
+> & {
+  goal?: string
+  title?: string
+}
 
 /**
  * If the goal clearly matches a create/place macro but the LLM plan used room/import
@@ -173,7 +180,7 @@ function designModelIsCoarseOrStale(
   const path = designModelPathForTask(task)
   if (!path) return false
   try {
-    const dm = JSON.parse(readFileSync(path, 'utf8')) as {
+    const dm = (readComposedDesignModel(path) ?? {}) as {
       walls?: Record<string, unknown> | unknown[]
       spaces?: Record<string, { source?: { assumptions?: unknown[] } }>
       import_sessions?: Record<string, { scale?: { width?: unknown; depth?: unknown } }>
@@ -331,9 +338,9 @@ export function coerceSketchUpContinueExecutePlan(
   let interpretation = interpretationEarly
   // Old parse reports without wall segments must be upgraded before落模.
   if (continueGoal && !interpretation && floorplan && canImport) {
-    steps.push(floorplanParseStep())
+    steps.push(floorplanParseStep(task))
   } else if (continueGoal && interpretation && interpretation.wallCount < 4 && floorplan) {
-    steps.push(floorplanParseStep())
+    steps.push(floorplanParseStep(task))
     interpretation = null
   }
 
@@ -517,9 +524,16 @@ function resolveFloorplanVectorParseScript(): string {
   )
 }
 
+export function requestedFloorplanSourceForTask(task?: TaskPlanContext): string {
+  const named = findFloorplanRelativePathForTask(task)
+  if (named) return named
+  return `${task?.goal ?? ''} ${task?.title ?? ''}`.trim()
+}
+
 export function floorplanParseBashCommand(
   reportMd = PARSE_REPORT_MD,
   reportJson = PARSE_REPORT_JSON,
+  requestedSource = '',
 ): string {
   const script = resolveFloorplanVectorParseScript()
   const marker = '# === TOOLMAN_OUT_PATHS ==='
@@ -533,6 +547,7 @@ export function floorplanParseBashCommand(
     marker,
     `OUT_MD = ${JSON.stringify(reportMd)}`,
     `OUT_JSON = ${JSON.stringify(reportJson)}`,
+    `REQUESTED_SOURCE = ${JSON.stringify(requestedSource)}`,
     (tail ?? '').trimStart(),
     'PY',
   ].join('\n')
@@ -553,17 +568,117 @@ function planHasFloorplanParseBash(plan: TaskPlan): boolean {
   })
 }
 
-function floorplanParseStep(): TaskPlanStep {
+function floorplanParseStep(task?: TaskPlanContext): TaskPlanStep {
   return {
     kind: 'tool',
     title: '识别平面图并生成确认报告',
     description:
-      '按源类型识别：DWG/DXF→dwg2dxf+ezdxf；图片/手绘/扫描→盘点+OCR并写出建模前置清单。写入 floorplan_parse_report.md；禁止把 coarse 壳当作识别完成。',
+      '按消息中的图纸文件名识别：DWG/DXF→dwg2dxf+ezdxf；图片/手绘/扫描→盘点+OCR并写出建模前置清单。写入 floorplan_parse_report.md；禁止把 coarse 壳当作识别完成。',
     tool: {
       toolName: 'bash',
-      argsJson: stringifyToolArgs({ command: floorplanParseBashCommand() }),
+      argsJson: stringifyToolArgs({
+        command: floorplanParseBashCommand(
+          PARSE_REPORT_MD,
+          PARSE_REPORT_JSON,
+          requestedFloorplanSourceForTask(task),
+        ),
+      }),
     },
   }
+}
+
+function floorplanImportId(task?: TaskPlanContext): string {
+  return task?.id
+    ? `review_${task.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`
+    : 'review_floorplan'
+}
+
+function existingFloorplanImportId(task?: TaskPlanContext): string {
+  const fallback = floorplanImportId(task)
+  if (!task) return fallback
+  try {
+    const root = resolveTaskToolWorkingDirectory(task)
+    if (!root) return fallback
+    const model = readComposedDesignModel(join(root, 'design_model.json'))
+    const metadata = model?.metadata && typeof model.metadata === 'object'
+      ? (model.metadata as { import_id?: unknown })
+      : undefined
+    if (typeof metadata?.import_id === 'string' && metadata.import_id.trim()) {
+      return metadata.import_id.trim()
+    }
+    for (const key of ['walls', 'openings', 'spaces']) {
+      const collection = model?.[key]
+      if (!collection || typeof collection !== 'object') continue
+      for (const entity of Object.values(collection as Record<string, unknown>)) {
+        if (!entity || typeof entity !== 'object') continue
+        const source = (entity as { source?: { import_id?: unknown } }).source
+        if (typeof source?.import_id === 'string' && source.import_id.trim()) {
+          return source.import_id.trim()
+        }
+      }
+    }
+  } catch {
+    return fallback
+  }
+  return fallback
+}
+
+function floorplanConstraintStep(task?: TaskPlanContext): TaskPlanStep {
+  const projectPath = task ? resolveTaskToolWorkingDirectory(task) : '.'
+  return {
+    kind: 'tool',
+    title: '校验图纸源约束',
+    description:
+      '对照 source constraints 检查墙、洞口和轮廓。约束未通过时继续复核，不创建 SketchUp 实体。',
+    tool: {
+      toolName: 'mcp__sketchup-mcp-server__validate_import_source_constraints',
+      argsJson: stringifyToolArgs({
+        project_path: projectPath,
+        import_id: existingFloorplanImportId(task),
+      }),
+    },
+  }
+}
+
+export function buildFloorplanParseRepairSteps(task?: TaskPlanContext): TaskPlanStep[] {
+  const sourcePath = findFloorplanRelativePathForTask(task)
+  const projectPath = task ? resolveTaskToolWorkingDirectory(task) : '.'
+  const importId = floorplanImportId(task)
+  const steps: TaskPlanStep[] = [floorplanParseStep(task)]
+  if (sourcePath) {
+    steps.push({
+      kind: 'tool',
+      title: '重新生成并校验 design_model.json',
+      description:
+        '按刚更新的识别结果重写 design_model.json，并执行几何 QA。此步骤只准备可审阅数据，不创建 SketchUp 实体。',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__import_floorplan_to_model',
+        argsJson: stringifyToolArgs({
+          project_path: projectPath,
+          source_path: sourcePath,
+          import_id: importId,
+          source_interpretation_path: SOURCE_INTERPRETATION_JSON,
+          wall_height: 2500,
+          wall_thickness: 120,
+          overwrite: true,
+        }),
+      },
+    })
+    steps.push(floorplanConstraintStep(task))
+  }
+  steps.push({
+    kind: 'tool',
+    title: '复核导入阶段与图纸一致性',
+    description: '调用导入复核，对照识别报告、几何 QA 和图纸预览，确认门、墙、房间和标注是否齐全。',
+    tool: {
+      toolName: 'mcp__sketchup-mcp-server__review_import_stages',
+      argsJson: stringifyToolArgs({
+        project_path: projectPath,
+        import_id: importId,
+      }),
+    },
+  })
+  return steps
 }
 
 function taskSearchRoots(task?: TaskPlanContext): string[] {
@@ -667,7 +782,7 @@ export function coerceSketchUpFloorplanParsePlan(
   if ((hasParseReport || reportOnDisk) && !parseOnly) return plan
 
   if (parseOnly || (parseGoal && !toolNames.some((name) => /execute_project_model/i.test(name)))) {
-    const steps: TaskPlanStep[] = [floorplanParseStep()]
+    const steps: TaskPlanStep[] = [floorplanParseStep(task)]
     if (
       !parseOnly &&
       hasImport &&
@@ -692,7 +807,7 @@ export function coerceSketchUpFloorplanParsePlan(
       summary: plan.summary
         ? `${plan.summary}；先识别图纸再导入/落模`
         : '先识别平面图（矢量或图片），再导入/落模',
-      steps: [floorplanParseStep(), ...plan.steps],
+      steps: [floorplanParseStep(task), ...plan.steps],
     }
   }
 
@@ -1380,6 +1495,23 @@ export function buildConfirmedFloorplanExecutePlan(goal: string): TaskPlan {
       },
       {
         kind: 'tool',
+        title: '按类型整理 Outliner',
+        description: '落模后按类别整理实体。',
+        tool: {
+          toolName: 'mcp__sketchup-mcp-server__organize_project_entities',
+          argsJson: stringifyToolArgs({
+            project_path: '.',
+            scheme: 'by_category',
+            max_depth: 3,
+            include_structure: true,
+            force: true,
+            dry_run: false,
+            use_scene_fallback: true,
+          }),
+        },
+      },
+      {
+        kind: 'tool',
         title: '场景验收',
         tool: {
           toolName: 'mcp__sketchup-mcp-server__get_scene_info',
@@ -1390,18 +1522,676 @@ export function buildConfirmedFloorplanExecutePlan(goal: string): TaskPlan {
   }
 }
 
-export function buildCanonicalFloorplanParsePlan(goal: string): TaskPlan {
+export function buildParsedFurniturePlacementPlan(
+  goal: string,
+  task?: TaskPlanContext,
+): TaskPlan {
+  const projectPath = task ? resolveTaskToolWorkingDirectory(task) || '.' : '.'
   return {
     goal,
-    summary: '平面图识别：同一版图内按位置区分同名房间',
-    steps: [floorplanParseStep()],
+    summary: '按已解析的家具数据布置到现有模型，不重新解析图纸，不改墙体。',
+    steps: [
+      {
+        kind: 'tool',
+        title: '按解析数据布置家具',
+        description:
+          '读取 design_furniture.json 中已对齐的家具，按名称、尺寸和位置放入 SketchUp。已放置的家具不重复创建。',
+        tool: {
+          toolName: 'mcp__sketchup-mcp-server__place_parsed_furniture',
+          argsJson: stringifyToolArgs({ project_path: projectPath }),
+        },
+      },
+      {
+        kind: 'tool',
+        title: '场景验收',
+        tool: {
+          toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+          argsJson: stringifyToolArgs({}),
+        },
+      },
+    ],
   }
 }
 
-function applyCanonicalFloorplanParse(plan: TaskPlan): TaskPlan {
+type FloorPoint = { x: number; y: number }
+
+const FLOOR_POINT_TOLERANCE_MM = 1
+
+function readFootprintPoints(footprint: unknown): FloorPoint[] | null {
+  if (!Array.isArray(footprint) || footprint.length < 3) return null
+  const points: FloorPoint[] = []
+  for (const point of footprint) {
+    if (!Array.isArray(point) || point.length < 2) return null
+    const x = Number(point[0])
+    const y = Number(point[1])
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+    points.push({ x, y })
+  }
+  return points
+}
+
+function sameFloorPoint(a: FloorPoint, b: FloorPoint): boolean {
+  return Math.hypot(a.x - b.x, a.y - b.y) <= FLOOR_POINT_TOLERANCE_MM
+}
+
+function crossFloor(a: FloorPoint, b: FloorPoint, c: FloorPoint): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+function cleanFootprint(points: FloorPoint[]): FloorPoint[] {
+  const cleaned: FloorPoint[] = []
+  for (const point of points) {
+    const prev = cleaned[cleaned.length - 1]
+    if (prev && sameFloorPoint(prev, point)) continue
+    cleaned.push(point)
+  }
+  if (cleaned.length > 1 && sameFloorPoint(cleaned[0]!, cleaned[cleaned.length - 1]!)) {
+    cleaned.pop()
+  }
+  const withoutCollinear: FloorPoint[] = []
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const prev = cleaned[(i - 1 + cleaned.length) % cleaned.length]!
+    const curr = cleaned[i]!
+    const next = cleaned[(i + 1) % cleaned.length]!
+    if (Math.abs(crossFloor(prev, curr, next)) <= FLOOR_POINT_TOLERANCE_MM) continue
+    withoutCollinear.push(curr)
+  }
+  return withoutCollinear.length >= 3 ? withoutCollinear : cleaned
+}
+
+function footprintArea(points: FloorPoint[]): number {
+  let sum = 0
+  for (let i = 0; i < points.length; i += 1) {
+    const a = points[i]!
+    const b = points[(i + 1) % points.length]!
+    sum += a.x * b.y - b.x * a.y
+  }
+  return Math.abs(sum) / 2
+}
+
+function floorContourSteps(label: string, points: FloorPoint[], thickness: number): TaskPlanStep[] {
+  return [
+    {
+      kind: 'tool',
+      title: `绘制地面 ${label} 轮廓`,
+      description: `用直线沿墙内轮廓画闭合线，门和落地洞口的分界在墙中心，标高 0。`,
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__create_line',
+        argsJson: stringifyToolArgs({
+          points: points.map((point) => [point.x, point.y, 0]),
+          closed: true,
+          layer: 'Floors',
+          name: `地面_${label}`,
+        }),
+      },
+    },
+    {
+      kind: 'tool',
+      title: `拉伸地面 ${label}`,
+      description: `把刚画好的轮廓向下拉伸 ${thickness} mm，顶面留在 0。`,
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__push_pull',
+        argsJson: stringifyToolArgs({
+          entity_ids: ['__RESOLVE__'],
+          distance: thickness,
+        }),
+      },
+    },
+  ]
+}
+
+type FloorEndCut = {
+  left: FloorPoint
+  right: FloorPoint
+}
+
+type FloorWall = {
+  id: string
+  ax: number
+  ay: number
+  bx: number
+  by: number
+  thickness: number
+  alignment: string
+  startCut?: FloorEndCut
+  endCut?: FloorEndCut
+}
+
+type FloorDoor = {
+  wallId: string
+  offset: number
+  width: number
+}
+
+function floorDesignModel(projectPath: string, task?: TaskPlanContext): Record<string, unknown> | null {
+  const direct = readComposedDesignModel(join(projectPath, 'design_model.json'))
+  if (direct?.walls && typeof direct.walls === 'object' && Object.keys(direct.walls as object).length > 0) {
+    return direct
+  }
+  const alt = designModelPathForTask(task)
+  if (alt) return readComposedDesignModel(alt) ?? direct
+  return direct
+}
+
+function readFloorWalls(model: Record<string, unknown> | null): FloorWall[] {
+  const walls = model?.walls
+  if (!walls || typeof walls !== 'object') return []
+  const out: FloorWall[] = []
+  for (const [id, raw] of Object.entries(walls as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object') continue
+    const wall = raw as { path?: unknown; thickness?: unknown; alignment?: unknown; end_cuts?: unknown }
+    if (!Array.isArray(wall.path) || wall.path.length < 2) continue
+    const start = wall.path[0]
+    const end = wall.path[wall.path.length - 1]
+    if (!Array.isArray(start) || !Array.isArray(end)) continue
+    const ax = Number(start[0])
+    const ay = Number(start[1])
+    const bx = Number(end[0])
+    const by = Number(end[1])
+    const thickness = Number(wall.thickness)
+    if (![ax, ay, bx, by, thickness].every(Number.isFinite) || thickness <= 0) continue
+    if (Math.hypot(bx - ax, by - ay) < 1) continue
+    const cuts = readFloorEndCuts(wall.end_cuts)
+    out.push({
+      id,
+      ax,
+      ay,
+      bx,
+      by,
+      thickness,
+      alignment: typeof wall.alignment === 'string' ? wall.alignment : 'center',
+      startCut: cuts.start,
+      endCut: cuts.end,
+    })
+  }
+  return out
+}
+
+function readFloorEndCutPoint(value: unknown): FloorPoint | null {
+  if (!Array.isArray(value) || value.length < 2) return null
+  const x = Number(value[0])
+  const y = Number(value[1])
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return { x, y }
+}
+
+function readFloorEndCuts(raw: unknown): { start?: FloorEndCut; end?: FloorEndCut } {
+  if (!raw || typeof raw !== 'object') return {}
+  const cuts = raw as { start?: unknown; end?: unknown }
+  const read = (value: unknown): FloorEndCut | undefined => {
+    if (!Array.isArray(value) || value.length < 2) return undefined
+    const left = readFloorEndCutPoint(value[0])
+    const right = readFloorEndCutPoint(value[1])
+    if (!left || !right) return undefined
+    return { left, right }
+  }
+  return { start: read(cuts.start), end: read(cuts.end) }
+}
+
+function obliqueEndAt(wall: FloorWall, point: FloorPoint): FloorEndCut | null {
+  const dx = wall.bx - wall.ax
+  const dy = wall.by - wall.ay
+  const length = Math.hypot(dx, dy)
+  if (length < 1) return null
+  const t = ((point.x - wall.ax) * dx + (point.y - wall.ay) * dy) / length
+  const slack = wall.thickness
+  if (wall.startCut && t <= 2 && t >= -slack) return wall.startCut
+  if (wall.endCut && t >= length - 2 && t <= length + slack) return wall.endCut
+  return null
+}
+
+function roomSideEndCorner(wall: FloorWall, cut: FloorEndCut, polygon: FloorPoint[]): FloorPoint {
+  const normal = wallInteriorNormal(wall, polygon)
+  const length = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay) || 1
+  const left = { x: -(wall.by - wall.ay) / length, y: (wall.bx - wall.ax) / length }
+  if (left.x * normal.x + left.y * normal.y >= 0) return cut.left
+  return cut.right
+}
+
+function obliqueFloorPoint(
+  wall: FloorWall,
+  center: FloorPoint,
+  polygon: FloorPoint[],
+  onCenterline: boolean,
+): FloorPoint | null {
+  const cut = obliqueEndAt(wall, center)
+  if (!cut) return null
+  if (!onCenterline) return roomSideEndCorner(wall, cut, polygon)
+  return lineIntersection({ x: wall.ax, y: wall.ay }, { x: wall.bx, y: wall.by }, cut.left, cut.right)
+}
+
+function readFloorDoors(model: Record<string, unknown> | null): FloorDoor[] {
+  const openings = model?.openings
+  if (!openings || typeof openings !== 'object') return []
+  const out: FloorDoor[] = []
+  for (const raw of Object.values(openings as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object') continue
+    const opening = raw as { type?: unknown; host_wall?: unknown; offset?: unknown; width?: unknown }
+    const sill = Number((opening as { sill_height?: unknown }).sill_height)
+    const floorLevelOpening =
+      opening.type === 'door' ||
+      (opening.type === 'opening' && (!Number.isFinite(sill) || sill <= 0))
+    if (!floorLevelOpening) continue
+    if (typeof opening.host_wall !== 'string') continue
+    const offset = Number(opening.offset)
+    const width = Number(opening.width)
+    if (!Number.isFinite(offset) || !Number.isFinite(width) || width <= 0) continue
+    out.push({ wallId: opening.host_wall, offset, width })
+  }
+  return out
+}
+
+function signedFloorArea(points: FloorPoint[]): number {
+  let sum = 0
+  for (let i = 0; i < points.length; i += 1) {
+    const a = points[i]!
+    const b = points[(i + 1) % points.length]!
+    sum += a.x * b.y - b.x * a.y
+  }
+  return sum / 2
+}
+
+function pointInFloorPolygon(point: FloorPoint, polygon: FloorPoint[]): boolean {
+  let inside = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const a = polygon[i]!
+    const b = polygon[j]!
+    const crosses =
+      a.y > point.y !== b.y > point.y &&
+      point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y || 1e-9) + a.x
+    if (crosses) inside = !inside
+  }
+  return inside
+}
+
+function distanceToSegment(point: FloorPoint, wall: FloorWall): number {
+  const dx = wall.bx - wall.ax
+  const dy = wall.by - wall.ay
+  const length2 = dx * dx + dy * dy
+  const t = Math.max(0, Math.min(1, ((point.x - wall.ax) * dx + (point.y - wall.ay) * dy) / length2))
+  return Math.hypot(point.x - (wall.ax + dx * t), point.y - (wall.ay + dy * t))
+}
+
+function matchFloorWall(a: FloorPoint, b: FloorPoint, walls: FloorWall[]): FloorWall | null {
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  const edgeLen = Math.hypot(b.x - a.x, b.y - a.y)
+  if (edgeLen < 1) return null
+  const ex = (b.x - a.x) / edgeLen
+  const ey = (b.y - a.y) / edgeLen
+  let best: FloorWall | null = null
+  let bestDist = Infinity
+  for (const wall of walls) {
+    const wallLen = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay)
+    const parallel = Math.abs(ex * ((wall.bx - wall.ax) / wallLen) + ey * ((wall.by - wall.ay) / wallLen))
+    if (parallel < 0.98) continue
+    const dist = distanceToSegment(mid, wall)
+    if (dist > wall.thickness / 2 + 120) continue
+    if (dist < bestDist) {
+      best = wall
+      bestDist = dist
+    }
+  }
+  return best
+}
+
+function innerFaceDistance(wall: FloorWall): number {
+  if (wall.alignment === 'inner') return 0
+  if (wall.alignment === 'outer') return wall.thickness
+  return wall.thickness / 2
+}
+
+function edgeInteriorNormal(a: FloorPoint, b: FloorPoint, polygon: FloorPoint[]): FloorPoint {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1
+  const left = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length }
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  const probe = { x: mid.x + left.x * 8, y: mid.y + left.y * 8 }
+  if (pointInFloorPolygon(probe, polygon)) return left
+  return { x: -left.x, y: -left.y }
+}
+
+function doorCutsOnEdge(
+  a: FloorPoint,
+  b: FloorPoint,
+  wall: FloorWall,
+  doors: FloorDoor[],
+): Array<{ t0: number; t1: number }> {
+  const edgeLen = Math.hypot(b.x - a.x, b.y - a.y)
+  const ex = (b.x - a.x) / edgeLen
+  const ey = (b.y - a.y) / edgeLen
+  const wallLen = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay)
+  const wx = (wall.bx - wall.ax) / wallLen
+  const wy = (wall.by - wall.ay) / wallLen
+  const cuts: Array<{ t0: number; t1: number }> = []
+  for (const door of doors) {
+    if (door.wallId !== wall.id) continue
+    const p0 = { x: wall.ax + wx * door.offset, y: wall.ay + wy * door.offset }
+    const p1 = {
+      x: wall.ax + wx * (door.offset + door.width),
+      y: wall.ay + wy * (door.offset + door.width),
+    }
+    const tA = (p0.x - a.x) * ex + (p0.y - a.y) * ey
+    const tB = (p1.x - a.x) * ex + (p1.y - a.y) * ey
+    const t0 = Math.max(0, Math.min(tA, tB))
+    const t1 = Math.min(edgeLen, Math.max(tA, tB))
+    if (t1 - t0 > 1) cuts.push({ t0, t1 })
+  }
+  return cuts.sort((left, right) => left.t0 - right.t0)
+}
+
+function pointOnEdge(a: FloorPoint, b: FloorPoint, t: number): FloorPoint {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1
+  return { x: a.x + ((b.x - a.x) * t) / length, y: a.y + ((b.y - a.y) * t) / length }
+}
+
+function offsetPoint(point: FloorPoint, normal: FloorPoint, distance: number): FloorPoint {
+  return { x: point.x + normal.x * distance, y: point.y + normal.y * distance }
+}
+
+function projectToWallCenter(point: FloorPoint, wall: FloorWall): FloorPoint {
+  const dx = wall.bx - wall.ax
+  const dy = wall.by - wall.ay
+  const length2 = dx * dx + dy * dy
+  const t = length2 === 0 ? 0 : ((point.x - wall.ax) * dx + (point.y - wall.ay) * dy) / length2
+  return { x: wall.ax + dx * t, y: wall.ay + dy * t }
+}
+
+function wallInteriorNormal(wall: FloorWall, polygon: FloorPoint[]): FloorPoint {
+  const length = Math.hypot(wall.bx - wall.ax, wall.by - wall.ay) || 1
+  const left = { x: -(wall.by - wall.ay) / length, y: (wall.bx - wall.ax) / length }
+  const mid = { x: (wall.ax + wall.bx) / 2, y: (wall.ay + wall.by) / 2 }
+  const center = polygon.reduce(
+    (sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }),
+    { x: 0, y: 0 },
+  )
+  const toRoom = {
+    x: center.x / polygon.length - mid.x,
+    y: center.y / polygon.length - mid.y,
+  }
+  if (left.x * toRoom.x + left.y * toRoom.y >= 0) return left
+  return { x: -left.x, y: -left.y }
+}
+
+function lineIntersection(
+  a: FloorPoint,
+  b: FloorPoint,
+  c: FloorPoint,
+  d: FloorPoint,
+): FloorPoint | null {
+  const dx1 = b.x - a.x
+  const dy1 = b.y - a.y
+  const dx2 = d.x - c.x
+  const dy2 = d.y - c.y
+  const det = dx1 * dy2 - dy1 * dx2
+  if (Math.abs(det) < 1e-6) return null
+  const t = ((c.x - a.x) * dy2 - (c.y - a.y) * dx2) / det
+  return { x: a.x + dx1 * t, y: a.y + dy1 * t }
+}
+
+function pointOnLine(point: FloorPoint, a: FloorPoint, b: FloorPoint): boolean {
+  const length = Math.hypot(b.x - a.x, b.y - a.y)
+  if (length < 1) return sameFloorPoint(point, a)
+  const cross = Math.abs((b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x)) / length
+  return cross <= 2
+}
+
+function pointOnSegment(point: FloorPoint, a: FloorPoint, b: FloorPoint): boolean {
+  if (!pointOnLine(point, a, b)) return false
+  const length = Math.hypot(b.x - a.x, b.y - a.y)
+  if (length < 1) return sameFloorPoint(point, a)
+  const dot = (point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)
+  return dot >= -2 && dot <= length * length + 2
+}
+
+function trimChainsToNeighborEnds(chains: FloorPoint[][]): void {
+  for (let i = 0; i < chains.length; i += 1) {
+    const chain = chains[i]!
+    const next = chains[(i + 1) % chains.length]!
+    const end = chain[chain.length - 1]!
+    const prev = chain[chain.length - 2] ?? chain[0]!
+    const nextStart = next[0]!
+    const nextSecond = next[1] ?? nextStart
+    if (
+      !sameFloorPoint(end, nextStart) &&
+      Math.hypot(end.x - nextStart.x, end.y - nextStart.y) <= 800 &&
+      pointOnSegment(nextStart, prev, end)
+    ) {
+      chain[chain.length - 1] = nextStart
+    }
+    const trimmedEnd = chain[chain.length - 1]!
+    if (
+      !sameFloorPoint(trimmedEnd, nextStart) &&
+      Math.hypot(trimmedEnd.x - nextStart.x, trimmedEnd.y - nextStart.y) <= 800 &&
+      pointOnLine(trimmedEnd, nextStart, nextSecond)
+    ) {
+      next[0] = trimmedEnd
+    }
+  }
+}
+
+function innerContourWithDoorCenters(
+  footprint: FloorPoint[],
+  walls: FloorWall[],
+  doors: FloorDoor[],
+): FloorPoint[] {
+  if (walls.length === 0 || footprint.length < 3) return footprint
+  const chains: FloorPoint[][] = []
+  for (let i = 0; i < footprint.length; i += 1) {
+    const a = footprint[i]!
+    const b = footprint[(i + 1) % footprint.length]!
+    const wall = matchFloorWall(a, b, walls)
+    const edgeLen = Math.hypot(b.x - a.x, b.y - a.y)
+    if (!wall && edgeLen <= 800) {
+      const prevA = footprint[(i - 1 + footprint.length) % footprint.length]!
+      const nextB = footprint[(i + 2) % footprint.length]!
+      if (matchFloorWall(prevA, a, walls) && matchFloorWall(b, nextB, walls)) continue
+    }
+    const normal = wall ? wallInteriorNormal(wall, footprint) : edgeInteriorNormal(a, b, footprint)
+    const inset = wall ? innerFaceDistance(wall) : 0
+    const cuts = wall ? doorCutsOnEdge(a, b, wall, doors) : []
+    const marks = [0, edgeLen]
+    for (const cut of cuts) {
+      marks.push(cut.t0, cut.t1)
+    }
+    marks.sort((left, right) => left - right)
+    const chain: FloorPoint[] = []
+    for (let m = 0; m < marks.length - 1; m += 1) {
+      const t0 = marks[m]!
+      const t1 = marks[m + 1]!
+      if (t1 - t0 < 0.5) continue
+      const midT = (t0 + t1) / 2
+      const inDoor = cuts.some((cut) => midT >= cut.t0 - 0.5 && midT <= cut.t1 + 0.5)
+      const distance = inDoor || !wall ? 0 : inset
+      const base0 = wall ? projectToWallCenter(pointOnEdge(a, b, t0), wall) : pointOnEdge(a, b, t0)
+      const base1 = wall ? projectToWallCenter(pointOnEdge(a, b, t1), wall) : pointOnEdge(a, b, t1)
+      const p0 =
+        (wall && obliqueFloorPoint(wall, base0, footprint, inDoor)) || offsetPoint(base0, normal, distance)
+      const p1 =
+        (wall && obliqueFloorPoint(wall, base1, footprint, inDoor)) || offsetPoint(base1, normal, distance)
+      if (chain.length > 0 && !sameFloorPoint(chain[chain.length - 1]!, p0)) chain.push(p0)
+      else if (chain.length === 0) chain.push(p0)
+      if (!sameFloorPoint(chain[chain.length - 1]!, p1)) chain.push(p1)
+    }
+    if (chain.length >= 2 && chain.some((point) => !sameFloorPoint(point, chain[0]!))) chains.push(chain)
+  }
+  if (chains.length < 3) return footprint
+  trimChainsToNeighborEnds(chains)
+
+  const corners: Array<FloorPoint | null> = chains.map((chain, i) => {
+    const next = chains[(i + 1) % chains.length]!
+    const end = chain[chain.length - 1]!
+    const prevPoint = chain[chain.length - 2] ?? chain[0]!
+    const nextStart = next[0]!
+    const nextSecond = next[1] ?? nextStart
+    const hit = lineIntersection(prevPoint, end, nextStart, nextSecond)
+    if (hit && Math.hypot(hit.x - end.x, hit.y - end.y) <= 800) return hit
+    return null
+  })
+  const joined: FloorPoint[] = []
+  for (let i = 0; i < chains.length; i += 1) {
+    const chain = chains[i]!
+    const startCorner = corners[(i - 1 + chains.length) % chains.length]
+    const endCorner = corners[i]
+    const startPoint = startCorner ?? chain[0]!
+    if (joined.length === 0 || !sameFloorPoint(joined[joined.length - 1]!, startPoint)) {
+      joined.push(startPoint)
+    }
+    if (!startCorner && !sameFloorPoint(startPoint, chain[0]!)) joined.push(chain[0]!)
+    for (let k = 1; k < chain.length - 1; k += 1) {
+      const point = chain[k]!
+      if (!sameFloorPoint(joined[joined.length - 1]!, point)) joined.push(point)
+    }
+    const endPoint = endCorner ?? chain[chain.length - 1]!
+    if (!sameFloorPoint(joined[joined.length - 1]!, endPoint)) joined.push(endPoint)
+  }
+  if (joined.length > 1 && sameFloorPoint(joined[0]!, joined[joined.length - 1]!)) joined.pop()
+  const cleaned = cleanFootprint(joined)
+  if (cleaned.length < 3 || footprintArea(cleaned) < 1000) return footprint
+  if (Math.abs(signedFloorArea(cleaned)) < 1) return footprint
+  return cleaned
+}
+
+function floorBoxSteps(projectPath: string, thickness: number, task?: TaskPlanContext): TaskPlanStep[] {
+  const model = floorDesignModel(projectPath, task)
+  const walls = readFloorWalls(model)
+  const doors = readFloorDoors(model)
+  const spaces =
+    model?.spaces && typeof model.spaces === 'object'
+      ? (model.spaces as Record<string, unknown>)
+      : {}
+  const steps: TaskPlanStep[] = [
+    {
+      kind: 'tool',
+      title: '查找已有地面',
+      description: '查找 Floors 图层上已有的地面，避免和新轮廓叠在一起。',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__query_entities',
+        argsJson: stringifyToolArgs({
+          layer: 'Floors',
+          recursive: true,
+          include_components: true,
+          limit: 2000,
+        }),
+      },
+    },
+    {
+      kind: 'tool',
+      title: '删除已有地面',
+      description: '删除已有地面，再按墙内轮廓重画，门洞处按墙中心划分。',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__delete_entity',
+        argsJson: stringifyToolArgs({
+          entity_ids: ['__RESOLVE__'],
+        }),
+      },
+    },
+  ]
+  for (const [spaceId, raw] of Object.entries(spaces)) {
+    if (!raw || typeof raw !== 'object') continue
+    const space = raw as { name?: unknown; footprint?: unknown }
+    const points = readFootprintPoints(space.footprint)
+    if (!points) continue
+    const cleaned = innerContourWithDoorCenters(cleanFootprint(points), walls, doors)
+    if (cleaned.length < 3) continue
+    const label = typeof space.name === 'string' && space.name.trim() ? space.name.trim() : spaceId
+    steps.push(...floorContourSteps(label, cleaned, thickness))
+  }
+  return steps
+}
+
+export function buildWallContourFloorPlan(
+  goal: string,
+  task?: TaskPlanContext,
+): TaskPlan {
+  const projectPath = task ? resolveTaskToolWorkingDirectory(task) || '.' : '.'
+  const thickness = wallContourFloorThicknessMm(goal)
+  return {
+    goal,
+    summary: `按各空间墙内轮廓创建地面，门洞处按墙中心划分，厚度 ${thickness} mm，不重做墙体。`,
+    steps: [
+      ...floorBoxSteps(projectPath, thickness, task),
+      {
+        kind: 'tool',
+        title: '场景验收',
+        tool: {
+          toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+          argsJson: stringifyToolArgs({}),
+        },
+      },
+    ],
+  }
+}
+
+export function buildCanonicalFloorplanParsePlan(
+  goal: string,
+  task?: TaskPlanContext,
+): TaskPlan {
+  const sourcePath = findFloorplanRelativePathForTask(task)
+  const projectPath = task ? resolveTaskToolWorkingDirectory(task) : '.'
+  const importId = task?.id
+    ? `review_${task.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`
+    : 'review_floorplan'
+  const steps: TaskPlanStep[] = [floorplanParseStep(task)]
+  if (sourcePath) {
+    steps.push({
+      kind: 'tool',
+      title: '生成并校验 design_model.json',
+      description:
+        '读取刚生成的 source_interpretation.json，写入墙体、对齐后的家具/水电候选，执行墙体几何与拓扑 QA，并生成带家具的 design_model_preview.svg。此步骤只准备可审阅数据，不创建 SketchUp 实体。',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__import_floorplan_to_model',
+        argsJson: stringifyToolArgs({
+          project_path: projectPath,
+          source_path: sourcePath,
+          import_id: importId,
+          source_interpretation_path: SOURCE_INTERPRETATION_JSON,
+          wall_height: 2500,
+          wall_thickness: 120,
+          overwrite: true,
+        }),
+      },
+    })
+    steps.push(floorplanConstraintStep(task))
+    steps.push({
+      kind: 'tool',
+      title: '复核导入阶段与图纸一致性',
+      description:
+        '调用导入复核，对照识别报告、几何 QA、叠加图和预览，确认墙、门、窗、房间和标注是否齐全。此步骤不创建 SketchUp 实体。',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__review_import_stages',
+        argsJson: stringifyToolArgs({
+          project_path: projectPath,
+          import_id: importId,
+        }),
+      },
+    })
+  }
+  return {
+    goal,
+    summary:
+      '平面图识别 → 生成 design_model.json → 几何 QA 与导入复核（等待确认，不执行 SketchUp）',
+    steps,
+  }
+}
+
+function applyCanonicalFloorplanParse(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
   const goal = (plan.goal ?? '').trim()
   if (!looksLikeSketchUpFloorplanParseOnlyGoal(goal)) return plan
-  return buildCanonicalFloorplanParsePlan(goal || plan.goal)
+  const canonical = buildCanonicalFloorplanParsePlan(goal || plan.goal, task)
+  const blocked = /execute_project_model|build_and_execute_rectangular_space|create_rectangular_room/i
+  const covered = /floorplan|import_floorplan_to_model|validate_import_source_constraints|review_import_stages|^bash$/i
+  const extras = plan.steps.filter((step) => {
+    const name = step.tool?.toolName ?? ''
+    if (!name || blocked.test(name) || covered.test(name)) return false
+    return /record_import_correction|apply_design_model_correction|capture_design|review_model_against_import_source|fs_read/i.test(
+      name,
+    )
+  })
+  if (extras.length === 0) return canonical
+  return {
+    ...canonical,
+    summary: `${canonical.summary}；保留反思补充的复核步骤`,
+    steps: [...canonical.steps, ...extras],
+  }
 }
 
 /**
@@ -1419,8 +2209,12 @@ function dropSatisfiedSourceInterpretation(plan: TaskPlan, task?: TaskPlanContex
   return { ...plan, steps }
 }
 
-function ensureExecuteOnConfirmedFloorplan(plan: TaskPlan): TaskPlan {
-  const goal = (plan.goal ?? '').trim()
+function confirmGoalText(plan: TaskPlan, task?: TaskPlanContext): string {
+  return [plan.goal, task?.goal, task?.title].filter((text) => Boolean(text?.trim())).join('\n')
+}
+
+function ensureExecuteOnConfirmedFloorplan(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
+  const goal = confirmGoalText(plan, task)
   if (!looksLikeExplicitModelConfirm(goal)) return plan
   if (
     plan.steps.some((step) => /execute_project_model/i.test(step.tool?.toolName ?? ''))
@@ -1432,7 +2226,14 @@ function ensureExecuteOnConfirmedFloorplan(plan: TaskPlan): TaskPlan {
       step.tool?.toolName ?? '',
     ),
   )
-  if (!ready) return plan
+  if (!ready) {
+    const confirmed = buildConfirmedFloorplanExecutePlan(plan.goal || goal)
+    return {
+      ...confirmed,
+      goal: plan.goal || confirmed.goal,
+      summary: plan.summary || confirmed.summary,
+    }
+  }
   const executeStep: TaskPlanStep = {
     kind: 'tool',
     title: '围护落模到 SketchUp',
@@ -1487,12 +2288,45 @@ function coerceRoomShellAwayFromFloorplanExecute(plan: TaskPlan): TaskPlan {
   return { ...plan, summary: macro.summary, steps: macro.steps }
 }
 
+function appendFloorsAfterExecute(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
+  const hasExecute = plan.steps.some((step) =>
+    /execute_project_model/i.test(step.tool?.toolName ?? ''),
+  )
+  if (!hasExecute) return plan
+  if (plan.steps.some((step) => /create_line/i.test(step.tool?.toolName ?? ''))) return plan
+  const projectPath = task ? resolveTaskToolWorkingDirectory(task) || '.' : '.'
+  const thickness = wallContourFloorThicknessMm([plan.goal, task?.goal, task?.title].filter(Boolean).join('\n'))
+  const floorSteps = floorBoxSteps(projectPath, thickness, task).filter(
+    (step) => !/get_scene_info/i.test(step.tool?.toolName ?? ''),
+  )
+  if (!floorSteps.some((step) => /create_line/i.test(step.tool?.toolName ?? ''))) return plan
+  const executeIdx = plan.steps.findIndex((step) =>
+    /execute_project_model/i.test(step.tool?.toolName ?? ''),
+  )
+  const steps = [...plan.steps]
+  steps.splice(executeIdx + 1, 0, ...floorSteps)
+  return {
+    ...plan,
+    summary: plan.summary
+      ? `${plan.summary}；墙体落模后按墙内轮廓创建地面`
+      : '墙体落模后按墙内轮廓创建地面',
+    steps,
+  }
+}
+
 export function repairSketchUpCadPlan(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  let next = applyCanonicalFloorplanParse(plan)
+  const furnitureGoal = [plan.goal, task?.goal, task?.title].filter(Boolean).join('\n')
+  if (looksLikeParsedFurniturePlacementGoal(furnitureGoal)) {
+    return buildParsedFurniturePlacementPlan(plan.goal || furnitureGoal, task)
+  }
+  if (looksLikeWallContourFloorGoal(furnitureGoal)) {
+    return buildWallContourFloorPlan(plan.goal || furnitureGoal, task)
+  }
+  let next = applyCanonicalFloorplanParse(plan, task)
   next = coerceRoomShellAwayFromFloorplanExecute(next)
   next = dropSatisfiedSourceInterpretation(next, task)
   next = gateUnconfirmedFloorplanExecute(next)
-  next = ensureExecuteOnConfirmedFloorplan(next)
+  next = ensureExecuteOnConfirmedFloorplan(next, task)
   next = stripInventedOpeningsOnCadExecute(next)
   next = ensureExecuteBeforeOrganize(next)
   next = patchSketchUpPlanToolArgs(next, task)
@@ -1512,5 +2346,69 @@ export function repairSketchUpCadPlan(plan: TaskPlan, task?: TaskPlanContext): T
   } else {
     next = ensureImportIdOnExtractSteps(next)
   }
-  return next
+  next = appendFloorsAfterExecute(next, task)
+  return patchConfirmedModelReviewArgs(next, task)
+}
+
+function patchConfirmedModelReviewArgs(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
+  const goal = confirmGoalText(plan, task)
+  const confirming =
+    looksLikeExplicitModelConfirm(goal) || looksLikeSketchUpContinueExecuteGoal(goal)
+  if (!confirming) return plan
+  const projectPath = task ? resolveTaskToolWorkingDirectory(task) || '.' : '.'
+  const importId = existingFloorplanImportId(task)
+  const steps = plan.steps.map((step) => {
+    const name = step.tool?.toolName ?? ''
+    if (!/review_model_against_import_source/i.test(name) || !step.tool) return step
+    return {
+      ...step,
+      tool: {
+        ...step.tool,
+        argsJson: stringifyToolArgs({
+          project_path: projectPath,
+          import_id: importId,
+        }),
+      },
+    }
+  })
+  const hasReview = steps.some((step) =>
+    /review_model_against_import_source/i.test(step.tool?.toolName ?? ''),
+  )
+  const hasCapture = steps.some((step) => /capture_design/i.test(step.tool?.toolName ?? ''))
+  const hasExecute = steps.some((step) => /execute_project_model/i.test(step.tool?.toolName ?? ''))
+  if (!hasExecute) return { ...plan, steps }
+  const sceneIdx = steps.findIndex((step) => /get_scene_info/i.test(step.tool?.toolName ?? ''))
+  const insertAt = sceneIdx >= 0 ? sceneIdx : steps.length
+  const added: TaskPlanStep[] = []
+  if (!hasCapture) {
+    added.push({
+      kind: 'tool',
+      title: '截取落模视图',
+      description: '截取当前 SketchUp 视图，供对照图纸复核。',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__capture_design',
+        argsJson: stringifyToolArgs({
+          output_path: join(projectPath, 'scripts/su_phases/model_capture.png'),
+          width: 1920,
+          height: 1080,
+        }),
+      },
+    })
+  }
+  if (!hasReview) {
+    added.push({
+      kind: 'tool',
+      title: '对照导入源复核模型',
+      description: '把落模后的墙、洞口和空间对照导入源证据。',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__review_model_against_import_source',
+        argsJson: stringifyToolArgs({
+          project_path: projectPath,
+          import_id: importId,
+        }),
+      },
+    })
+  }
+  if (added.length > 0) steps.splice(insertAt, 0, ...added)
+  return { ...plan, steps }
 }

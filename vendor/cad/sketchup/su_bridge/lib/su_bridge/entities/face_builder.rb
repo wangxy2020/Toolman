@@ -16,11 +16,11 @@ module SuBridge
 
       def self.create_from_vertices(vertices, options = {})
         points = vertices.map { |v| Geom::Point3d.new(mm_to_inch(v[0]), mm_to_inch(v[1]), mm_to_inch(v[2])) }
-        raise ValidationError, "Need at least 3 vertices" if points.length < 3
+        raise ::SuBridge::UndoManager::ValidationError, "Need at least 3 vertices" if points.length < 3
 
         # Check if points are collinear
         if collinear?(points)
-          raise ValidationError, "Points are collinear"
+          raise ::SuBridge::UndoManager::ValidationError, "Points are collinear"
         end
 
         face = sketchup.active_model.entities.add_face(points)
@@ -31,8 +31,68 @@ module SuBridge
         face
       end
 
+      # Draw a line loop the way the SketchUp line tool does. A closed loop
+      # becomes a face, which push_pull can then extrude.
+      def self.create_line(points, options = {})
+        raise ::SuBridge::UndoManager::ValidationError, "points required" unless points.is_a?(Array) && points.length >= 2
+
+        pts = points.map { |v| Geom::Point3d.new(mm_to_inch(v[0]), mm_to_inch(v[1]), mm_to_inch(v[2] || 0)) }
+        closed = options.key?("closed") ? options["closed"] : pts.length >= 3
+        if closed && pts.length < 3
+          raise ::SuBridge::UndoManager::ValidationError, "closed line needs at least 3 points"
+        end
+        if closed && collinear?(pts)
+          raise ::SuBridge::UndoManager::ValidationError, "Points are collinear"
+        end
+
+        model = sketchup.active_model
+        group = model.entities.add_group
+        span = closed ? pts.length : pts.length - 1
+        edges = []
+        span.times do |index|
+          edges << group.entities.add_line(pts[index], pts[(index + 1) % pts.length])
+        end
+
+        face = nil
+        if closed
+          edges.each { |edge| edge.find_faces if edge && (!edge.respond_to?(:deleted?) || !edge.deleted?) }
+          face = group.entities.grep(sketchup.const_get(:Face)).max_by { |item| item.area.to_f }
+          face ||= group.entities.add_face(pts)
+        end
+
+        apply_layer(group, options["layer"]) if options["layer"]
+        apply_layer(face, options["layer"]) if face && options["layer"]
+        naming_options = options.merge(
+          "entity_id" => (group.respond_to?(:entityID) ? group.entityID : nil)
+        )
+        SuBridge::Entities::Naming.apply_group_name(group, naming_options, "Line")
+
+        { group: group, face: face }
+      end
+
+      # Extrude a face downward by distance_mm so a floor drawn at z=0 keeps its top.
+      def self.push_pull(entity, distance_mm)
+        depth = distance_mm.to_f.abs
+        raise ::SuBridge::UndoManager::ValidationError, "distance must be positive" if depth <= 0
+
+        face = entity
+        unless face_entity?(face)
+          container = entity.respond_to?(:entities) ? entity.entities : nil
+          face = container.grep(sketchup.const_get(:Face)).max_by { |item| item.area.to_f } if container
+        end
+        raise ::SuBridge::UndoManager::ValidationError, "push_pull needs a face" unless face_entity?(face)
+
+        inches = mm_to_inch(depth)
+        if face.normal.z >= 0
+          face.pushpull(-inches)
+        else
+          face.pushpull(inches)
+        end
+        face
+      end
+
       def self.create_box(corner, width, depth, height, options = {})
-        raise ValidationError, "All dimensions must be positive" if width <= 0 || depth <= 0 || height <= 0
+        raise ::SuBridge::UndoManager::ValidationError, "All dimensions must be positive" if width <= 0 || depth <= 0 || height <= 0
 
         x, y, z = corner
 
@@ -102,6 +162,10 @@ module SuBridge
       end
 
       private
+
+      def self.face_entity?(entity)
+        entity && entity.respond_to?(:typename) && entity.typename == "Face"
+      end
 
       def self.collinear?(points)
         return false if points.length < 3

@@ -27,7 +27,11 @@ def test_standard_request_reports_quality_gap_when_execution_is_coarse(tmp_path:
     assert result["actual_mode"] == "coarse"
     assert result["status"] == "imported_quality_gap"
     assert result["executable_for_full_model"] is False
+    assert result["modeling_allowed"] is False
+    assert result["quality_status"] == "degraded"
+    assert result["processing_status"] == "completed"
     assert result["quality_flags"]["quality_gap"] is True
+    assert result["quality_flags"]["FALLBACK_TO_COARSE"] is True
     assert result["quality_flags"]["executable_for_full_model"] is False
 
 
@@ -48,3 +52,5 @@ def test_coarse_request_keeps_imported_status(tmp_path: Path):
     assert result["status"] == "imported"
     assert result["actual_mode"] == "coarse"
     assert result["quality_flags"]["quality_gap"] is False
+    assert result["modeling_allowed"] is False
+    assert result["quality_status"] == "degraded"

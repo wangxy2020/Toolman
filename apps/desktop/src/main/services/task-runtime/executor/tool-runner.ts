@@ -94,6 +94,25 @@ function parseJsonOutputPath(output: string): string | undefined {
   return undefined
 }
 
+function addStableWallIdentity(
+  toolName: string,
+  argsJson: string,
+  task: AgentTask | undefined,
+  stepId: string | undefined,
+): string {
+  const shortName = toolName.includes('__') ? toolName.split('__').pop() : toolName
+  if (shortName?.toLowerCase() !== 'create_wall' || !task?.id || !stepId) return argsJson
+
+  try {
+    const args = JSON.parse(argsJson || '{}') as Record<string, unknown>
+    if (typeof args.wall_id === 'string' && args.wall_id.trim()) return argsJson
+    args.wall_id = `agent_${task.id}_${stepId}`
+    return JSON.stringify(args)
+  } catch {
+    return argsJson
+  }
+}
+
 function maybeRegisterTaskArtifactFromTool(
   task: AgentTask,
   toolName: string,
@@ -221,9 +240,15 @@ export async function runTaskTool(
 
       try {
         const workingDirectory = context.workingDirectory ?? ''
+        const identifiedArgsJson = addStableWallIdentity(
+          toolName,
+          argsJson,
+          task,
+          options.stepId,
+        )
         const resolvedArgsJson = workingDirectory
-          ? absolutizeTaskMcpToolArgs(toolName, argsJson, workingDirectory)
-          : argsJson
+          ? absolutizeTaskMcpToolArgs(toolName, identifiedArgsJson, workingDirectory)
+          : identifiedArgsJson
 
         const output = await executeWithTimeout(
           () => executeToolCall(toolName, resolvedArgsJson, context),

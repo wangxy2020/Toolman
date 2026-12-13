@@ -120,8 +120,11 @@ def execute_bridge_operations(
         unknown = isinstance(error, dict) and "Unknown method" in str(error.get("message", ""))
         if batch.get("batch") and not unknown and batch.get("status") == "success":
             return batch
-        if batch.get("batch") and not unknown and batch.get("status") != "success" and batch.get("results"):
-            # Batch ran but reported failure — return it instead of double-executing.
+        if batch.get("batch") and not unknown and batch.get("status") != "success":
+            # The batch already ran. A JSON-RPC error often comes back with no
+            # per-operation rows after SketchUp rolls the batch back. Replaying
+            # the same create_group calls would nest members that the first
+            # attempt already grouped, then fail with "No entities found".
             return batch
 
         for index, operation in enumerate(operations):
@@ -261,17 +264,30 @@ def _successful_records(execution_report: dict[str, Any]) -> list[dict[str, Any]
 
 def _record_payload(record: dict[str, Any]) -> dict[str, Any]:
     """Return the payload sent for an executed bridge record."""
-    payload = (
-        record.get("request", {})
-        .get("params", {})
-        .get("payload", {})
-    )
+    request = record.get("request")
+    if not isinstance(request, dict):
+        return {}
+    params = request.get("params")
+    if not isinstance(params, dict):
+        return {}
+    payload = params.get("payload")
     return payload if isinstance(payload, dict) else {}
+
+
+def _record_result(record: dict[str, Any]) -> dict[str, Any]:
+    """Return the bridge result, including batch rows whose response is null."""
+    response = record.get("response")
+    if isinstance(response, dict):
+        nested = response.get("result")
+        if isinstance(nested, dict):
+            return nested
+    result = record.get("result")
+    return result if isinstance(result, dict) else {}
 
 
 def _opening_ids_from_response(record: dict[str, Any]) -> list[str]:
     """Return hosted opening ids included in a bridge response."""
-    response_result = record.get("response", {}).get("result", {})
+    response_result = _record_result(record)
     opening_ids: list[str] = []
     for opening_result in response_result.get("opening_results", []):
         opening_id = opening_result.get("opening_id")
@@ -378,7 +394,7 @@ def sync_execution_report_to_design_model(
 
     for record in _successful_records(execution_report):
 
-        response_result = record.get("response", {}).get("result", {})
+        response_result = _record_result(record)
         entity_ids = [str(entity_id) for entity_id in response_result.get("entity_ids", [])]
         operation_id = record.get("operation_id")
 

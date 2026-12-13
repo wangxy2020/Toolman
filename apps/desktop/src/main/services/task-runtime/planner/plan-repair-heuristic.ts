@@ -14,7 +14,10 @@ import {
 type TaskPlanContext = Pick<
   AgentTask,
   'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot' | 'metadata'
->
+> & {
+  goal?: string
+  title?: string
+}
 
 export function buildHeuristicTaskPlan(goal: string, task?: TaskPlanContext): TaskPlan | null {
   const trimmed = goal.trim()
@@ -100,7 +103,8 @@ export function buildGenericFallbackPlan(goal: string): TaskPlan {
 }
 
 export function ensureExecutableTaskPlan(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  const adapter = resolveDomainAdapter(plan.goal, {
+  const adapterGoal = [plan.goal, task?.goal, task?.title].filter(Boolean).join('\n')
+  const adapter = resolveDomainAdapter(adapterGoal || plan.goal, {
     workspaceRoot: task?.workspaceRoot,
   })
   const taskForAdapter = (task ?? {

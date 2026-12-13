@@ -9,6 +9,7 @@ from mcp_server.resources.design_rules_schema import (
     create_default_design_rules,
     save_design_rules,
 )
+from design_model_io import read_saved_design_model
 
 
 def test_init_project_empty_template_creates_workspace_files(tmp_path):
@@ -30,7 +31,7 @@ def test_init_project_empty_template_creates_workspace_files(tmp_path):
     assert (project_path / "snapshots" / "manifest.json").exists()
     assert (project_path / "imports").is_dir()
 
-    design_model = json.loads((project_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(project_path / "design_model.json")
     assets_lock = json.loads((project_path / "assets.lock.json").read_text())
     component_library = json.loads((project_path / "component_library.json").read_text())
     snapshot_manifest = json.loads(
@@ -56,7 +57,7 @@ def test_init_project_bathroom_template_creates_seed_bathroom(tmp_path):
     result = init_project(tmp_path / "bathroom", template="bathroom")
     project_path = tmp_path / "bathroom"
 
-    design_model = json.loads((project_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(project_path / "design_model.json")
     assets_lock = json.loads((project_path / "assets.lock.json").read_text())
     locked_ids = {asset["component_id"] for asset in assets_lock["assets"]}
 
@@ -107,7 +108,7 @@ def test_init_project_force_overwrites_existing_files(tmp_path):
     init_project(project_path, project_name="Original")
 
     result = init_project(project_path, project_name="Updated", overwrite=True)
-    design_model = json.loads((project_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(project_path / "design_model.json")
 
     assert result["project_name"] == "Updated"
     assert design_model["project_name"] == "Updated"

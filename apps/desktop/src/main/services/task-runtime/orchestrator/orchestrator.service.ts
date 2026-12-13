@@ -15,7 +15,7 @@ import { prepareTaskToolRuntime } from '../task-runtime-tool-context'
 import { syncWorkflowCriteriaOntoTask } from '../workflow-task-criteria'
 
 /** Safety cap for plan → execute → reflect → replan loops (adaptive short plans). */
-export const TASK_MAX_ORCHESTRATOR_LOOPS = 16
+export const TASK_MAX_ORCHESTRATOR_LOOPS = 32
 
 export class OrchestratorError extends Error {
   constructor(
@@ -49,8 +49,7 @@ export function needsTaskPlanning(task: AgentTask, skipPlan = false): boolean {
   const last = task.metadata?.lastReflection
   if (last && typeof last === 'object' && !Array.isArray(last)) {
     const verdict = (last as { verdict?: unknown }).verdict
-    if (verdict === 'replan') return true
-    // continue / pass / fail with empty queue → orchestrator should finalize, not replan
+    if (verdict === 'replan' || verdict === 'continue') return true
     return false
   }
   // No reflection yet but history exists (e.g. continue unfinished) — skip fresh plan.

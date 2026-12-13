@@ -39,8 +39,7 @@ export function parseTaskReflectionFromText(text: string): TaskReflectionResult 
   return TaskReflectionResultSchema.parse(raw)
 }
 
-export function summarizeStepOutput(output: unknown): string | undefined {
-  const cap = 200
+export function summarizeStepOutput(output: unknown, cap = 200): string | undefined {
   if (output == null) return undefined
   if (typeof output === 'string') {
     return output.length > cap ? `${output.slice(0, cap)}…` : output

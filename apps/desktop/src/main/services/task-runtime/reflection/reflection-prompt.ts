@@ -29,16 +29,16 @@ verdict 含义：
 
 若 steps 中 bash 输出含 ERROR:、或未找到 Excel 文件、或产物文件不存在，verdict 必须为 fail 或 replan，不能 pass。
 SketchUp 分组（organize）：summary 只能复述工具 JSON 里的 status / tree 顶层键 / warning（用中文）；organize 不改叶子组件原名，禁止编造「专业分类清单」或声称已重命名组件。
-平面图解析/提取：仅有 import_source_pipeline coarse 占位（低置信度矩形壳、无门窗）时禁止 pass；必须有识别报告（floorplan_parse_report.md，矢量几何或视觉读图）才能视为识别完成。用户尚未确认该报告时，replan 的 nextSteps 禁止包含 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。${toolsSection}`
+平面图解析/提取：仅有 import_source_pipeline coarse 占位（低置信度矩形壳、无门窗）时禁止 pass；必须有识别报告（floorplan_parse_report.md，矢量几何或视觉读图）才能视为识别完成。解析是长任务：对照叠加图、预览、识别报告、几何 QA 和技能清单核对墙、门、窗、房间和标注。几何 QA 未通过、或图纸有门开启弧但结果没有门时，禁止 pass，应 replan 重新识别、导入并复核。用户尚未确认该报告时，replan 的 nextSteps 禁止包含 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。${toolsSection}`
 }
 
 const REFLECTION_OUTPUT_CAP_RECENT = 240
 const REFLECTION_OUTPUT_CAP_OLD = 80
 const REFLECTION_RECENT_STEPS = 4
 
-function formatStep(step: TaskStepRecord, recent: boolean) {
-  const raw = summarizeStepOutput(step.output)
-  const cap = recent ? REFLECTION_OUTPUT_CAP_RECENT : REFLECTION_OUTPUT_CAP_OLD
+function formatStep(step: TaskStepRecord, recent: boolean, detailed: boolean) {
+  const raw = summarizeStepOutput(step.output, detailed ? 6000 : 200)
+  const cap = detailed ? (recent ? 6000 : 2000) : recent ? REFLECTION_OUTPUT_CAP_RECENT : REFLECTION_OUTPUT_CAP_OLD
   const output =
     raw && raw.length > cap ? `${raw.slice(0, cap)}…` : raw
   return {
@@ -57,7 +57,8 @@ export function buildReflectionUserPrompt(
   const notes = task.notes?.trim()?.slice(0, 400)
   const meta = task.metadata ?? {}
   const toolSteps = task.history.filter((step) => step.kind === 'tool')
-  const start = Math.max(0, toolSteps.length - 12)
+  const detailed = meta.floorplanLongTask === true
+  const start = Math.max(0, toolSteps.length - (detailed ? 16 : 12))
   const windowed = toolSteps.slice(start)
   const payload = {
     goal,
@@ -67,7 +68,7 @@ export function buildReflectionUserPrompt(
         ? meta.completionCriteria.slice(0, 400)
         : undefined,
     steps: windowed.map((step, index) =>
-      formatStep(step, index >= windowed.length - REFLECTION_RECENT_STEPS),
+      formatStep(step, index >= windowed.length - (detailed ? 8 : REFLECTION_RECENT_STEPS), detailed),
     ),
     omittedEarlierSteps: start > 0 ? start : undefined,
     artifacts: artifacts.slice(0, 8).map((item) => ({
@@ -77,6 +78,9 @@ export function buildReflectionUserPrompt(
     })),
   }
 
-  // Compact JSON (no pretty-print) — reflection input was a major token cost.
-  return `请评估以下自主任务进展并输出 JSON：\n${JSON.stringify(payload)}`
+  const review = typeof meta.floorplanParseReview === 'string' ? meta.floorplanParseReview : ''
+  const skill = typeof meta.floorplanSkillChecklist === 'string' ? meta.floorplanSkillChecklist : ''
+  return `请评估以下自主任务进展并输出 JSON：\n${JSON.stringify(payload)}${
+    review ? `\n\n平面图复核材料：\n${review}` : ''
+  }${skill ? `\n\nSketchUp 技能清单：\n${skill}` : ''}`
 }

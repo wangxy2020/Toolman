@@ -29,7 +29,7 @@ const CORE_PLANNER_TOOLS = [
 
 const OPTIONAL_PLANNER_TOOLS = ['agent_task_list'] as const
 
-const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
+export const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
   'excel-mcp-server': [
     'read_excel',
     'review_excel',
@@ -49,6 +49,8 @@ const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
     'create_rectangular_room',
     'execute_bridge_operation_batch',
     'create_face',
+    'create_line',
+    'push_pull',
     'create_door',
     'create_window',
     'create_stairs',
@@ -83,7 +85,10 @@ const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
     'review_imported_wall_space_consistency',
     'repair_imported_shell_overreach',
     'record_import_correction',
+    'merge_sheet_into_design_model',
+    'apply_design_model_correction',
     'organize_project_entities',
+    'place_parsed_furniture',
     'list_project_components',
     'search_components',
     'search_local_library',
@@ -135,6 +140,8 @@ export const SKETCHUP_BRANCH_FORBIDDEN_TOOLS = [
   'review_imported_wall_space_consistency',
   'repair_imported_shell_overreach',
   'record_import_correction',
+  'merge_sheet_into_design_model',
+  'apply_design_model_correction',
   'init_design_project',
   'execute_project_model',
   'build_and_execute_rectangular_space',
@@ -156,6 +163,9 @@ export const SKETCHUP_BRANCH_PHASE_TOOLS = [
   'set_layer',
   'create_group',
   'create_box',
+  'create_face',
+  'create_line',
+  'push_pull',
   'create_wall',
   'create_door',
   'create_window',
@@ -193,6 +203,8 @@ export const SKETCHUP_TRUNK_PHASE_TOOLS: Record<string, readonly string[]> = {
     'review_imported_wall_space_consistency',
     'repair_imported_shell_overreach',
     'record_import_correction',
+    'merge_sheet_into_design_model',
+    'apply_design_model_correction',
     'add_component_instance_semantic',
     'add_component_instance_relative',
   ],
@@ -257,6 +269,8 @@ const SKETCHUP_PROJECT_PATH_TOOLS = new Set([
   'execute_project_model',
   'import_source_pipeline',
   'import_floorplan_to_model',
+  'merge_sheet_into_design_model',
+  'apply_design_model_correction',
   'init_design_project',
   'get_project_state',
   'plan_project_execution',
@@ -269,6 +283,7 @@ const SKETCHUP_PROJECT_PATH_TOOLS = new Set([
   'plan_bathroom',
   'execute_bathroom_plan',
   'save_sketchup_model',
+  'place_parsed_furniture',
 ])
 
 function parseToolArgs(argsJson: string): Record<string, unknown> {
@@ -285,9 +300,14 @@ function addToolName(names: Set<string>, toolName: string): void {
   names.add(trimmed)
 }
 
-function addRemoteServerPlannerTools(names: Set<string>, serverId: string): void {
-  const known = REMOTE_SERVER_PLANNER_TOOLS[serverId]
-  if (!known) return
+function addRemoteServerPlannerTools(
+  names: Set<string>,
+  serverId: string,
+  liveToolNames: readonly string[] = [],
+): void {
+  // The server's own listTools result is the source of truth; the static list only
+  // fills in when that result is not available yet.
+  const known = liveToolNames.length > 0 ? liveToolNames : (REMOTE_SERVER_PLANNER_TOOLS[serverId] ?? [])
   for (const toolName of known) {
     addToolName(names, encodeMcpToolName(serverId, toolName))
   }
@@ -341,12 +361,23 @@ export function compactPlannerToolNamesForHint(toolNames: string[]): string[] {
   return [...others, ...keptSketchUp]
 }
 
+/** Short hint list for the planner model. Not for deciding whether a step may run. */
 export function listPlannerToolNamesForTask(
+  task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
+): string[] {
+  return compactPlannerToolNamesForHint(listAvailableToolNamesForTask(task))
+}
+
+/**
+ * Every tool the task's assistant can actually call: the prepared runtime surface,
+ * else connected servers' own tool lists. Steps are checked against this list.
+ */
+export function listAvailableToolNamesForTask(
   task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
 ): string[] {
   const cached = getCachedPlannerToolNames(task)
   if (cached && cached.length > 0) {
-    return compactPlannerToolNamesForHint(cached)
+    return [...cached]
   }
 
   const names = new Set<string>()
@@ -375,8 +406,9 @@ export function listPlannerToolNamesForTask(
 
     if (config.type === 'stdio' || config.type === 'sse' || config.type === 'streamableHttp') {
       const active = getMcpClientState(serverId)
-      if (!active?.connected) continue
-      addRemoteServerPlannerTools(names, serverId)
+      // Not connected yet is not "has no tools": keep the known list so steps are not
+      // rejected; the executor connects and reports a real error if the call fails.
+      addRemoteServerPlannerTools(names, serverId, active?.connected ? (active.toolNames ?? []) : [])
     }
   }
 
@@ -390,7 +422,7 @@ export function listPlannerToolNamesForTask(
     addToolName(names, toolName)
   }
 
-  return compactPlannerToolNamesForHint([...names].sort())
+  return [...names].sort()
 }
 
 export function normalizePlannerToolName(toolName: string): string {
@@ -491,6 +523,16 @@ export function rewriteSketchUpToolArgs(
 ): Record<string, unknown> {
   const shortName = shortToolName(toolName)
   const next = { ...args }
+
+  if (shortName === 'execute_bridge_operation_batch') {
+    if (
+      (typeof next.operations_json !== 'string' || !next.operations_json.trim()) &&
+      Array.isArray(next.operations)
+    ) {
+      next.operations_json = JSON.stringify(next.operations)
+      delete next.operations
+    }
+  }
 
   if (shortName === 'create_box') {
     const corner = asXyz(next.position) ?? asXyz(next.corner)
@@ -627,7 +669,7 @@ export function buildPlannerAvailableToolsHint(
           'SketchUp：由模型自行选择工具与顺序（不要套固定 P1–P8）。',
           '路由：立方体/盒子→create_box；单墙→create_wall；门/窗→create_door/create_window；家具→search_components+place_component；灯→place_lighting；仅无图纸的「整房/矩形房间」才用 build_and_execute_rectangular_space。',
           '按图建模：先写 floorplan_parse_report.md。用户确认前禁止 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。',
-          '常用：get_bridge_info / create_box / create_wall / place_component / import_source_pipeline / organize_project_entities / get_scene_info。',
+          '常用：get_bridge_info / create_box / create_wall / create_line / push_pull / place_component / import_source_pipeline / organize_project_entities / get_scene_info。地面沿墙内轮廓用 create_line 画闭合线，再用 push_pull 拉伸厚度。',
           'place_component 必须含 component_name；禁止空 {}；禁止把 skill 名 sketchup/su 当 toolName；禁止用房间壳冒充立方体/单墙/家具。',
         ].join(' ')
 
@@ -654,7 +696,7 @@ export function normalizePlannerToolStep(
 ): { toolName: string; argsJson: string } {
   let normalizedName = normalizePlannerToolName(toolName)
   try {
-    const allowed = listPlannerToolNamesForTask(task)
+    const allowed = listAvailableToolNamesForTask(task)
     if (allowed.length > 0) {
       normalizedName = resolvePlannerToolNameAgainstAllowed(toolName, allowed)
     }
@@ -672,14 +714,19 @@ export function normalizePlannerToolStep(
   }
 }
 
+const SKETCHUP_BRANCH_FORBIDDEN_SET = new Set<string>(SKETCHUP_BRANCH_FORBIDDEN_TOOLS)
+
 export function isUnsupportedPlannerTool(
   toolName: string,
-  task?: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
+  task?: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'> &
+    Partial<Pick<AgentTask, 'metadata'>>,
 ): boolean {
   if (task) {
-    const allowed = listPlannerToolNamesForTask(task)
+    const allowed = listAvailableToolNamesForTask(task)
     const resolved = resolvePlannerToolNameAgainstAllowed(toolName, allowed)
-    return !allowed.includes(resolved)
+    if (!allowed.includes(resolved)) return true
+    const short = resolved.includes('__') ? (resolved.split('__').pop() ?? resolved) : resolved
+    return task.metadata?.branchOnlyEdit === true && SKETCHUP_BRANCH_FORBIDDEN_SET.has(short)
   }
 
   const normalized = normalizePlannerToolName(toolName)

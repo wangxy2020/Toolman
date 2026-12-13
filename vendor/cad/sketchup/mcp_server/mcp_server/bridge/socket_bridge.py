@@ -160,10 +160,17 @@ class SocketBridge:
             self.connect()
             try:
                 return self._send_once(data)
-            except (socket.error, OSError, ConnectionError, TimeoutError, ValueError):
-                # Drop broken keep-alive socket and retry once on a fresh connect.
+            except (socket.error, OSError, ConnectionError, TimeoutError, ValueError) as error:
                 self._state = ConnectionState.DISCONNECTED
                 self._cleanup_socket()
+                # A write may already have changed the SketchUp model even if
+                # its response was lost. Retrying execute_operation(s) here can
+                # duplicate entities; only the side-effect-free ping is safe.
+                if data.get("method") != "ping":
+                    raise ConnectionError(
+                        "SuBridge response was lost after sending the request; "
+                        "execution outcome is unknown, so the write was not retried."
+                    ) from error
                 self.connect()
                 return self._send_once(data)
 

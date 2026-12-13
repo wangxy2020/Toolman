@@ -38,6 +38,20 @@ describe('runTaskTool', () => {
     expect(result.policy.category).toBe('readonly')
   })
 
+  it('uses a stable wall id for retries of the same task step', async () => {
+    vi.mocked(executeToolCall).mockResolvedValueOnce('created')
+
+    await runTaskTool(
+      'mcp__sketchup-mcp-server__create_wall',
+      JSON.stringify({ start_x: 0, start_y: 0, start_z: 0, end_x: 4000, end_y: 0, end_z: 0, height: 2400, thickness: 120 }),
+      {},
+      { task: { id: 'task-1' } as never, stepId: 'step-1' },
+    )
+
+    const [, argsJson] = vi.mocked(executeToolCall).mock.calls[0]!
+    expect(JSON.parse(String(argsJson)).wall_id).toBe('agent_task-1_step-1')
+  })
+
   it('retries transient failures for bash', async () => {
     vi.mocked(executeToolCall)
       .mockRejectedValueOnce(new Error('temporary'))

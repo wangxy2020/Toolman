@@ -11,7 +11,8 @@ const PLAYBOOKS: Record<SketchUpPlaybookId, string> = {
     '- 本轮只写 floorplan_parse_report.md / .json / source_interpretation.json（候选几何）。',
     '- source_interpretation 不是权威；禁止把 coarse import / 6×4 壳当识别完成。',
     '- 禁止 execute_project_model / build_and_execute_rectangular_space / create_rectangular_room。',
-    '- requested_mode=standard 若 actual_mode=coarse（imported_quality_gap）→ 未完成识别。',
+    '- requested_mode=standard 若 actual_mode=coarse（imported_quality_gap / modeling_allowed=false）→ 未完成识别。',
+    '- 光栅 OCR 报告 parse_level=ocr_inventory 不等于矢量几何；needs_vision 时禁止报落模完成。',
   ].join('\n'),
   confirm_execute: [
     '【SketchUp playbook: confirm→落模】',

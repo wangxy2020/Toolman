@@ -494,6 +494,8 @@ def walls_from_interpretation_document(document: dict[str, Any]) -> dict[str, An
         }
         if wall.get("cad_layer"):
             payload["cad_layer"] = wall.get("cad_layer")
+        if wall.get("name"):
+            payload["name"] = str(wall["name"])
         walls[wall_id] = payload
     return walls
 
@@ -541,6 +543,8 @@ def openings_from_interpretation_document(document: dict[str, Any]) -> dict[str,
                 "confidence": float(opening.get("confidence") or 0.55),
             },
         }
+        if opening.get("name"):
+            payload["name"] = str(opening["name"])
         center = opening.get("center") or opening.get("xy") or opening.get("position")
         if isinstance(center, (list, tuple)) and len(center) >= 2:
             try:
@@ -576,17 +580,57 @@ def openings_from_interpretation_document(document: dict[str, Any]) -> dict[str,
     return openings
 
 
+def _wall_is_human_locked(wall: dict[str, Any]) -> bool:
+    if wall.get("locked") is True:
+        return True
+    origin = str(wall.get("origin") or "")
+    source = wall.get("source")
+    if isinstance(source, dict):
+        origin = origin or str(source.get("origin") or "")
+    if origin in {"designer_correction", "human", "manual"}:
+        return True
+    return str(wall.get("last_modified_by") or "") in {"designer", "user", "human"}
+
+
 def prefer_richer_import_walls(project_root: Path, walls: dict[str, Any]) -> dict[str, Any]:
     """Use on-disk source_interpretation when it has more wall segments than design_model.
 
     design_model often keeps a coarse 6×4 shell (or is empty after init). The
     interpretation file from Toolman vector parse is the fuller geometry and
     must win by segment count so execute_project_model does not replay the shell.
+    Human-locked / designer-corrected walls stay authoritative.
     """
     imported = [wall for wall in walls.values() if isinstance(wall, dict) and _is_import_wall(wall)]
+    if any(_wall_is_human_locked(wall) for wall in imported):
+        return walls
+    active_import_ids = {
+        str(wall.get("source", {}).get("import_id"))
+        for wall in imported
+        if isinstance(wall.get("source"), dict) and wall.get("source", {}).get("import_id")
+    }
+    if len(active_import_ids) > 1:
+        # Multiple import generations in current truth are ambiguous. Do not
+        # substitute any sidecar interpretation; the model itself remains the
+        # only explicit input until an active generation is selected.
+        return walls
+    current_handoff = project_root / "scripts" / "su_phases" / "source_interpretation.json"
+    if active_import_ids:
+        active_import_id = next(iter(active_import_ids))
+        active_import_handoff = (
+            project_root
+            / "imports"
+            / active_import_id
+            / "extracted"
+            / "source_interpretation.json"
+        )
+        candidates = [
+            active_import_handoff if active_import_handoff.is_file() else current_handoff
+        ]
+    else:
+        candidates = [current_handoff]
     best: dict[str, Any] | None = None
     best_count = len(imported)
-    for path in _source_interpretation_candidates(project_root):
+    for path in candidates:
         if not path.is_file():
             continue
         try:
@@ -595,6 +639,15 @@ def prefer_richer_import_walls(project_root: Path, walls: dict[str, Any]) -> dic
             continue
         if not isinstance(document, dict):
             continue
+        document_import_id = str(document.get("import_id") or "")
+        # Never let an older import session replace the active design truth merely
+        # because its interpretation contains more wall segments. With imported
+        # walls present, only their own import_id is eligible. With no active
+        # imported truth, only the current desktop handoff is eligible; archived
+        # imports are evidence, not implicit execution input.
+        if active_import_ids:
+            if document_import_id not in active_import_ids:
+                continue
         loaded = walls_from_interpretation_document(document)
         if len(loaded) > best_count and len(loaded) >= 4:
             best = loaded
@@ -739,7 +792,7 @@ def rehost_openings_to_nearest_walls(
             moved["unhosted_after_cull"] = True
             rehosted[opening_id] = moved
             continue
-        best = None
+        ranked: list[tuple[float, str, float]] = []
         for wall_id, x1, y1, x2, y2, length in wall_geoms:
             dx, dy = x2 - x1, y2 - y1
             t = ((hx - x1) * dx + (hy - y1) * dy) / (length * length)
@@ -751,19 +804,137 @@ def rehost_openings_to_nearest_walls(
             new_offset = max(
                 0.0, min(max(0.0, length - width), t * length - width / 2.0)
             )
-            if best is None or dist < best[0]:
-                best = (dist, wall_id, new_offset)
-        if best is None:
+            ranked.append((dist, wall_id, new_offset))
+        ranked.sort(key=lambda item: item[0])
+        if not ranked:
             moved = dict(opening)
             moved["unhosted_after_cull"] = True
             rehosted[opening_id] = moved
             continue
+        if len(ranked) > 1 and (ranked[1][0] - ranked[0][0]) <= 80.0:
+            moved = dict(opening)
+            moved["unhosted_after_cull"] = True
+            moved["needs_confirmation"] = True
+            moved["host_status"] = "ambiguous"
+            moved["host_candidates"] = [item[1] for item in ranked[:3]]
+            rehosted[opening_id] = moved
+            continue
         moved = dict(opening)
-        moved["host_wall"] = best[1]
-        moved["offset"] = round(best[2], 1)
+        moved["host_wall"] = ranked[0][1]
+        moved["offset"] = round(ranked[0][2], 1)
         moved["rehosted_after_cull"] = True
+        moved["host_status"] = "hosted"
         rehosted[opening_id] = moved
     return rehosted
+
+
+def _path_length(path: Any) -> float:
+    if not isinstance(path, list) or len(path) < 2:
+        return 0.0
+    total = 0.0
+    for start, end in zip(path, path[1:]):
+        try:
+            total += math.hypot(float(end[0]) - float(start[0]), float(end[1]) - float(start[1]))
+        except (TypeError, ValueError, IndexError):
+            return 0.0
+    return total
+
+
+def resolve_hosted_opening_overlaps(
+    openings: dict[str, Any],
+    walls: dict[str, Any],
+    *,
+    min_opening_width: float = 300.0,
+    tolerance: float = 1.0,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Clip openings to their host and drop duplicates that the bridge would reject.
+
+    Double-line CAD walls yield one door per wall face. After the faces merge
+    into one wall, both doors land on the same span; SketchUp refuses
+    overlapping openings and rolls the whole batch back.
+    """
+    if not isinstance(openings, dict) or not isinstance(walls, dict):
+        return openings if isinstance(openings, dict) else {}, {"status": "unchanged"}
+
+    resolved = dict(openings)
+    adjusted: list[dict[str, Any]] = []
+    removed: list[dict[str, Any]] = []
+    by_host: dict[str, list[str]] = {}
+    for opening_id, opening in openings.items():
+        if not isinstance(opening, dict):
+            continue
+        host = str(opening.get("host_wall") or "")
+        if host in walls and not opening.get("unhosted_after_cull"):
+            by_host.setdefault(host, []).append(opening_id)
+
+    def _priority(opening_id: str) -> tuple:
+        opening = openings[opening_id]
+        source = opening.get("source") if isinstance(opening.get("source"), dict) else {}
+        return (
+            0 if str(opening.get("type") or "") == "door" else 1,
+            -float(source.get("confidence") or 0.0),
+            -float(opening.get("width") or 0.0),
+            float(opening.get("offset") or 0.0),
+            opening_id,
+        )
+
+    for host, opening_ids in sorted(by_host.items()):
+        length = _path_length(walls[host].get("path"))
+        if length <= tolerance:
+            continue
+        accepted: list[tuple[float, float]] = []
+        for opening_id in sorted(opening_ids, key=_priority):
+            opening = dict(openings[opening_id])
+            try:
+                offset = float(opening.get("offset") or 0.0)
+                width = float(opening.get("width") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            start = max(0.0, offset)
+            end = min(length, offset + width)
+            spans = [(start, end)]
+            for taken_start, taken_end in sorted(accepted):
+                next_spans: list[tuple[float, float]] = []
+                for span_start, span_end in spans:
+                    if taken_end <= span_start + tolerance or taken_start >= span_end - tolerance:
+                        next_spans.append((span_start, span_end))
+                        continue
+                    if taken_start - span_start > tolerance:
+                        next_spans.append((span_start, taken_start))
+                    if span_end - taken_end > tolerance:
+                        next_spans.append((taken_end, span_end))
+                spans = next_spans
+            spans = [span for span in spans if span[1] - span[0] >= min_opening_width]
+            if not spans:
+                resolved.pop(opening_id, None)
+                removed.append(
+                    {
+                        "opening_id": opening_id,
+                        "host_wall": host,
+                        "reason": "overlaps another opening on the same wall or does not fit the wall",
+                    }
+                )
+                continue
+            chosen_start, chosen_end = max(spans, key=lambda span: (span[1] - span[0], -abs(span[0] - start)))
+            if abs(chosen_start - offset) > tolerance or abs((chosen_end - chosen_start) - width) > tolerance:
+                opening["offset"] = round(chosen_start, 1)
+                opening["width"] = round(chosen_end - chosen_start, 1)
+                adjusted.append(
+                    {
+                        "opening_id": opening_id,
+                        "host_wall": host,
+                        "from": {"offset": offset, "width": width},
+                        "to": {"offset": opening["offset"], "width": opening["width"]},
+                    }
+                )
+            resolved[opening_id] = opening
+            accepted.append((chosen_start, chosen_end))
+
+    return resolved, {
+        "status": "normalized" if adjusted or removed else "unchanged",
+        "adjusted_openings": adjusted,
+        "removed_openings": removed,
+    }
 
 
 def normalize_imported_wall_layout(
@@ -1172,6 +1343,77 @@ def drop_thickness_spanning_stubs(
             drop_host[short["wall_id"]] = host["wall_id"]
             break
 
+    # Some CAD wall layers are drawn as closed wall outlines. Their short
+    # perpendicular end caps connect the two long parallel faces and are not
+    # independent wall centerlines. Drop only caps whose endpoints coincide
+    # with endpoints of a parallel pair and whose length matches the pair gap.
+    opening_hosts = {
+        str(opening.get("host_wall"))
+        for opening in openings.values()
+        if isinstance(opening, dict) and opening.get("host_wall")
+    }
+    for cap in records:
+        cap_id = cap["wall_id"]
+        if cap_id in drop_ids or cap_id in opening_hosts:
+            continue
+        if cap["length"] > max(300.0, cap["thickness"] * 1.5):
+            continue
+        cdx = cap["end"][0] - cap["start"][0]
+        cdy = cap["end"][1] - cap["start"][1]
+        cap_len = cap["length"]
+        cu = (cdx / cap_len, cdy / cap_len)
+        neighbors = [
+            item
+            for item in records
+            if item["wall_id"] != cap_id
+            and item["wall_id"] not in drop_ids
+            and item["length"] >= max(300.0, cap_len * 2.0)
+        ]
+        for i, left in enumerate(neighbors):
+            for right in neighbors[i + 1 :]:
+                if abs(left["thickness"] - right["thickness"]) > max(5.0, cap_len * 0.1):
+                    continue
+                ldx = left["end"][0] - left["start"][0]
+                ldy = left["end"][1] - left["start"][1]
+                rdx = right["end"][0] - right["start"][0]
+                rdy = right["end"][1] - right["start"][1]
+                lu = (ldx / left["length"], ldy / left["length"])
+                ru = (rdx / right["length"], rdy / right["length"])
+                if abs(lu[0] * ru[1] - lu[1] * ru[0]) > 0.02:
+                    continue
+                if abs(cu[0] * lu[0] + cu[1] * lu[1]) > 0.15:
+                    continue
+                if cap_len > max(left["thickness"], right["thickness"]) * 1.5:
+                    continue
+                cap_endpoints = (cap["start"], cap["end"])
+                endpoint_pairs = [
+                    (left["start"], right["start"]),
+                    (left["start"], right["end"]),
+                    (left["end"], right["start"]),
+                    (left["end"], right["end"]),
+                ]
+                endpoint_tol = max(3.0, cap_len * 0.02)
+                if not any(
+                    _length(cap_endpoints[0], pair[0]) <= endpoint_tol
+                    and _length(cap_endpoints[1], pair[1]) <= endpoint_tol
+                    or _length(cap_endpoints[0], pair[1]) <= endpoint_tol
+                    and _length(cap_endpoints[1], pair[0]) <= endpoint_tol
+                    for pair in endpoint_pairs
+                ):
+                    continue
+                # The cap must represent the actual centerline separation of
+                # the two long runs, not merely happen to touch their ends.
+                line_gap = _point_segment_distance(
+                    left["start"], right["start"], right["end"]
+                )
+                if abs(line_gap - cap_len) > max(5.0, cap_len * 0.05):
+                    continue
+                drop_ids.add(cap_id)
+                # A cap is not a valid opening host; no rehost is guessed.
+                break
+            if cap_id in drop_ids:
+                break
+
     if not drop_ids:
         return walls, openings
 
@@ -1279,14 +1521,31 @@ def _butt_retract_needed(
     long_start: tuple[float, float],
     long_end: tuple[float, float],
     inset: float,
+    short_half_thickness: float = 0.0,
 ) -> float:
     """How far to pull tip toward free so it sits on the long-wall face.
 
     Places the tip on the face facing the short-wall body (midpoint side), using
     signed distance so through-punched tips retract past the centerline correctly.
+    On a skewed meeting the short wall's leading corner, not its centerline,
+    must clear the face.
     """
     if inset <= 0:
         return 0.0
+    short_length = _length(tip, free)
+    long_length = _length(long_start, long_end)
+    if short_length > 1e-9 and long_length > 1e-9 and short_half_thickness > 0:
+        short_normal = (
+            -(free[1] - tip[1]) / short_length,
+            (free[0] - tip[0]) / short_length,
+        )
+        long_normal = (
+            -(long_end[1] - long_start[1]) / long_length,
+            (long_end[0] - long_start[0]) / long_length,
+        )
+        inset += short_half_thickness * abs(
+            short_normal[0] * long_normal[0] + short_normal[1] * long_normal[1]
+        )
     tip_signed = _signed_line_distance(tip, long_start, long_end)
     mid = ((tip[0] + free[0]) * 0.5, (tip[1] + free[1]) * 0.5)
     mid_signed = _signed_line_distance(mid, long_start, long_end)
@@ -1436,6 +1695,7 @@ def align_orthogonal_wall_butts(walls: dict[str, Any]) -> dict[str, Any]:
                     long_start,
                     long_end,
                     inset,
+                    short_rec["thickness"] / 2.0,
                 )
                 if needed > slack:
                     retract_start[wid] = max(retract_start.get(wid, 0.0), needed)
@@ -1446,6 +1706,7 @@ def align_orthogonal_wall_butts(walls: dict[str, Any]) -> dict[str, Any]:
                     long_start,
                     long_end,
                     inset,
+                    short_rec["thickness"] / 2.0,
                 )
                 if needed > slack:
                     retract_end[wid] = max(retract_end.get(wid, 0.0), needed)
@@ -1499,6 +1760,37 @@ def align_orthogonal_wall_butts(walls: dict[str, Any]) -> dict[str, Any]:
     return aligned
 
 
+def shift_openings_for_moved_wall_starts(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    openings: dict[str, Any],
+) -> dict[str, Any]:
+    """Keep hosted openings at the same place when a wall's start point was trimmed."""
+    if not isinstance(openings, dict):
+        return openings
+    shifted: dict[str, Any] = {}
+    for opening_id, opening in openings.items():
+        host = opening.get("host_wall") if isinstance(opening, dict) else None
+        old = before.get(host) if isinstance(host, str) else None
+        new = after.get(host) if isinstance(host, str) else None
+        old_ends = _endpoints(old.get("path")) if isinstance(old, dict) else None
+        new_ends = _endpoints(new.get("path")) if isinstance(new, dict) else None
+        if old_ends is None or new_ends is None or old_ends[0] == new_ends[0]:
+            shifted[opening_id] = opening
+            continue
+        length = _length(*old_ends)
+        if length <= 1e-9:
+            shifted[opening_id] = opening
+            continue
+        ux = (old_ends[1][0] - old_ends[0][0]) / length
+        uy = (old_ends[1][1] - old_ends[0][1]) / length
+        delta = (new_ends[0][0] - old_ends[0][0]) * ux + (new_ends[0][1] - old_ends[0][1]) * uy
+        moved = dict(opening)
+        moved["offset"] = round(max(0.0, float(opening.get("offset") or 0.0) - delta), 1)
+        shifted[opening_id] = moved
+    return shifted
+
+
 def align_orthogonal_wall_butts_stable(
     walls: dict[str, Any],
     *,
@@ -1520,6 +1812,82 @@ def align_orthogonal_wall_butts_stable(
         if not changed:
             break
     return current
+
+
+def remove_collinear_contained_wall_segments(
+    walls: dict[str, Any],
+    *,
+    protected_wall_ids: set[str] | None = None,
+    tolerance_mm: float = 1.0,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Remove only redundant, fully contained collinear import segments.
+
+    CAD inventories commonly emit a long wall edge and one or more shorter
+    edges on the same line. Those shorter edges do not add geometry, but make
+    the solid QA report them as duplicate walls. Partial overlaps are retained
+    for review. A wall hosting an opening is never removed.
+    """
+    protected = protected_wall_ids or set()
+    records: list[tuple[str, tuple[float, float], tuple[float, float], float, dict[str, Any]]] = []
+    for wall_id, wall in walls.items():
+        if not isinstance(wall, dict):
+            continue
+        ends = _endpoints(wall.get("path"))
+        if ends is None:
+            continue
+        length = _length(*ends)
+        if length <= tolerance_mm:
+            continue
+        try:
+            thickness = float(wall.get("thickness") or 0)
+        except (TypeError, ValueError):
+            continue
+        records.append((wall_id, ends[0], ends[1], thickness, wall))
+
+    drop_to: dict[str, str] = {}
+    for i, (left_id, a, b, left_thickness, left_wall) in enumerate(records):
+        if left_id in drop_to or left_id in protected:
+            continue
+        left_length = _length(a, b)
+        ux, uy = (b[0] - a[0]) / left_length, (b[1] - a[1]) / left_length
+        for right_id, c, d, right_thickness, right_wall in records[i + 1 :]:
+            if right_id in drop_to or right_id in protected:
+                continue
+            right_length = _length(c, d)
+            vx, vy = (d[0] - c[0]) / right_length, (d[1] - c[1]) / right_length
+            if abs(ux * vy - uy * vx) > 1e-4:
+                continue
+            if abs(ux * (c[1] - a[1]) - uy * (c[0] - a[0])) > tolerance_mm:
+                continue
+            if abs(left_thickness - right_thickness) > tolerance_mm:
+                continue
+            if abs(float(left_wall.get("height", 0) or 0) - float(right_wall.get("height", 0) or 0)) > tolerance_mm:
+                continue
+            if abs(float(left_wall.get("base_elevation", 0) or 0) - float(right_wall.get("base_elevation", 0) or 0)) > tolerance_mm:
+                continue
+
+            t0 = (c[0] - a[0]) * ux + (c[1] - a[1]) * uy
+            t1 = (d[0] - a[0]) * ux + (d[1] - a[1]) * uy
+            contained = min(t0, t1) >= -tolerance_mm and max(t0, t1) <= left_length + tolerance_mm
+            if contained and right_length <= left_length + tolerance_mm:
+                # For equal-length duplicates, keep the lexically stable ID.
+                if right_length < left_length - tolerance_mm or left_id < right_id:
+                    drop_to[right_id] = left_id
+                else:
+                    drop_to[left_id] = right_id
+                    break
+                continue
+
+            # Check the inverse containment when the right segment is longer.
+            s0 = (a[0] - c[0]) * vx + (a[1] - c[1]) * vy
+            s1 = (b[0] - c[0]) * vx + (b[1] - c[1]) * vy
+            inverse_contained = min(s0, s1) >= -tolerance_mm and max(s0, s1) <= right_length + tolerance_mm
+            if inverse_contained and left_length < right_length - tolerance_mm:
+                drop_to[left_id] = right_id
+                break
+
+    kept = {wall_id: wall for wall_id, wall in walls.items() if wall_id not in drop_to}
+    return kept, drop_to
 
 
 def fit_import_spaces_to_walls(

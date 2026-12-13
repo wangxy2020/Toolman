@@ -322,20 +322,22 @@ module SuBridge
     def extract_components(model)
       components = {}
 
-      # Get all entities from AI-managed layers
-      AI_LAYERS.each do |layer_name|
-        layer = model.layers.find { |l| l.name == layer_name }
-        next unless layer
+      # SketchUp 2020+ layers have no `entities`; collect model entities on AI layers.
+      model.entities.each do |entity|
+        next unless valid_entity?(entity)
 
-        layer.entities.each do |entity|
-          next unless valid_entity?(entity)
-
-          entity_id = "entity_#{entity.entityID}"
-          components[entity_id] = entity_to_hash(entity)
-        end
+        entity_id = "entity_#{entity.entityID}"
+        components[entity_id] = entity_to_hash(entity)
       end
 
       components
+    end
+
+    # SketchUp Color#to_s is "Color(r, g, b, a)". The design model stores #RRGGBB.
+    def layer_color_hex(color)
+      return "#CCCCCC" if color.nil?
+
+      format("#%02X%02X%02X", color.red.to_i, color.green.to_i, color.blue.to_i)
     end
 
     # Extract layers from SketchUp model
@@ -348,7 +350,7 @@ module SuBridge
         next unless AI_LAYERS.include?(layer.name)
 
         layers[layer.name] = {
-          "color" => layer.color ? layer.color.to_s : "#CCCCCC"
+          "color" => layer_color_hex(layer.color)
         }
       end
 

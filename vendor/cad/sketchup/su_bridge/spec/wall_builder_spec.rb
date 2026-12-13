@@ -162,4 +162,32 @@ RSpec.describe SuBridge::Entities::WallBuilder do
       expect(described_class.mm_to_inch(25.4)).to eq(1.0)
     end
   end
+
+  describe ".apply_end_cuts" do
+    let(:vertices) { described_class.calculate_vertices([0, 0, 0], [1000, 0, 0], 2800, 200, "center") }
+
+    it "moves the end corners to the joint corners at both base and top" do
+      cut = described_class.apply_end_cuts(vertices, { "end" => [[1100, 100], [1000, -100]] }, 200)
+
+      expect(cut[3]).to eq([1100.0, 100.0, 0.0])
+      expect(cut[7]).to eq([1100.0, 100.0, 2800.0])
+      expect(cut[2]).to eq([1000.0, -100.0, 0.0])
+      expect(cut[0]).to eq(vertices[0])
+    end
+
+    it "ignores malformed or far-off corners" do
+      expect(described_class.apply_end_cuts(vertices, { "end" => [[1100, 100]] }, 200)).to eq(vertices)
+      expect(described_class.apply_end_cuts(vertices, { "end" => [["x", 1], [1000, -100]] }, 200)).to eq(vertices)
+      expect(described_class.apply_end_cuts(vertices, { "end" => [[9000, 100], [1000, -100]] }, 200)).to eq(vertices)
+      expect(described_class.apply_end_cuts(vertices, nil, 200)).to eq(vertices)
+    end
+
+    it "only gives a piece the cut of the wall end it actually reaches" do
+      cuts = { "start" => [[0, 100], [50, -100]], "end" => [[1100, 100], [1000, -100]] }
+
+      expect(described_class.piece_end_cuts(cuts, 0.0, 400.0, 1000.0)).to eq({ "start" => cuts["start"] })
+      expect(described_class.piece_end_cuts(cuts, 600.0, 1000.0, 1000.0)).to eq({ "end" => cuts["end"] })
+      expect(described_class.piece_end_cuts(cuts, 400.0, 600.0, 1000.0)).to be_nil
+    end
+  end
 end

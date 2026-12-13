@@ -1,12 +1,76 @@
 """Imported sheet copies must replay as one plan at the local origin."""
 
+import math
+
 from mcp_server.tools.wall_geometry_qa import assess_wall_geometry
 from mcp_server.tools.wall_layout_normalize import (
     align_orthogonal_wall_butts,
+    align_orthogonal_wall_butts_stable,
     drop_thickness_spanning_stubs,
+    remove_collinear_contained_wall_segments,
     fit_import_spaces_to_walls,
     normalize_imported_wall_layout,
+    resolve_hosted_opening_overlaps,
+    shift_openings_for_moved_wall_starts,
 )
+
+
+def test_face_pair_doors_on_merged_short_wall_keep_one_clipped_door():
+    walls = {"w": _wall([[2175, 9060, 0], [2175, 9685, 0]])}
+    openings = {
+        "door_a": {"type": "door", "host_wall": "w", "offset": 10.0, "width": 675.0},
+        "door_b": {"type": "door", "host_wall": "w", "offset": 10.0, "width": 675.0},
+        "window": {"type": "window", "host_wall": "elsewhere", "offset": 0.0, "width": 900.0},
+    }
+
+    resolved, report = resolve_hosted_opening_overlaps(openings, walls)
+
+    assert report["status"] == "normalized"
+    assert set(resolved) == {"door_a", "window"}
+    assert resolved["door_a"]["offset"] == 10.0
+    assert resolved["door_a"]["width"] == 615.0
+    assert [item["opening_id"] for item in report["removed_openings"]] == ["door_b"]
+    assert openings["door_a"]["width"] == 675.0
+
+
+def test_skewed_butt_pulls_the_leading_corner_off_the_host_face():
+    from mcp_server.tools.wall_solid_geometry import overlap_depth_mm, wall_footprint
+
+    angle = math.radians(75.8)
+    host = _wall(
+        [[0, 0, 0], [4000 * math.cos(angle), 4000 * math.sin(angle), 0]], thickness=240.0
+    )
+    branch = _wall([[-3000, 2000, 0], [2000 / math.tan(angle), 2000, 0]], thickness=280.0)
+
+    aligned = align_orthogonal_wall_butts_stable({"host": host, "branch": branch})
+
+    assert overlap_depth_mm(
+        wall_footprint(aligned["host"]), wall_footprint(aligned["branch"])
+    ) <= 1.0
+
+
+def test_openings_stay_put_when_host_start_is_trimmed():
+    before = {"w": _wall([[0, 0, 0], [4000, 0, 0]])}
+    after = {"w": _wall([[160, 0, 0], [4000, 0, 0]])}
+    openings = {"door": {"host_wall": "w", "offset": 1000.0, "width": 900.0}}
+
+    shifted = shift_openings_for_moved_wall_starts(before, after, openings)
+
+    assert shifted["door"]["offset"] == 840.0
+
+
+def test_partially_overlapping_openings_are_trimmed_not_dropped():
+    walls = {"w": _wall([[0, 0, 0], [4000, 0, 0]])}
+    openings = {
+        "door": {"type": "door", "host_wall": "w", "offset": 500.0, "width": 900.0},
+        "window": {"type": "window", "host_wall": "w", "offset": 1200.0, "width": 1500.0},
+    }
+
+    resolved, _ = resolve_hosted_opening_overlaps(openings, walls)
+
+    assert resolved["door"]["offset"] == 500.0
+    assert resolved["window"]["offset"] == 1400.0
+    assert resolved["window"]["width"] == 1300.0
 
 
 def _wall(path, thickness=120.0, cad_layer="0-墙体"):
@@ -312,3 +376,28 @@ def test_dedupe_parallel_wall_solids_drops_double_line_bodies():
     kept, _ = dedupe_parallel_wall_solids(walls)
     assert len(kept) == 1
     assert assess_wall_geometry(kept)["passed"] is True
+
+
+def test_remove_only_fully_contained_collinear_import_segments():
+    walls = {
+        "long": _wall([[0, 0, 0], [4000, 0, 0]], thickness=120.0),
+        "contained": _wall([[1000, 0, 0], [2000, 0, 0]], thickness=120.0),
+        "partial": _wall([[3500, 0, 0], [4500, 0, 0]], thickness=120.0),
+        "protected": _wall([[2500, 0, 0], [3000, 0, 0]], thickness=120.0),
+    }
+    kept, removed = remove_collinear_contained_wall_segments(
+        walls,
+        protected_wall_ids={"protected"},
+    )
+    assert set(kept) == {"long", "partial", "protected"}
+    assert removed == {"contained": "long"}
+
+
+def test_drop_wall_outline_end_cap_between_parallel_faces():
+    walls = {
+        "face_a": _wall([[0, 0, 0], [0, 2000, 0]], thickness=120.0),
+        "face_b": _wall([[100, 0, 0], [100, 2000, 0]], thickness=120.0),
+        "cap": _wall([[0, 2000, 0], [100, 2000, 0]], thickness=120.0),
+    }
+    kept, _ = drop_thickness_spanning_stubs(walls)
+    assert set(kept) == {"face_a", "face_b"}

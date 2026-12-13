@@ -30,6 +30,26 @@ from mcp_server.resources.project_files import (
     import_session_path,
     imports_path,
 )
+from mcp_server.tools.floorplan_topology import (
+    apply_topology_to_design_model,
+    assess_topology_qa,
+    reconcile_room_labels,
+    rebuild_floorplan_topology,
+)
+from mcp_server.tools.wall_geometry_qa import assess_wall_geometry, geometry_hash_for_wall
+from mcp_server.tools.design_model_preview import render_design_model_preview
+from mcp_server.tools.sheet_layout import (
+    apply_design_model_correction,
+    merge_sheet_layout_into_design_model,
+)
+from mcp_server.tools.wall_layout_normalize import (
+    align_orthogonal_wall_butts_stable,
+    shift_openings_for_moved_wall_starts,
+    dedupe_parallel_wall_solids,
+    drop_thickness_spanning_stubs,
+    remove_collinear_contained_wall_segments,
+)
+from mcp_server.tools.wall_solid_geometry import apply_oblique_end_cuts
 
 
 def ensure_design_model_file(project_root: Path, project_name: str | None = None) -> Path:
@@ -39,10 +59,9 @@ def ensure_design_model_file(project_root: Path, project_name: str | None = None
     path = find_design_model_path(root)
     if not path.exists():
         payload = create_empty_template(project_name or root.name)
-        path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        saved, save_errors = save_design_model(str(path), payload)
+        if not saved:
+            raise ValueError("; ".join(save_errors))
     return path
 
 DEFAULT_IMPORTED_WIDTH = 6000.0
@@ -1747,13 +1766,18 @@ def import_source_pipeline(
         "actual_mode": execution_mode,
         "requested_mode": requested_mode,
         "executable_for_full_model": executable_for_full_model,
+        "processing_status": "completed",
+        "quality_status": "degraded" if quality_gap or execution_mode == "coarse" else "ok",
+        "modeling_allowed": bool(executable_for_full_model),
         "quality_flags": {
             "execution_mode": execution_mode,
             "actual_mode": execution_mode,
             "requested_mode": requested_mode,
             "quality_gap": quality_gap,
+            "FALLBACK_TO_COARSE": quality_gap,
             "survey_grade": False,
             "executable_for_full_model": executable_for_full_model,
+            "modeling_allowed": bool(executable_for_full_model),
             "note": quality_note,
         },
         "stages": {
@@ -3021,9 +3045,26 @@ def wall_payload_from_interpretation(
     }
     if raw_layer not in {"Walls", "Other"}:
         payload["source"]["cad_layer"] = raw_layer
+    if wall.get("name"):
+        payload["name"] = str(wall["name"])
     if wall.get("space_refs"):
         payload["source"]["space_refs"] = wall["space_refs"]
     return wall_id, payload
+
+
+def name_spaces_from_room_labels(spaces: Any, coverage: dict[str, Any]) -> None:
+    """Name each topology space after the drawing's room label(s) that fall inside only it."""
+    if not isinstance(spaces, dict):
+        return
+    labels: dict[str, list[str]] = {}
+    for item in coverage.get("mapped") or []:
+        space_ids = item.get("space_ids") or []
+        if len(space_ids) == 1 and item.get("label"):
+            labels.setdefault(str(space_ids[0]), []).append(str(item["label"]))
+    for space_id, names in labels.items():
+        space = spaces.get(space_id)
+        if isinstance(space, dict) and not space.get("name"):
+            space["name"] = "、".join(dict.fromkeys(names))
 
 
 def opening_source_interval(opening: dict[str, Any]) -> tuple[float, float] | None:
@@ -3085,6 +3126,8 @@ def opening_payload_from_interpretation(
             "assumptions": assumptions,
         },
     }
+    if opening.get("name"):
+        payload["name"] = str(opening["name"])
     if opening.get("swing_direction"):
         payload["swing_direction"] = opening["swing_direction"]
     if opening.get("open_to_space"):
@@ -3847,7 +3890,7 @@ def normalize_generation_door_hosts(
                 spaces[target_space_id],
                 coordinate_match_tolerance=coordinate_match_tolerance,
             )
-            if open_side:
+            if open_side and not opening.get("open_side"):
                 opening["open_side"] = open_side
             continue
 
@@ -4030,6 +4073,17 @@ def trim_generation_shell_overreach(
         if not kept_paths:
             design_model["walls"].pop(wall_id, None)
             removed_walls.append(wall_id)
+            # Keep the model internally referential even when a wall is
+            # legitimately removed. Openings cannot retain a dangling host.
+            for opening_id, opening in list(
+                design_model.get("openings", {}).items()
+            ):
+                if (
+                    isinstance(opening, dict)
+                    and str(opening.get("host_wall", "")) == wall_id
+                ):
+                    design_model["openings"].pop(opening_id, None)
+                    removed_openings.append(str(opening_id))
             continue
 
         new_path = kept_paths[0]
@@ -4230,7 +4284,18 @@ def build_interpreted_import_payloads(
         normalize_imported_wall_layout,
     )
 
-    walls, _ignored_openings = normalize_imported_wall_layout(walls, {})
+    # vector_full_inventory is already filtered to one plan version by the CAD
+    # parser. Running the generic multi-copy wall normalizer a second time
+    # collapses connected CAD edges and can break room loops; preserve these
+    # source paths for topology and let geometry QA report actual solid issues.
+    modeling_coverage = interpretation.get("modeling_coverage")
+    parser_selected_plan = (
+        interpretation.get("strategy") == "vector_full_inventory"
+        and isinstance(modeling_coverage, dict)
+        and modeling_coverage.get("walls") == "segment_paths"
+    )
+    if not parser_selected_plan:
+        walls, _ignored_openings = normalize_imported_wall_layout(walls, {})
     spaces = fit_import_spaces_to_walls(spaces, walls)
     openings: dict[str, dict[str, Any]] = {}
     for index, opening in enumerate(interpretation.get("openings", [])):
@@ -4266,12 +4331,19 @@ def build_interpreted_import_payloads(
     if circulation_openings["status"] == "inferred":
         flags.append("source_circulation_openings_inferred_during_generation")
         openings = scratch_model["openings"]
+    source_constraints = interpretation.get("constraints")
+    if not isinstance(source_constraints, dict):
+        # Use candidate wall evidence during generation-time cleanup as well as
+        # when persisting the constraints artifact. Otherwise the coarse
+        # extents-only space candidate makes every internal CAD wall look like
+        # shell overreach and silently deletes most of the plan.
+        source_constraints = derive_source_constraints_from_interpretation(
+            interpretation
+        )
     shell_trim = trim_generation_shell_overreach(
         scratch_model,
         import_id,
-        source_constraints=interpretation.get("constraints")
-        if isinstance(interpretation.get("constraints"), dict)
-        else None,
+        source_constraints=source_constraints,
     )
     if shell_trim["status"] == "trimmed":
         flags.append("source_shell_overreach_trimmed_during_generation")
@@ -4284,9 +4356,7 @@ def build_interpreted_import_payloads(
     redundant_walls = remove_generation_redundant_wall_overlaps(
         scratch_model,
         import_id,
-        source_constraints=interpretation.get("constraints")
-        if isinstance(interpretation.get("constraints"), dict)
-        else None,
+        source_constraints=source_constraints,
     )
     if redundant_walls["status"] == "removed":
         flags.append("source_redundant_walls_removed_during_generation")
@@ -4353,8 +4423,15 @@ def remove_previous_import_entities(
     import_id: str,
 ) -> dict[str, list[str]]:
     """Remove model entities previously generated by one import session."""
-    removed: dict[str, list[str]] = {"spaces": [], "walls": [], "openings": []}
-    for collection_name in ("spaces", "walls", "openings"):
+    removed: dict[str, list[str]] = {
+        "spaces": [],
+        "walls": [],
+        "openings": [],
+        "components": [],
+        "lighting": [],
+        "mep": [],
+    }
+    for collection_name in ("spaces", "walls", "openings", "components", "lighting", "mep"):
         collection = design_model.setdefault(collection_name, {})
         for entity_id, entity in list(collection.items()):
             source = entity.get("source", {}) if isinstance(entity, dict) else {}
@@ -4458,10 +4535,14 @@ def import_floorplan_to_model(
     wall_height: float = DEFAULT_WALL_HEIGHT,
     wall_thickness: float = DEFAULT_WALL_THICKNESS,
     overwrite: bool = False,
+    sheet_role: str = "architectural",
 ) -> dict[str, Any]:
     """Generate editable working truth from an imported source file."""
     timing = ImportTimingTrace()
     root = Path(project_path).expanduser().resolve()
+    stale_preview = root / "scripts" / "su_phases" / "design_model_preview.svg"
+    if stale_preview.exists():
+        stale_preview.unlink()
     if source_path is not None and source_reference is not None:
         raise ValueError("Use either source_path or source_reference, not both.")
     with timing.phase("source_registration") as phase:
@@ -4518,7 +4599,17 @@ def import_floorplan_to_model(
         if model_errors or design_model is None:
             raise ValueError("; ".join(model_errors or ["design_model missing"]))
 
-        removed = remove_previous_import_entities(design_model, chosen_id)
+        if sheet_role in {"furniture", "ceiling", "mep", "lighting"} and design_model.get("walls"):
+            removed = {
+                "spaces": [],
+                "walls": [],
+                "openings": [],
+                "components": [],
+                "lighting": [],
+                "mep": [],
+            }
+        else:
+            removed = remove_previous_import_entities(design_model, chosen_id)
         phase["details"] = {
             "source_type": source_type,
             "file_backed_source": file_backed_source,
@@ -4709,9 +4800,277 @@ def import_floorplan_to_model(
                 [*flags, "source_constraints_derived_from_interpretation"]
             )
 
-    design_model.setdefault("spaces", {}).update(spaces)
-    design_model.setdefault("walls", {}).update(walls)
-    design_model.setdefault("openings", {}).update(openings)
+    source_wall_candidate_count = len(walls)
+    modeling_coverage = (
+        source_interpretation.get("modeling_coverage")
+        if isinstance(source_interpretation, dict)
+        else None
+    )
+    vector_full_inventory = (
+        isinstance(source_interpretation, dict)
+        and source_interpretation.get("strategy") == "vector_full_inventory"
+        and isinstance(modeling_coverage, dict)
+        and modeling_coverage.get("walls") == "segment_paths"
+    )
+    removed_redundant_segments: dict[str, str] = {}
+    after_contained_dedupe_count = source_wall_candidate_count
+    after_stub_and_cap_cleanup_count = source_wall_candidate_count
+    after_solid_dedupe_count = source_wall_candidate_count
+    if vector_full_inventory:
+        # Canonicalize the exact CAD geometry that will be modeled. Only fully
+        # contained, same-thickness collinear segments are removed; partial
+        # overlaps remain visible to QA.
+        protected_hosts = {
+            str(opening.get("host_wall"))
+            for opening in openings.values()
+            if isinstance(opening, dict) and opening.get("host_wall")
+        }
+        canonical_walls, removed_redundant_segments = remove_collinear_contained_wall_segments(
+            walls,
+            protected_wall_ids=protected_hosts,
+        )
+        after_contained_dedupe_count = len(canonical_walls)
+        canonical_walls, openings = drop_thickness_spanning_stubs(
+            canonical_walls,
+            openings,
+        )
+        after_stub_and_cap_cleanup_count = len(canonical_walls)
+        canonical_walls, openings = dedupe_parallel_wall_solids(
+            canonical_walls,
+            openings,
+        )
+        after_solid_dedupe_count = len(canonical_walls)
+        # QA the same butt-aligned walls that design_model and execute will use.
+        # Aligning after a pre-align topology pass made import look closed while
+        # execute rebuilt 0 faces from the written centerlines.
+        walls = align_orthogonal_wall_butts_stable(canonical_walls)
+        openings = shift_openings_for_moved_wall_starts(canonical_walls, walls, openings)
+    walls, _end_cut_report = apply_oblique_end_cuts(walls)
+    topology_walls = walls
+    opening_conflicts = (
+        interpretation.get("opening_conflicts", {})
+        if isinstance(interpretation, dict)
+        else {}
+    )
+
+    layout_only_sheet = (
+        sheet_role in {"furniture", "ceiling", "mep", "lighting"}
+        and bool(design_model.get("walls"))
+    )
+    if layout_only_sheet:
+        # Later drawings add their own domain. Confirmed walls stay put.
+        topology_walls = design_model.get("walls") or topology_walls
+    else:
+        design_model.setdefault("spaces", {}).update(spaces)
+        design_model.setdefault("walls", {}).update(walls)
+        design_model.setdefault("openings", {}).update(openings)
+    if source_interpretation is not None:
+        merge_sheet_layout_into_design_model(
+            design_model,
+            source_interpretation,
+            import_id=chosen_id,
+            sheet_role=sheet_role,
+        )
+    if source_interpretation is not None:
+        source_rooms = source_interpretation.get("rooms")
+        room_ceilings = [
+            {
+                "name": str(room.get("name") or "房间"),
+                "ceiling_mm": float(room["ceiling_mm"]),
+            }
+            for room in (source_rooms if isinstance(source_rooms, list) else [])
+            if isinstance(room, dict)
+            and isinstance(room.get("ceiling_mm"), (int, float))
+            and float(room["ceiling_mm"]) > 0
+        ]
+        if room_ceilings:
+            metadata = design_model.setdefault("metadata", {})
+            metadata["source_room_ceilings"] = room_ceilings
+            unique_heights = {item["ceiling_mm"] for item in room_ceilings}
+            # The model-wide default is trustworthy only when all parsed room
+            # labels agree. Otherwise preserve room-specific evidence without
+            # flattening different rooms into one invented default.
+            if len(unique_heights) == 1:
+                metadata["ceiling_height"] = next(iter(unique_heights))
+    # Persist pre-execution QA with the actual candidate geometry so the user
+    # can inspect the same data that execute_project_model will consume.
+    topology_existing_spaces = spaces
+    if vector_full_inventory and isinstance(spaces, dict):
+        topology_existing_spaces = {
+            space_id: space
+            for space_id, space in spaces.items()
+            if not (
+                isinstance(space, dict)
+                and isinstance(space.get("source"), dict)
+                and space["source"].get("candidate_id")
+                and space["source"].get("import_id") == chosen_id
+            )
+        }
+    import_topology = rebuild_floorplan_topology(
+        topology_walls,
+        openings if isinstance(openings, dict) else {},
+        existing_spaces=topology_existing_spaces if isinstance(topology_existing_spaces, dict) else {},
+    )
+    apply_topology_to_design_model(
+        design_model,
+        import_topology,
+        merge_spaces=True,
+        candidate_import_id=chosen_id if vector_full_inventory else None,
+    )
+    topology_space_ids = sorted(
+        import_topology.get("spaces", {}).keys()
+        if isinstance(import_topology.get("spaces"), dict)
+        else []
+    )
+    if vector_full_inventory:
+        room_label_coverage = reconcile_room_labels(
+            source_interpretation.get("rooms", [])
+            if isinstance(source_interpretation, dict)
+            and isinstance(source_interpretation.get("rooms"), list)
+            else [],
+            import_topology.get("spaces", {})
+            if isinstance(import_topology.get("spaces"), dict)
+            else {},
+        )
+        name_spaces_from_room_labels(design_model.get("spaces"), room_label_coverage)
+        # Replace the candidate extent references with rooms actually bounded
+        # by each wall. A boundary wall can belong to more than one room.
+        topology_memberships: dict[str, list[str]] = {}
+        for space_id, space in (import_topology.get("spaces") or {}).items():
+            for wall_id in space.get("wall_ids", []) if isinstance(space, dict) else []:
+                topology_memberships.setdefault(str(wall_id), []).append(str(space_id))
+        for wall_id, wall in walls.items():
+            if not isinstance(wall, dict):
+                continue
+            old_refs = wall.get("space_refs")
+            if isinstance(old_refs, list) and any(
+                str(ref).startswith(f"{chosen_id}_space_") for ref in old_refs
+            ):
+                wall["space_refs"] = sorted(set(topology_memberships.get(wall_id, [])))
+        generated_model["wall_ids"] = sorted(walls)
+        generated_model["opening_ids"] = sorted(openings)
+        generated_model["space_ids"] = topology_space_ids
+        generated_model["changed_model_ids"] = sorted(
+            [*topology_space_ids, *walls, *openings]
+        )
+        summary["space_count"] = len(topology_space_ids)
+        summary["room_label_count"] = room_label_coverage["source_label_count"]
+        summary["room_labels_mapped_to_topology"] = room_label_coverage["mapped_count"]
+        summary["room_labels_unmapped_from_topology"] = room_label_coverage[
+            "unmapped_count"
+        ]
+        summary["wall_count"] = len(walls)
+    else:
+        summary["space_count"] = len(spaces)
+    if vector_full_inventory:
+        summary["opening_candidate_count"] = (
+            len(source_interpretation.get("openings", []))
+            if source_interpretation
+            else len(openings)
+        )
+        summary["opening_modeled_count"] = len(openings)
+        summary["opening_conflict_removed_count"] = len(
+            opening_conflicts.get("removed_openings", [])
+        )
+        summary["wall_redundant_segments_removed"] = len(removed_redundant_segments)
+    if vector_full_inventory and isinstance(interpretation, dict):
+        interpretation["selected_space_ids"] = topology_space_ids
+        interpretation["generated_model"] = generated_model
+        interpretation["geometry_preparation"] = {
+            "removed_contained_wall_segments": removed_redundant_segments,
+            "butt_alignment_applied": True,
+        }
+        interpretation["opening_conflicts"] = opening_conflicts
+    prepared_metadata = design_model.setdefault("metadata", {})
+    if vector_full_inventory:
+        prepared_metadata["wall_layout_prepared"] = {
+            "status": "prepared",
+            "source": "vector_full_inventory_geometry_qa_v1",
+            "wall_count": len(walls),
+            "opening_count": len(openings),
+            "geometry_hashes": {
+                wall_id: geometry_hash_for_wall(wall)
+                for wall_id, wall in walls.items()
+                if isinstance(wall, dict)
+            },
+            "removed_contained_segments": removed_redundant_segments,
+            "source_wall_candidate_count": source_wall_candidate_count,
+            "removed_by_contained_segment_dedupe": (
+                source_wall_candidate_count - after_contained_dedupe_count
+            ),
+            "removed_by_thickness_stub_or_cap_cleanup": (
+                after_contained_dedupe_count - after_stub_and_cap_cleanup_count
+            ),
+            "removed_by_parallel_solid_dedupe": (
+                after_stub_and_cap_cleanup_count - after_solid_dedupe_count
+            ),
+            "updated_at": utc_now(),
+        }
+        prepared_metadata["opening_resolution"] = {
+            "candidate_count": summary["opening_candidate_count"],
+            "modeled_count": summary["opening_modeled_count"],
+            "removed_conflict_count": summary["opening_conflict_removed_count"],
+            "conflicts": opening_conflicts,
+        }
+        prepared_metadata.setdefault("topology", {})[
+            "room_label_coverage"
+        ] = room_label_coverage
+    topology_qa = assess_topology_qa(
+        import_topology,
+        require_authority_validated=file_backed_source,
+    )
+    import_geometry_qa = assess_wall_geometry(
+        walls,
+        raw_count=(
+            source_wall_candidate_count
+            if vector_full_inventory
+            else len(walls)
+        ),
+    )
+    if file_backed_source and not topology_qa.get("passed", False):
+        import_geometry_qa = dict(import_geometry_qa)
+        import_geometry_qa["passed"] = False
+        import_geometry_qa["status"] = str(
+            topology_qa.get("status") or "topology_qa_failed"
+        )
+        import_geometry_qa["blockers"] = [
+            *(import_geometry_qa.get("blockers") or []),
+            *(
+                {
+                    "level": "B",
+                    "relation": blocker.get("relation", "topology"),
+                    "wall_ids": [],
+                    "detail": blocker.get("detail", "topology failed"),
+                }
+                for blocker in topology_qa.get("hard_blockers") or []
+            ),
+        ]
+    import_geometry_qa["topology"] = topology_qa
+    design_model.setdefault("metadata", {})["authority"] = {
+        "design_model": "authoritative_geometry",
+        "source_interpretation": "candidate_only",
+        "topology_gate": "validated_required" if file_backed_source else "advisory",
+        "updated_at": utc_now(),
+    }
+    design_model["metadata"]["geometry_qa"] = {
+        "status": import_geometry_qa.get("status"),
+        "passed": import_geometry_qa.get("passed"),
+        "raw_count": import_geometry_qa.get("raw_count"),
+        "normalized_count": import_geometry_qa.get("normalized_count"),
+        "A_dup": import_geometry_qa.get("A_dup"),
+        "B_bad_overlap": import_geometry_qa.get("B_bad_overlap"),
+        "C_junction": import_geometry_qa.get("C_junction"),
+        "coord_anomaly": import_geometry_qa.get("coord_anomaly"),
+        "blocker_count": len(import_geometry_qa.get("blockers") or []),
+        "blockers": import_geometry_qa.get("blockers") or [],
+        "topology": {
+            "status": topology_qa.get("status"),
+            "passed": topology_qa.get("passed"),
+            "face_count": topology_qa.get("face_count", 0),
+            "unhosted_openings": topology_qa.get("unhosted_openings", 0),
+        },
+        "updated_at": utc_now(),
+    }
     design_model.setdefault("import_sessions", {})[chosen_id] = {
         "source_file": manifest["source"]["stored_path"],
         "source_type": source_type,
@@ -4780,10 +5139,20 @@ def import_floorplan_to_model(
         },
     )
 
+    design_model_preview: dict[str, Any] | None = None
+    design_model_preview_error: str | None = None
     with timing.phase("manifest_report_persistence") as phase:
         saved, save_errors = save_design_model(str(design_model_path), design_model)
         if not saved:
             raise ValueError("; ".join(save_errors))
+
+        try:
+            design_model_preview = render_design_model_preview(
+                design_model,
+                stale_preview,
+            )
+        except Exception as error:
+            design_model_preview_error = str(error)
 
         extracted_path.parent.mkdir(parents=True, exist_ok=True)
         if source_interpretation_path is not None:
@@ -4831,6 +5200,8 @@ def import_floorplan_to_model(
             "design_model_path": str(design_model_path),
             "manifest_path": str(manifest_file),
             "interpretation_path": extracted_relative_path,
+            "design_model_preview": design_model_preview,
+            "design_model_preview_error": design_model_preview_error,
         }
 
     source_fidelity = None
@@ -4891,6 +5262,14 @@ def import_floorplan_to_model(
         "source_file_backed": file_backed_source,
         "dynamic_runtime_skill": dynamic_runtime_skill,
         "source_fidelity": source_fidelity,
+        "topology_qa": topology_qa,
+        "geometry_qa": {
+            "status": import_geometry_qa.get("status"),
+            "passed": import_geometry_qa.get("passed"),
+            "blocker_count": len(import_geometry_qa.get("blockers") or []),
+        },
+        "design_model_preview": design_model_preview,
+        "design_model_preview_error": design_model_preview_error,
         "summary": summary,
         "timing": timing_trace,
     }
@@ -9973,6 +10352,96 @@ def record_import_correction(
         "correction_record_path": str(single_record_path),
         "dynamic_runtime_skill": dynamic_runtime_skill,
         "design_model_mutated": False,
+    }
+
+
+def merge_sheet_into_design_model(
+    project_path: str | Path,
+    *,
+    source_interpretation_path: str | Path,
+    import_id: str,
+    sheet_role: str = "furniture",
+) -> dict[str, Any]:
+    """Merge one sheet's furniture/MEP candidates into design_model without replacing walls."""
+    root = Path(project_path).expanduser().resolve()
+    chosen_id = import_safe_id(import_id)
+    if sheet_role not in {
+        "architectural",
+        "furniture",
+        "ceiling",
+        "mep",
+        "lighting",
+        "elevation",
+        "section",
+    }:
+        raise ValueError(
+            "sheet_role must be architectural, furniture, ceiling, mep, lighting, elevation, or section"
+        )
+    interpretation = load_source_interpretation(source_interpretation_path)
+    design_model_path = ensure_design_model_file(root)
+    design_model, errors = load_design_model(str(design_model_path))
+    if errors or design_model is None:
+        raise ValueError("; ".join(errors or ["design_model missing"]))
+    if not design_model.get("walls"):
+        raise ValueError("design_model has no walls; import the architectural plan first")
+    layout = merge_sheet_layout_into_design_model(
+        design_model,
+        interpretation,
+        import_id=chosen_id,
+        sheet_role=sheet_role,
+    )
+    mark_execution_dirty(
+        design_model,
+        reason="sheet_layout_merged",
+        source="merge_sheet_into_design_model",
+        details={"import_id": chosen_id, "sheet_role": sheet_role, **layout},
+    )
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    if not saved:
+        raise ValueError("; ".join(save_errors))
+    preview_path = root / "scripts" / "su_phases" / "design_model_preview.svg"
+    preview = render_design_model_preview(design_model, preview_path)
+    return {
+        "status": "merged",
+        "import_id": chosen_id,
+        "sheet_role": sheet_role,
+        "layout": layout,
+        "design_model_preview": preview,
+        "walls_preserved": True,
+    }
+
+
+def apply_design_model_correction_file(
+    project_path: str | Path,
+    *,
+    target_kind: str,
+    target_id: str,
+    patch: dict[str, Any],
+    summary: str,
+) -> dict[str, Any]:
+    """Apply a structured user correction to design_model and refresh the preview."""
+    root = Path(project_path).expanduser().resolve()
+    design_model_path = ensure_design_model_file(root)
+    design_model, errors = load_design_model(str(design_model_path))
+    if errors or design_model is None:
+        raise ValueError("; ".join(errors or ["design_model missing"]))
+    revision = apply_design_model_correction(
+        design_model,
+        target_kind=target_kind,
+        target_id=target_id,
+        patch=patch,
+        summary=summary,
+    )
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    if not saved:
+        raise ValueError("; ".join(save_errors))
+    preview_path = root / "scripts" / "su_phases" / "design_model_preview.svg"
+    preview = render_design_model_preview(design_model, preview_path)
+    return {
+        "status": "applied",
+        "revision": revision,
+        "design_model_preview": preview,
+        "execution_sync": (design_model.get("metadata") or {}).get("execution_sync"),
     }
 
 

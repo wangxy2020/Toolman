@@ -23,6 +23,7 @@ export const SKETCHUP_MACRO_INTENT_PRIORITY = [
   'create_stairs',
   'place_furniture',
   'place_lighting',
+  'remove_opening_infills',
   'delete',
   'rename',
   'set_layer',
@@ -91,13 +92,13 @@ function matchOrganize(text: string): BranchEditMacroMatch | null {
   if (!looksLikeSketchUpOrganizeOnly(text)) return null
   return {
     intent: 'organize',
-    summary: '宏：按原有名称整理 Outliner 群组',
+    summary: '宏：按组件角色整理 Outliner 群组，并纠正已有群组归属',
     steps: [
       {
         kind: 'tool',
         title: '按类型创建群组',
         description:
-          'organize_project_entities(by_category)：按原有组件名/图层建 Outliner 文件夹（通常二级、最多三级），不改叶子名。',
+          'organize_project_entities(by_category)：先拆开旧群组和残留文件夹，再按名称末段角色归类。过梁、窗台、门槛进入结构；家具进入家具群组。不改叶子名。归属不对时不保存为成功。',
         tool: {
           toolName: su('organize_project_entities'),
           argsJson: JSON.stringify({
@@ -153,12 +154,72 @@ function matchPlaceLighting(text: string): BranchEditMacroMatch | null {
   return matchPlaceLightingMacro(text)
 }
 
+/** 「删除门窗」「把所有窗户删掉」: leaves/infills go, wall openings stay. Named ones (门_001) use delete. */
+function matchRemoveOpeningInfills(text: string): BranchEditMacroMatch | null {
+  if (!/删除|删掉|删了|移除|去掉|拆掉|拆除/.test(text)) return null
+  if (/选中|这个|[门窗]_?\d/.test(text)) return null
+  // 「保留洞口」says the openings stay. 「删除洞口」asks to remove the openings themselves.
+  const keepsOpenings = /保留洞口|洞口保留|留下洞口|洞口留下|保留门洞|门洞保留/.test(text)
+  if (!keepsOpenings && /洞口|门洞/.test(text)) return null
+  // Deleting the wall itself is a different edit. 「墙上的门窗」is still a door/window delete.
+  if (/(?:删除|删掉|移除|拆掉|拆除)(?:所有|全部)?(?:的)?墙(?:体|段)?(?!上)/.test(text)) return null
+  const types: string[] = []
+  if (/门/.test(text)) types.push('door')
+  if (/窗/.test(text)) types.push('window')
+  if (types.length === 0) return null
+  const label = types.length === 2 ? '门窗' : types[0] === 'door' ? '门' : '窗'
+  const layers = types.map((type) => (type === 'door' ? 'Doors' : 'Windows'))
+  const steps: TaskPlanStep[] = []
+  for (const [index, layer] of layers.entries()) {
+    const piece = types[index] === 'door' ? '门' : '窗'
+    steps.push({
+      kind: 'tool',
+      title: `查找${piece}构件`,
+      description: `查询 ${layer} 图层上的${piece}构件。`,
+      tool: {
+        toolName: su('query_entities'),
+        argsJson: JSON.stringify({
+          layer,
+          recursive: true,
+          include_components: true,
+          limit: 2000,
+        }),
+      },
+    })
+    steps.push({
+      kind: 'tool',
+      title: `删除所有${piece}构件`,
+      description: '删除门扇或窗构件。过梁、窗台、门槛和墙段留下，墙上洞口保留。',
+      tool: {
+        toolName: su('delete_entity'),
+        argsJson: JSON.stringify({
+          entity_ids: ['__RESOLVE__'],
+          skip_opening_wall_pieces: true,
+        }),
+      },
+    })
+  }
+  return {
+    intent: 'remove_opening_infills',
+    summary: `宏：删除所有${label}构件（墙上洞口保留）`,
+    steps,
+  }
+}
+
+const SKETCHUP_CATEGORY_TARGET_RE = /^(?:门窗|门和窗|窗和门|门|窗|窗户|墙|墙体|家具|洞口|所有|全部)$/
+
 function matchDelete(text: string): BranchEditMacroMatch | null {
   const namedDelete =
     text.match(/^(?:把|将)?\s*[「"']?(.{1,24}?)[」"']?\s*(?:删除|删掉|移除)/) ??
     text.match(/(?:删除|删掉|移除)\s*[「"']?(.{1,24}?)[」"']?\s*$/)
   if (namedDelete) {
-    const name = namedDelete[1]?.trim()
+    const name = namedDelete[1]
+      ?.trim()
+      .replace(/^(?:(?:模型|场景|SketchUp)(?:中|里|内)?的?)?(?:所有|全部)?的?/i, '')
+      .replace(/(?:都|全部|全都|统统)$/, '')
+      .trim()
+    // A category (all doors, every window…) is not one entity's name.
+    if (name && SKETCHUP_CATEGORY_TARGET_RE.test(name)) return null
     if (name && !/选中|这个|对象|组件|实体/.test(name)) {
       return {
         intent: 'delete',
@@ -469,6 +530,7 @@ const MATCHERS: Record<SketchUpMacroIntentId, MacroMatcher> = {
   create_stairs: matchCreateStairs,
   place_furniture: matchPlaceFurniture,
   place_lighting: matchPlaceLighting,
+  remove_opening_infills: matchRemoveOpeningInfills,
   delete: matchDelete,
   rename: matchRename,
   set_layer: matchSetLayer,
@@ -520,6 +582,30 @@ export function tryMatchSketchUpBranchEditMacro(userText: string): BranchEditMac
   const text = sketchUpMacroMatchText(userText)
   if (!text || text.length > SKETCHUP_MACRO_MAX_CHARS) return null
 
+  // Several requests in one message: every one must match, or none run as a macro.
+  const clauses = splitSketchUpMacroClauses(text)
+  if (clauses.length > 1) {
+    const matches = clauses.map(matchSingleSketchUpMacro)
+    if (matches.some((match) => !match)) return null
+    const matched = matches as BranchEditMacroMatch[]
+    return {
+      intent: matched[0].intent,
+      summary: matched.map((match) => match.summary).join('；'),
+      steps: matched.flatMap((match) => match.steps),
+    }
+  }
+  return matchSingleSketchUpMacro(text)
+}
+
+/** 「1、删除门窗。2、按类型建群组」/ 分号 / 换行 → separate requests. */
+export function splitSketchUpMacroClauses(text: string): string[] {
+  return text
+    .split(/(?:^|[\s。；;，,])(?:[(（]?\d{1,2}[)）]|\d{1,2}[、.．](?!\d))\s*|[\n。；;]+/)
+    .map((clause) => clause.replace(/^[\s，,。；;]+|[\s，,。；;]+$/g, ''))
+    .filter((clause) => clause.length > 0)
+}
+
+function matchSingleSketchUpMacro(text: string): BranchEditMacroMatch | null {
   const skipCreate = sketchUpMacroSkipsCreate(text)
   for (const intent of SKETCHUP_MACRO_INTENT_PRIORITY) {
     if (skipCreate && SKETCHUP_CREATE_MACRO_INTENTS.has(intent)) continue

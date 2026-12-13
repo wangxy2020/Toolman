@@ -38,6 +38,8 @@ from mcp_server.tools.floorplan_topology import (
     rebuild_floorplan_topology,
 )
 from mcp_server.tools.furniture_clearance_qa import assess_furniture_clearance
+from mcp_server.tools.sheet_layout import is_preview_only_instance
+from mcp_server.tools.wall_solid_geometry import apply_oblique_end_cuts, valid_end_cuts
 from mcp_server.tools.wall_layout_normalize import (
     align_orthogonal_wall_butts_stable,
     collapse_and_cull_walls,
@@ -47,12 +49,16 @@ from mcp_server.tools.wall_layout_normalize import (
     normalize_imported_wall_layout,
     prefer_richer_import_openings,
     prefer_richer_import_walls,
+    remove_collinear_contained_wall_segments,
     rehost_openings_to_nearest_walls,
+    resolve_hosted_opening_overlaps,
+    shift_openings_for_moved_wall_starts,
     walls_from_interpretation_document,
 )
 from mcp_server.tools.component_execution_metrics import (
     summarize_component_execution_metrics,
 )
+from mcp_server.tools.organize_entities import explode_organize_folders
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +220,10 @@ def _openings_for_wall_span(
             "sill_height": float(opening.get("sill_height", 0)),
             "layer": opening.get("layer"),
         }
+        if opening.get("name"):
+            hosted_opening["name"] = str(opening["name"])
+        if opening.get("infill") == "none":
+            hosted_opening["infill"] = "none"
         if opening.get("swing_direction"):
             hosted_opening["swing_direction"] = opening["swing_direction"]
         if opening.get("open_side"):
@@ -482,6 +492,12 @@ def bridge_operations_for_wall(
             ),
             "base_elevation": base_elevation,
         }
+        end_cuts = valid_end_cuts(wall) if len(path) == 2 else {}
+        if end_cuts:
+            payload["end_cuts"] = {
+                key: [[round(x, 3), round(y, 3)] for x, y in corners]
+                for key, corners in end_cuts.items()
+            }
         if segment_openings:
             payload["openings"] = segment_openings
             operations.append(
@@ -648,36 +664,83 @@ def build_project_execution_plan(
     geometry_qa: dict[str, Any] | None = None
     if isinstance(walls, dict) and hydrate_from_source_interpretation:
         raw_wall_count = len(walls)
-        walls = prefer_richer_import_walls(root, walls)
+        si_path = root / "scripts" / "su_phases" / "source_interpretation.json"
+        si_document: dict[str, Any] = {}
+        if si_path.is_file():
+            try:
+                loaded_si = json.loads(si_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_si, dict):
+                    si_document = loaded_si
+            except (OSError, json.JSONDecodeError, TypeError):
+                si_document = {}
+        modeling_coverage = si_document.get("modeling_coverage")
+        parser_selected_plan = (
+            si_document.get("strategy") == "vector_full_inventory"
+            and isinstance(modeling_coverage, dict)
+            and modeling_coverage.get("walls") == "segment_paths"
+        )
+        prepared_layout = metadata.get("wall_layout_prepared", {})
+        expected_hashes = (
+            prepared_layout.get("geometry_hashes")
+            if isinstance(prepared_layout, dict)
+            else None
+        )
+        prepared_matches = (
+            parser_selected_plan
+            and isinstance(prepared_layout, dict)
+            and prepared_layout.get("source") == "vector_full_inventory_geometry_qa_v1"
+            and isinstance(expected_hashes, dict)
+            and set(expected_hashes) == set(walls)
+            and all(
+                isinstance(walls.get(wall_id), dict)
+                and geometry_hash_for_wall(walls[wall_id]) == expected_hash
+                for wall_id, expected_hash in expected_hashes.items()
+            )
+        )
         openings = openings if isinstance(openings, dict) else {}
-        openings = prefer_richer_import_openings(root, openings, walls)
-        walls, openings = normalize_imported_wall_layout(walls, openings)
-        # Always collapse CAD double-lines / layered parallels (normalize may
-        # early-return the raw sheet when cluster heuristics fail).
-        walls = collapse_and_cull_walls(walls)
-        # Also align non-import / early-return walls that skipped normalize butt pass.
-        walls = align_orthogonal_wall_butts_stable(walls)
-        openings = openings if isinstance(openings, dict) else {}
-        walls, openings = drop_thickness_spanning_stubs(walls, openings)
-        walls, openings = dedupe_parallel_wall_solids(walls, openings)
+        if prepared_matches:
+            # The import stage already wrote the exact execution geometry and
+            # QA'd it. Re-normalizing a parser-selected segment inventory here
+            # used to collapse valid wall loops into a disconnected cloud.
+            pass
+        elif parser_selected_plan:
+            protected_hosts = {
+                str(opening.get("host_wall"))
+                for opening in openings.values()
+                if isinstance(opening, dict) and opening.get("host_wall")
+            }
+            walls, _removed = remove_collinear_contained_wall_segments(
+                walls,
+                protected_wall_ids=protected_hosts,
+            )
+            walls, openings = drop_thickness_spanning_stubs(walls, openings)
+            walls, openings = dedupe_parallel_wall_solids(walls, openings)
+            unaligned_walls = walls
+            walls = align_orthogonal_wall_butts_stable(walls)
+            openings = shift_openings_for_moved_wall_starts(unaligned_walls, walls, openings)
+        else:
+            walls = prefer_richer_import_walls(root, walls)
+            openings = prefer_richer_import_openings(root, openings, walls)
+            walls, openings = normalize_imported_wall_layout(walls, openings)
+            # Generic/legacy imports still use the full normalization path.
+            walls = collapse_and_cull_walls(walls)
+            walls = align_orthogonal_wall_butts_stable(walls)
+            walls, openings = drop_thickness_spanning_stubs(walls, openings)
+            walls, openings = dedupe_parallel_wall_solids(walls, openings)
+        walls, _end_cut_report = apply_oblique_end_cuts(walls)
         # Wall ids change across collapse/cull — reattach SI openings by geometry.
         prior_si_walls: dict[str, Any] = {}
-        for candidate in (
-            root / "scripts" / "su_phases" / "source_interpretation.json",
-        ):
-            if candidate.is_file():
-                try:
-                    prior_si_walls = walls_from_interpretation_document(
-                        json.loads(candidate.read_text(encoding="utf-8"))
-                    )
-                except (OSError, json.JSONDecodeError, TypeError):
-                    prior_si_walls = {}
-                break
-        openings = rehost_openings_to_nearest_walls(
-            openings if isinstance(openings, dict) else {},
-            walls,
-            prior_walls=prior_si_walls,
-        )
+        if si_document:
+            try:
+                prior_si_walls = walls_from_interpretation_document(si_document)
+            except (TypeError, ValueError):
+                prior_si_walls = {}
+        if not prepared_matches:
+            openings = rehost_openings_to_nearest_walls(
+                openings if isinstance(openings, dict) else {},
+                walls,
+                prior_walls=prior_si_walls,
+            )
         for wall_id in list(walls.keys()):
             try:
                 enrich_wall_standard_fields(
@@ -694,6 +757,17 @@ def build_project_execution_plan(
                     }
                 )
                 walls.pop(wall_id, None)
+        openings, execute_opening_conflicts = resolve_hosted_opening_overlaps(
+            openings if isinstance(openings, dict) else {},
+            walls,
+        )
+        if execute_opening_conflicts["status"] == "normalized":
+            opening_resolution = design_model.setdefault("metadata", {}).setdefault(
+                "opening_resolution", {}
+            )
+            if isinstance(opening_resolution, dict):
+                opening_resolution["execute_conflicts"] = execute_opening_conflicts
+                opening_resolution["modeled_count"] = len(openings)
         # Persist the geometry that will actually be replayed. Previously the
         # richer/normalized walls lived only in memory, so design_model.json
         # stayed a 4-wall coarse shell while SketchUp showed 100+ walls.
@@ -704,6 +778,8 @@ def build_project_execution_plan(
             design_model["spaces"] = fit_import_spaces_to_walls(spaces, walls)
 
         # Authority contract: SI/walls are candidates until topology validates.
+        # Rebuild on the walls that will be written. Import may have stored a
+        # pre-align pass, and a failed retry may have left a failed topology.
         topology = rebuild_floorplan_topology(
             walls,
             openings if isinstance(openings, dict) else {},
@@ -719,88 +795,50 @@ def build_project_execution_plan(
         geometry_qa = assess_wall_geometry(walls, raw_count=raw_wall_count)
         geometry_qa = dict(geometry_qa)
         geometry_qa["topology"] = topology_qa
-        # Sparse unit fixtures / partial edits keep topology as advisory metadata.
-        # CAD sheets that cannot yet close rooms: wall-only fallback (no invented
-        # space shells) instead of blocking all落模 — still hard-block openings QA
-        # and structural wall A/B failures.
-        wall_only_fallback = False
+        # Imported CAD walls must not be replayed as a "successful" model when
+        # topology is unvalidated. A wall-only fallback hid missing/fragmented
+        # plan geometry and allowed spatially incorrect wall clouds downstream.
         if require_closed and not topology_qa.get("passed", True):
-            blocker_relations = {
-                str(b.get("relation") or "")
-                for b in (topology_qa.get("hard_blockers") or [])
-            }
-            structural_miss = blocker_relations <= {
-                "no_closed_faces",
-                "faces_too_small_vs_extent",
-                "insufficient_edges",
-                "unhosted_opening",
-            }
-            if structural_miss and geometry_qa.get("passed", True):
-                wall_only_fallback = True
-                geometry_qa["topology_fallback"] = "wall_only"
-                # Drop openings that never rehosted — wall shell can still落模.
-                if "unhosted_opening" in blocker_relations:
-                    opens_now = design_model.get("openings")
-                    if isinstance(opens_now, dict):
-                        design_model["openings"] = {
-                            oid: op
-                            for oid, op in opens_now.items()
-                            if isinstance(op, dict) and op.get("host_wall") in walls
-                        }
-                        openings = design_model["openings"]
-                # Drop junk topology spaces so they never drive dual shells.
-                spaces_now = design_model.get("spaces")
-                if isinstance(spaces_now, dict):
-                    design_model["spaces"] = {
-                        sid: space
-                        for sid, space in spaces_now.items()
-                        if not (
-                            isinstance(space, dict)
-                            and (
-                                str(sid).startswith("space_")
-                                or (
-                                    isinstance(space.get("source"), dict)
-                                    and space["source"].get("generator")
-                                    == "floorplan_topology"
-                                )
-                            )
-                        )
+            geometry_qa["passed"] = False
+            geometry_qa["status"] = str(
+                topology_qa.get("status") or "topology_qa_failed"
+            )
+            merged_blockers = list(geometry_qa.get("blockers") or [])
+            for blocker in topology_qa.get("hard_blockers") or []:
+                merged_blockers.append(
+                    {
+                        "level": "B",
+                        "relation": blocker.get("relation", "topology"),
+                        "wall_ids": [],
+                        "detail": blocker.get("detail", "topology failed"),
                     }
-            else:
-                geometry_qa["passed"] = False
-                geometry_qa["status"] = str(
-                    topology_qa.get("status") or "topology_qa_failed"
                 )
-                merged_blockers = list(geometry_qa.get("blockers") or [])
-                for blocker in topology_qa.get("hard_blockers") or []:
-                    merged_blockers.append(
-                        {
-                            "level": "B",
-                            "relation": blocker.get("relation", "topology"),
-                            "wall_ids": [],
-                            "detail": blocker.get("detail", "topology failed"),
-                        }
-                    )
-                geometry_qa["blockers"] = merged_blockers
-                geometry_qa["findings"] = merged_blockers
+            geometry_qa["blockers"] = merged_blockers
+            geometry_qa["findings"] = merged_blockers
 
         design_model.setdefault("metadata", {})
         design_model["metadata"]["generation_id"] = generation_id
         design_model["metadata"]["authority"] = {
             "design_model": "authoritative_geometry",
             "source_interpretation": "candidate_only",
-            "topology_gate": (
-                "wall_only_fallback"
-                if wall_only_fallback
-                else ("validated_required" if require_closed else "advisory")
-            ),
+            "topology_gate": "validated_required" if require_closed else "advisory",
             "updated_at": utc_now(),
         }
+        prepared_source = (
+            "vector_full_inventory_geometry_qa_v1"
+            if parser_selected_plan
+            else "prefer_richer_import_walls+normalize+topology"
+        )
         design_model["metadata"]["wall_layout_prepared"] = {
             "status": "prepared",
             "wall_count": len(walls) if isinstance(walls, dict) else 0,
             "opening_count": len(design_model["openings"]),
-            "source": "prefer_richer_import_walls+normalize+topology",
+            "source": prepared_source,
+            "geometry_hashes": {
+                wall_id: geometry_hash_for_wall(wall)
+                for wall_id, wall in (walls.items() if isinstance(walls, dict) else [])
+                if isinstance(wall, dict)
+            },
             "generation_id": generation_id,
             "updated_at": utc_now(),
         }
@@ -853,8 +891,13 @@ def build_project_execution_plan(
         }
         if include_components:
             components = design_model.get("components")
+            executable_components = {
+                component_id: component
+                for component_id, component in (components.items() if isinstance(components, dict) else [])
+                if isinstance(component, dict) and not is_preview_only_instance(component)
+            }
             furniture_qa = assess_furniture_clearance(
-                components if isinstance(components, dict) else {},
+                executable_components,
                 design_model.get("spaces")
                 if isinstance(design_model.get("spaces"), dict)
                 else {},
@@ -969,6 +1012,8 @@ def build_project_execution_plan(
     if include_components:
         for instance_id in sorted(design_model.get("components", {})):
             instance = design_model["components"][instance_id]
+            if is_preview_only_instance(instance):
+                continue
             component_ref = instance.get("component_ref")
             component = get_component_by_id(component_ref, library_data=library)
             if component is None:
@@ -1513,6 +1558,11 @@ def execute_project_execution_plan(
         return public_execution_result(plan)
 
     if clean_before_execute:
+        # Organize folders hide Toolman walls from top-level cleanup / idempotency.
+        try:
+            plan["pre_execution_explode"] = explode_organize_folders(execute_fn=execute_fn)
+        except Exception as exc:
+            plan["pre_execution_explode"] = {"status": "failed", "error": str(exc)}
         # Prefer Toolman-attribute cleanup so user handmade objects survive.
         effective_scope = clean_scope
         if clean_scope == "managed":

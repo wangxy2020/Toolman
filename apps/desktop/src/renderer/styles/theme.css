@@ -8658,6 +8658,49 @@ html.theme-dark .tm-dedup-error {
   border-radius: 10px;
 }
 
+.tm-message-image-path-open {
+  display: block;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tm-text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tm-message-image-lightbox {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 48px;
+  background: rgb(0 0 0 / 82%);
+  cursor: zoom-out;
+}
+
+.tm-message-image-lightbox-img {
+  max-width: min(96vw, 1800px);
+  max-height: 92vh;
+  object-fit: contain;
+  cursor: default;
+}
+
+.tm-message-image-lightbox-close {
+  position: absolute;
+  top: 14px;
+  right: 20px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 16%);
+  color: white;
+  font-size: 30px;
+  cursor: pointer;
+}
+
 .tm-message-image-open-btn:hover .tm-message-image {
   border-color: color-mix(in srgb, var(--tm-accent) 45%, var(--tm-border));
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--tm-accent) 12%, transparent);

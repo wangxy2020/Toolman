@@ -12,6 +12,7 @@ from mcp_server.smoke import (
     run_smoke,
     validate_project,
 )
+from design_model_io import read_saved_design_model
 
 
 def test_validate_project_accepts_initialized_bathroom(tmp_path):
@@ -134,7 +135,7 @@ def test_run_live_smoke_syncs_execution_results(monkeypatch, tmp_path):
         with_bridge=True,
         socket_path=str(socket_path),
     )
-    design_model = json.loads((project_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(project_path / "design_model.json")
 
     assert result["ok"] is True
     assert result["execution_sync"]["saved"] is True

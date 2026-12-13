@@ -31,6 +31,7 @@ from mcp_server.tools.import_pipeline import (
     validate_import_source_constraints,
 )
 from mcp_server.tools.project_executor import build_project_execution_plan
+from design_model_io import read_saved_design_model
 
 
 def make_source(tmp_path, name="floorplan.pdf"):
@@ -616,7 +617,7 @@ def make_overlapping_hosted_openings_interpretation(tmp_path):
 def create_offset_right_boundary(project):
     """Create a near-boundary imported wall offset like a mixed dimension chain."""
     design_model_path = project / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     walls = design_model["walls"]
     east_wall = walls["import_001_wall_east"]
     east_wall["path"] = [[6000.0, 4000.0, 0], [6000.0, 2200.0, 0]]
@@ -664,7 +665,7 @@ def create_offset_right_boundary(project):
 def create_missing_boundary_wall_gap(project):
     """Create a long uncovered imported footprint edge segment."""
     design_model_path = project / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     design_model["walls"]["import_001_wall_south"]["path"] = [
         [1500.0, 0.0, 0.0],
         [6000.0, 0.0, 0.0],
@@ -678,7 +679,7 @@ def create_missing_boundary_wall_gap(project):
 def create_shell_overreach(project):
     """Create imported wall geometry that encloses area outside the footprint."""
     design_model_path = project / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     footprint = design_model["spaces"]["import_001_space_001"]["footprint"]
     min_x = min(float(point[0]) for point in footprint)
     max_x = max(float(point[0]) for point in footprint)
@@ -707,7 +708,7 @@ def create_shell_overreach(project):
 def create_source_evidence_short_boundary_gap(project):
     """Create a short boundary gap without source wall evidence."""
     design_model_path = project / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     source = {
         "kind": "import_floorplan",
         "import_id": "import_001",
@@ -898,7 +899,7 @@ def test_interpreted_image_import_normalizes_y_down_coordinates(tmp_path):
         source_interpretation_path=interpretation_path,
     )
 
-    design_model = json.loads((project / "design_model.json").read_text())
+    design_model = read_saved_design_model(project / "design_model.json")
     assert result["summary"]["coordinate_transform"]["type"] == (
         "image_y_down_to_model_y_up"
     )
@@ -1041,7 +1042,7 @@ def test_chat_attachment_source_reference_import_creates_draft_dynamic_skill(tmp
             / "manifest.json"
         ).read_text(encoding="utf-8")
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     dynamic_skill = (
         project
         / ".agents"
@@ -1258,7 +1259,7 @@ def test_record_import_correction_stores_structured_evidence_without_mutating_tr
     init_project(project, template="empty")
     source = make_source(tmp_path, name="floorplan.png")
     import_source_pipeline(project, source_path=source, import_id="import_001")
-    before_model = json.loads((project / "design_model.json").read_text())
+    before_model = read_saved_design_model(project / "design_model.json")
 
     result = record_import_correction(
         project,
@@ -1274,7 +1275,7 @@ def test_record_import_correction_stores_structured_evidence_without_mutating_tr
         provenance_origin="designer_correction",
         confidence=0.9,
     )
-    after_model = json.loads((project / "design_model.json").read_text())
+    after_model = read_saved_design_model(project / "design_model.json")
     corrections = json.loads(
         (project / "imports" / "import_001" / "corrections.json").read_text(
             encoding="utf-8"
@@ -1401,7 +1402,7 @@ def test_interpreted_import_rejects_overwide_space_and_trims_shell(tmp_path):
         source_interpretation_path=interpretation,
         wall_thickness=180,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -1454,7 +1455,7 @@ def test_interpreted_import_infers_doorless_circulation_opening(tmp_path):
         import_id="import_001",
         source_interpretation_path=interpretation,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -1493,7 +1494,7 @@ def test_interpreted_import_repairs_private_room_door_host_wall(tmp_path):
     init_project(project, template="empty")
     source = make_source(tmp_path, "plan.png")
     interpretation = make_wrong_bedroom_door_host_interpretation(tmp_path)
-    stale_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    stale_model = read_saved_design_model(project / "design_model.json")
     stale_model["execution"] = {
         "bridge_operations": {
             "wall_w_bedroom_south_with_openings": {
@@ -1521,7 +1522,7 @@ def test_interpreted_import_repairs_private_room_door_host_wall(tmp_path):
         import_id="import_001",
         source_interpretation_path=interpretation,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -1569,7 +1570,7 @@ def test_interpreted_import_keeps_entry_door_on_exterior_boundary(tmp_path):
         import_id="import_001",
         source_interpretation_path=interpretation,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -1608,7 +1609,7 @@ def test_interpreted_import_prefers_shared_boundary_for_balcony_access(tmp_path)
         import_id="import_001",
         source_interpretation_path=interpretation,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -1695,7 +1696,7 @@ def test_validate_import_source_constraints_passes_opening_and_wall_constraints(
     )
 
     result = validate_import_source_constraints(project, "import_001")
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
         (project / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
@@ -2080,7 +2081,7 @@ def test_interpreted_import_preserves_source_constrained_shell_segment(tmp_path)
         import_id="import_001",
         source_interpretation_path=interpretation_path,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -2195,7 +2196,7 @@ def test_interpreted_import_removes_redundant_wall_fully_covered_by_segments(tmp
         import_id="import_001",
         source_interpretation_path=interpretation_path,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -2264,7 +2265,7 @@ def test_interpreted_import_rejects_candidate_when_label_anchor_is_outside(tmp_p
         import_id="import_001",
         source_interpretation_path=interpretation_path,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -3185,7 +3186,7 @@ def test_interpreted_import_normalizes_overlapping_hosted_openings(tmp_path):
         import_id="import_001",
         source_interpretation_path=interpretation,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -3236,7 +3237,7 @@ def test_interpreted_import_prefers_label_area_over_ambiguous_blank_region(tmp_p
         import_id="import_001",
         source_interpretation_path=interpretation,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
@@ -3317,7 +3318,7 @@ def test_validate_project_reports_invalid_imported_opening(tmp_path):
         width=3000,
         depth=2400,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     design_model["openings"]["import_001_door_001"]["offset"] = 2900
     (project / "design_model.json").write_text(
         json.dumps(design_model, ensure_ascii=False, indent=2) + "\n",
@@ -3341,7 +3342,7 @@ def test_import_floorplan_without_dimensions_sets_quality_flags(tmp_path):
     source = make_source(tmp_path, "photo.png")
 
     import_floorplan_to_model(project, source_path=source, import_id="import_001")
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     session = design_model["import_sessions"]["import_001"]
 
     assert session["scale"]["source"] == "estimated"
@@ -3376,7 +3377,7 @@ def test_rescale_imported_model_updates_geometry_and_records_history(tmp_path):
     )
 
     result = rescale_imported_model(project, "import_001", target_width=9000)
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
 
     assert result["scale_x"] == 1.5
     assert result["scale_y"] == 1.5
@@ -3411,7 +3412,7 @@ def test_normalize_imported_wall_alignment_snaps_boundary_offsets(tmp_path):
         coordinate_match_tolerance=1,
         notes="Straightened an exterior right wall offset.",
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
         (project / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
@@ -3458,7 +3459,7 @@ def test_repair_imported_corner_notch_restores_missing_step(tmp_path):
         width=6000,
         depth=4000,
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     design_model["openings"]["import_001_door_001"]["host_wall"] = "import_001_wall_west"
     design_model["openings"]["import_001_door_001"]["offset"] = 2500
     (project / "design_model.json").write_text(
@@ -3475,7 +3476,7 @@ def test_repair_imported_corner_notch_restores_missing_step(tmp_path):
         target_space_id="import_001_space_001",
         notes="Restore top-left exterior notch from source review.",
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
         (project / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
@@ -3535,7 +3536,7 @@ def test_boundary_coverage_review_and_repair_adds_missing_wall(tmp_path):
         "import_001",
         notes="Fill a high-confidence footprint boundary gap.",
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
         (project / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
@@ -3587,7 +3588,7 @@ def test_boundary_coverage_does_not_auto_fill_source_evidence_short_gap(tmp_path
         "import_001",
         notes="Do not auto-fill a short gap without source evidence.",
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     short_gap = next(
         gap
         for gap in review["gaps"]
@@ -3667,7 +3668,7 @@ def test_shell_overreach_review_and_repair_trim_phantom_pocket(tmp_path):
         "import_001",
         notes="Trim shell area outside the imported footprint.",
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
         (project / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
@@ -3727,7 +3728,7 @@ def test_review_and_repair_imported_region_update_source_backed_truth(tmp_path):
         wall_thickness=180,
         notes="Wall thickness corrected from source review.",
     )
-    design_model = json.loads((project / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(project / "design_model.json")
 
     assert "import_001_wall_south" in review["matched_model_entities"]["walls"]
     assert repair["status"] == "repaired"

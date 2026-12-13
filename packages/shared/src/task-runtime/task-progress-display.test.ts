@@ -32,6 +32,8 @@ describe('task-progress-display', () => {
   it('normalizes legacy and new titles onto the same keys', () => {
     expect(normalizeSketchUpStepKey('P5c 按类型建三级群组')).toBe('organize')
     expect(normalizeSketchUpStepKey('P5 三级分组')).toBe('organize')
+    expect(normalizeSketchUpStepKey('整理和组织落模后的项目实体')).toBe('organize')
+    expect(normalizeSketchUpStepKey('围护落模到 SketchUp')).toBe('execute')
     expect(normalizeSketchUpStepKey('P5b 截图存档')).toBe('capture')
     expect(normalizeSketchUpStepKey('P7 截图存档（可选）')).toBe('capture')
   })
@@ -82,6 +84,24 @@ describe('task-progress-display', () => {
     expect(deduped).toHaveLength(2)
     expect(deduped[0]?.id).toBe(id('c'))
     expect(deduped[1]?.status).toBe('pending')
+  })
+
+  it('keeps execute and organize when organize title mentions 落模后', () => {
+    const history = [
+      { ...step('围护落模到 SketchUp', 'pending', id('e1')), lane: 'trunk' as const, trunkKey: 'execute' },
+      {
+        ...step('整理和组织落模后的项目实体', 'pending', id('o1')),
+        lane: 'trunk' as const,
+        trunkKey: 'organize',
+      },
+      { ...step('获取最终场景信息以进行验收检查', 'pending', id('s1')), lane: 'trunk' as const, trunkKey: 'scene' },
+    ]
+    const deduped = dedupeSketchUpHistory(history)
+    expect(deduped.map((s) => s.title)).toEqual([
+      '围护落模到 SketchUp',
+      '整理和组织落模后的项目实体',
+      '获取最终场景信息以进行验收检查',
+    ])
   })
 
   it('separates trunk phases from branch suggestion steps', () => {

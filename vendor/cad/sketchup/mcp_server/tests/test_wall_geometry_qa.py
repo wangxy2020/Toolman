@@ -71,6 +71,30 @@ def test_l_junction_untrimmed_is_b_then_pass_after_butt():
     assert report["resolved_junction_pairs"] >= 1
 
 
+def test_small_source_tolerance_at_oblique_butt_is_resolved_but_large_overlap_blocks():
+    # A slightly off-square CAD corner leaves a 14.8mm sliver after the same
+    # butt alignment used by project execution. It is within the 15mm contact
+    # tolerance; a materially larger untrimmed overlap remains a blocker.
+    walls = {
+        "diagonal": _wall(
+            [[7319.0, 10139.0, 0], [8188.1, 13565.0, 0]],
+            thickness=120,
+        ),
+        "top": _wall([[6465.0, 13625.0, 0], [8203.3, 13625.0, 0]], thickness=120),
+    }
+    for wid, wall in walls.items():
+        enrich_wall_standard_fields(wid, wall, generation_id="gen1")
+    report = assess_wall_geometry(walls)
+    assert report["passed"] is True
+    assert report["resolved_junction_pairs"] >= 1
+
+    too_deep = {
+        "main": _wall([[0, 0, 0], [4000, 0, 0]], thickness=200),
+        "branch": _wall([[4000, 0, 0], [4000, 500, 0]], thickness=200),
+    }
+    assert assess_wall_geometry(too_deep)["passed"] is False
+
+
 def test_t_junction_passes_after_butt():
     walls = {
         "main": _wall([[0, 0, 0], [6000, 0, 0]]),

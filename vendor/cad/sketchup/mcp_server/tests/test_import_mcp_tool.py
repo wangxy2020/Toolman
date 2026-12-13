@@ -8,6 +8,9 @@ from mcp_server.cli import main
 from mcp_server.project_init import init_project
 
 
+from design_model_io import read_saved_design_model
+
+
 def make_source(tmp_path, name="floorplan.pdf"):
     """Create a source file fixture."""
     source = tmp_path / name
@@ -18,7 +21,7 @@ def make_source(tmp_path, name="floorplan.pdf"):
 def create_offset_right_boundary(project):
     """Create a near-boundary imported wall offset fixture."""
     design_model_path = project / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     east_wall = design_model["walls"]["import_001_wall_east"]
     east_wall["path"] = [[6000.0, 4000.0, 0], [6000.0, 2200.0, 0]]
     design_model["walls"]["import_001_wall_east_step"] = {
@@ -45,7 +48,7 @@ def create_offset_right_boundary(project):
 def create_missing_boundary_wall_gap(project):
     """Create a long uncovered imported footprint edge segment."""
     design_model_path = project / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     design_model["walls"]["import_001_wall_south"]["path"] = [
         [1500.0, 0.0, 0.0],
         [6000.0, 0.0, 0.0],
@@ -59,7 +62,7 @@ def create_missing_boundary_wall_gap(project):
 def create_shell_overreach(project):
     """Create imported wall geometry that encloses area outside the footprint."""
     design_model_path = project / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     footprint = design_model["spaces"]["import_001_space_001"]["footprint"]
     min_x = min(float(point[0]) for point in footprint)
     max_x = max(float(point[0]) for point in footprint)
@@ -87,7 +90,7 @@ def create_shell_overreach(project):
 def create_source_evidence_short_boundary_gap(project):
     """Create a short boundary gap without source wall evidence."""
     design_model_path = project / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     source = {
         "kind": "import_floorplan",
         "import_id": "import_001",

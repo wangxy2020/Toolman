@@ -70,6 +70,31 @@ class TestSocketBridge:
         assert bridge._config.socket_path == "/tmp/test.sock"
         assert isinstance(bridge, SocketBridge)
 
+    def test_does_not_retry_write_when_response_is_lost(self):
+        bridge = SocketBridge(BridgeConfig(socket_path="/tmp/test.sock"))
+        calls = 0
+        bridge.connect = lambda: None
+        bridge._cleanup_socket = lambda: None
+
+        def timeout_after_send(_data):
+            nonlocal calls
+            calls += 1
+            raise TimeoutError("response timed out")
+
+        bridge._send_once = timeout_after_send
+
+        with pytest.raises(ConnectionError, match="execution outcome is unknown"):
+            bridge.send(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "execute_operations",
+                    "params": {"operations": []},
+                    "id": "write-1",
+                }
+            )
+
+        assert calls == 1
+
 
 class TestSyncSocketBridge:
     def test_inherits_from_socket_bridge(self):

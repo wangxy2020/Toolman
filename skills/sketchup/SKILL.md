@@ -46,7 +46,14 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
 
 - `scripts/su_phases/floorplan_parse_report.md` — 给人看的确认报告（墙壳级；不含完整洞口宿主与家具）  
 - `scripts/su_phases/floorplan_parse.json` — 机器可读摘要  
-- `scripts/su_phases/source_interpretation.json` — 墙段几何（落模真相；禁止用 coarse 6×4 壳替代）  
+- `scripts/su_phases/source_interpretation.json` — 单张图纸的候选抽取（墙/家具/水电；不是最终落模真相）
+- `design_model.json` — 领域索引与共享元数据（拓扑、QA、execution_sync）。落模仍从这里读齐各领域
+- `design_architecture.json` — 墙、洞口、空间。仅当图纸解析出建筑内容时创建
+- `design_furniture.json` — 家具布置。仅当解析出家具/布置实例时创建
+- `design_ceiling.json` — 天花/灯具布置。房间净高标注不算天花布置，没有灯具或天花分区就不创建
+- `design_mep.json` — 水电暖通。点位或设备为空时不创建
+- `design_elevations.json` — 立面/剖面，以及平面图上的门高、窗高、梁高标注
+- `scripts/su_phases/design_model_preview.svg` — 按合并后的 design_model 绘制墙、房间、家具和水电点  
 
 用户确认前，**不要** `execute_project_model` 落模。  
 确认后 `execute_project_model` 会用 `source_interpretation` 覆盖粗壳、收成一套墙，并**写回** `design_model.json`（磁盘真相须与场景一致）。
@@ -101,8 +108,10 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
 **C. 确认之后才建模**
 
 1. （可选）`import_source_pipeline` / prepare→extract→interpretation — 仅作项目登记或粗壳脚手架。  
-2. 按确认结果写入/修正 `design_model`（墙厚、净高、洞口、空间），再 `execute_project_model(clean_before_execute=true)`。  
-3. 家具按用户确认的版本（如 P3）放置；最后 `get_scene_info` / 分组。  
+2. 按确认结果写入/修正 `design_model`（墙厚、净高、洞口、空间、已对齐家具候选），再先落围护。  
+3. 用户改位置或删改条目时，用 `apply_design_model_correction`，不要手改整份 JSON 后直接落模。  
+4. 另有家具图、天花图、水电图时，解析该图后 `merge_sheet_into_design_model`，再按阶段落模。  
+5. 家具按用户确认的版本放置；最后 `get_scene_info` / 分组。  
 
 ## 工作流（强制快路径）
 

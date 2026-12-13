@@ -33,7 +33,8 @@ SketchUp 场景 + design_model.json（落模前会写回 richer/normalize 后的
 
 **产品真相（Project Truth）** 以项目目录为准，不以截图为准：
 
-- `design_model.json` — **权威几何**（拓扑重建 + QA 通过后才允许 CAD 落模；含 `metadata.topology` / `execution_stages`）  
+- `design_model.json` — **领域索引与共享元数据**（拓扑、QA、`execution_stages`）。运行时会把已创建的领域文件合成完整模型后再落模  
+- `design_architecture.json` / `design_furniture.json` / `design_ceiling.json` / `design_mep.json` / `design_elevations.json` — 按图纸和解析内容创建；没有对应内容就不写该文件。房间净高标注留在建筑元数据，不因此创建天花文件  
 - `scripts/su_phases/source_interpretation.json` — 矢量墙段**候选**（非权威；不得直接当可落模完成）  
 - `scripts/su_phases/floorplan_parse_report.md` — 给人确认的清单（不足以单独生成完整室内模型）  
 - `design_rules.json` — 净距/偏好  
@@ -168,7 +169,9 @@ SketchUp 场景 + design_model.json（落模前会写回 richer/normalize 后的
 | `review_imported_wall_space_consistency` | 墙与空间一致性 |
 | `repair_imported_shell_overreach` | 外壳越界修剪 |
 | `repair_imported_region` | 区域修补 |
-| `record_import_correction` / `record_import_stage_timing` | 记录修正与耗时 |
+| `record_import_correction` / `record_import_stage_timing` | 记录修正证据与耗时（不直接改真相） |
+| `merge_sheet_into_design_model` | 把家具/天花/水电候选合并进 design_model，不覆盖已有墙 |
+| `apply_design_model_correction` | 结构化修改 design_model 并刷新预览 |
 
 **注意：** `extract_*` / `review_import_stages` 缺 `import_id` 会校验失败；分支微调禁止再走导入管线。
 

@@ -11,7 +11,7 @@ module SuBridge
 
       def self.create(entity_ids, name = nil)
         entities = find_entities(entity_ids)
-        raise EntityNotFoundError, "No entities found for IDs: #{entity_ids.join(', ')}" if entities.empty?
+        raise ::SuBridge::UndoManager::EntityNotFoundError, "No entities found for IDs: #{entity_ids.join(', ')}" if entities.empty?
 
         group = sketchup.active_model.entities.add_group(entities)
         group.name = name if name
@@ -21,7 +21,7 @@ module SuBridge
 
       def self.create_component(entity_ids, name = nil)
         entities = find_entities(entity_ids)
-        raise EntityNotFoundError, "No entities found for IDs: #{entity_ids.join(', ')}" if entities.empty?
+        raise ::SuBridge::UndoManager::EntityNotFoundError, "No entities found for IDs: #{entity_ids.join(', ')}" if entities.empty?
 
         definition = sketchup.active_model.definitions.add(name || "Component")
         group = definition.entities.add_group(entities)

@@ -25,6 +25,7 @@ module SuBridge
         validate_params!(start, end_point, height, thickness, alignment)
 
         vertices = calculate_vertices(start, end_point, height, thickness, alignment)
+        vertices = apply_end_cuts(vertices, options["end_cuts"] || options[:end_cuts], thickness)
 
         # Create the wall as a group of faces
         wall_group = create_wall_group(vertices, options, default_prefix: default_prefix)
@@ -44,6 +45,7 @@ module SuBridge
 
         direction = direction / length
         normalized_openings = normalize_openings(openings, length, height)
+        wall_cuts = options["end_cuts"] || options[:end_cuts]
 
         wall_groups = []
         opening_results = []
@@ -63,7 +65,9 @@ module SuBridge
             thickness,
             alignment,
             options,
-            "#{options['wall_segment_id'] || options['wall_id']}_solid_#{index + 1}_before"
+            "#{options['wall_segment_id'] || options['wall_id']}_solid_#{index + 1}_before",
+            wall_cuts: wall_cuts,
+            wall_length: length
           )
           wall_groups << before_group if before_group
 
@@ -78,7 +82,9 @@ module SuBridge
             alignment,
             options,
             "#{opening[:opening_id]}_sill",
-            opening: opening
+            opening: opening,
+            wall_cuts: wall_cuts,
+            wall_length: length
           )
           wall_groups << sill_group if sill_group
 
@@ -94,7 +100,9 @@ module SuBridge
             alignment,
             options,
             "#{opening[:opening_id]}_header",
-            opening: opening
+            opening: opening,
+            wall_cuts: wall_cuts,
+            wall_length: length
           )
           wall_groups << header_group if header_group
 
@@ -129,7 +137,9 @@ module SuBridge
           thickness,
           alignment,
           options,
-          "#{options['wall_segment_id'] || options['wall_id']}_solid_after"
+          "#{options['wall_segment_id'] || options['wall_id']}_solid_after",
+          wall_cuts: wall_cuts,
+          wall_length: length
         )
         wall_groups << after_group if after_group
 
@@ -186,6 +196,41 @@ module SuBridge
         [v1.to_a, v2.to_a, v3.to_a, v4.to_a, v5.to_a, v6.to_a, v7.to_a, v8.to_a]
       end
 
+      END_CUT_MAX_REACH_FACTOR = 6.0
+
+      # end_cuts: {"start" => [[lx, ly], [rx, ry]], "end" => [...]} — XY corners
+      # (left = left-hand normal of the path) that replace the square end of an
+      # oblique joint. Malformed or far-off corners are ignored, not fatal.
+      def self.apply_end_cuts(vertices, end_cuts, thickness)
+        return vertices unless end_cuts.is_a?(Hash)
+
+        result = vertices.map(&:dup)
+        reach = thickness.to_f * END_CUT_MAX_REACH_FACTOR + 60.0
+        { "start" => [0, 1], "end" => [3, 2] }.each do |key, (left_index, right_index)|
+          corners = end_cuts[key] || end_cuts[key.to_sym]
+          next unless corners.is_a?(Array) && corners.length == 2
+
+          points = corners.map do |corner|
+            next nil unless corner.is_a?(Array) && corner.length >= 2
+
+            x = Float(corner[0]) rescue nil
+            y = Float(corner[1]) rescue nil
+            x && y && x.finite? && y.finite? ? [x, y] : nil
+          end
+          next if points.any?(&:nil?)
+
+          base = result[left_index]
+          next unless points.all? { |px, py| Math.hypot(px - base[0], py - base[1]) <= reach }
+
+          [left_index, right_index].each_with_index do |index, corner_index|
+            px, py = points[corner_index]
+            result[index] = [px, py, result[index][2]]
+            result[index + 4] = [px, py, result[index + 4][2]]
+          end
+        end
+        result
+      end
+
       def self.create_wall_group(vertices, options, default_prefix: "Wall")
         model = sketchup.active_model
         entities = model.entities
@@ -198,7 +243,9 @@ module SuBridge
 
         v1, v2, _v3, v4 = vertices.map { |vertex| Vector3d.new(*vertex) }
         direction = normalized_vector(v4 - v1)
-        positive_normal = normalized_vector(v1 - v2)
+        # From the wall direction, not the end edge: a cut end edge is skewed.
+        positive_normal = normalized_vector(Vector3d.new(-direction[1], direction[0], 0))
+        positive_normal = normalized_vector(v1 - v2) if positive_normal.r <= 0
         z_up = Vector3d.new(0, 0, 1)
 
         add_oriented_face(group.entities, [pts[0], pts[1], pts[2], pts[3]], z_up * -1.0)
@@ -229,6 +276,20 @@ module SuBridge
 
       def self.apply_toolman_attributes(group, options)
         return group unless group
+
+        opening_type = options["opening_type"].to_s
+        if %w[door window].include?(opening_type)
+          SuBridge::EntityManager.set_toolman_attrs(
+            group,
+            {
+              "toolman_generated" => true,
+              "toolman_opening_id" => options["opening_id"],
+              "toolman_opening_type" => opening_type,
+              "toolman_version" => SuBridge::EntityManager::TOOLMAN_VERSION,
+            }
+          )
+          return group
+        end
 
         wall_id = options["toolman_wall_id"] || options["wall_segment_id"] || options["wall_id"]
         return group unless wall_id || options["toolman_generated"]
@@ -338,6 +399,8 @@ module SuBridge
           cursor = offset + width
           {
             opening_id: opening_id,
+            name: (opening["name"] || opening[:name]).to_s.strip,
+            infill: (opening["infill"] || opening[:infill]).to_s.strip,
             type: opening_type,
             offset: offset,
             width: width,
@@ -370,7 +433,9 @@ module SuBridge
         alignment,
         options,
         segment_id,
-        opening: nil
+        opening: nil,
+        wall_cuts: nil,
+        wall_length: nil
       )
         return nil if end_distance - start_distance <= MIN_PIECE_LENGTH
         return nil if piece_height <= MIN_PIECE_LENGTH
@@ -407,12 +472,27 @@ module SuBridge
             "toolman_source_id" => options["toolman_source_id"] || options["source_id"] || options["wall_id"],
             "toolman_generation_id" => options["toolman_generation_id"] || options["generation_id"],
             "toolman_geometry_hash" => options["toolman_geometry_hash"] || options["geometry_hash"],
+            "end_cuts" => piece_end_cuts(wall_cuts, start_distance, end_distance, wall_length),
           }.compact
         )
       end
 
+      # Only pieces that reach the wall's own start/end take that end's cut.
+      def self.piece_end_cuts(wall_cuts, start_distance, end_distance, wall_length)
+        return nil unless wall_cuts.is_a?(Hash) && wall_length
+
+        cuts = {}
+        start_cut = wall_cuts["start"] || wall_cuts[:start]
+        end_cut = wall_cuts["end"] || wall_cuts[:end]
+        cuts["start"] = start_cut if start_cut && start_distance <= MIN_PIECE_LENGTH
+        cuts["end"] = end_cut if end_cut && end_distance >= wall_length - MIN_PIECE_LENGTH
+        cuts.empty? ? nil : cuts
+      end
+
       def self.create_opening_marker(origin, direction, opening, thickness, alignment, options)
         return nil if opening[:type] == "opening"
+        # Opening kept in the wall, door leaf / window removed on purpose.
+        return nil if opening[:infill] == "none"
 
         if opening[:type] == "door"
           return create_door_marker(origin, direction, opening, thickness, options)
@@ -491,6 +571,9 @@ module SuBridge
 
       # Outliner labels for hosted door/window markers (not wall names).
       def self.opening_marker_name(opening, options)
+        explicit = opening[:name].to_s.strip
+        return explicit unless explicit.empty?
+
         space = (options["space_id"] || options[:space_id]).to_s.strip
         kind = case opening[:type].to_s
                when "door" then "门"
@@ -509,7 +592,8 @@ module SuBridge
           return space.empty? ? side_zh : "#{space}_#{side_zh}"
         end
 
-        explicit = (options["wall_id"] || options["name"]).to_s.strip
+        explicit = options["name"].to_s.strip
+        explicit = SuBridge::Entities::Naming.humanize_wall_id(options["wall_id"]) if explicit.empty?
         return explicit unless explicit.empty?
 
         "墙"
@@ -529,9 +613,10 @@ module SuBridge
 
         if opening
           marker = opening_marker_name(opening, options)
-          return "#{marker}_窗台" if raw.end_with?("_sill") && opening[:type].to_s == "window"
-          return "#{marker}_门槛" if raw.end_with?("_sill")
-          return "#{marker}_过梁" if raw.end_with?("_header")
+          # These solids are wall above or below the opening. The name starts with 墙.
+          return "墙_#{marker}_窗台" if raw.end_with?("_sill") && opening[:type].to_s == "window"
+          return "墙_#{marker}_门槛" if raw.end_with?("_sill")
+          return "墙_#{marker}_过梁" if raw.end_with?("_header")
         end
 
         sill_label = raw.match?(/窗|window/i) ? "_窗台" : "_门槛"

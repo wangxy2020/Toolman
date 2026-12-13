@@ -121,6 +121,14 @@ export function looksLikeSketchUpFullRebuild(text: string): boolean {
   return false
 }
 
+/** Rebuild room floors from wall outlines. A thickness number is part of the create request. */
+export function looksLikeSketchUpFloorContourGoal(text: string): boolean {
+  const t = text.trim()
+  if (!t) return false
+  if (/重新解析|再解析|重新识别|重新读图/.test(t)) return false
+  return /地面|地坪|楼板/.test(t) && /墙/.test(t) && /轮廓|按墙/.test(t)
+}
+
 /**
  * Create/place primitives (cube/wall/door/furniture/room) — must NOT be treated as
  * branch-only incremental edits (branch whitelist lacks create/place tools).
@@ -169,6 +177,7 @@ export function looksLikeSketchUpIncrementalEdit(text: string): boolean {
   const t = text.trim()
   if (!t) return false
   if (SKETCHUP_HARD_REBUILD_RE.test(t)) return false
+  if (looksLikeSketchUpFloorContourGoal(t)) return false
   if (looksLikeSketchUpPrimitiveCreate(t)) return false
 
   if (SKETCHUP_EDIT_RE.test(t)) return true

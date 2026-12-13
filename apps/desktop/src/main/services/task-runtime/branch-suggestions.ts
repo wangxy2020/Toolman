@@ -26,8 +26,18 @@ export function appendBranchSuggestionSteps(
   try {
     records = taskPlanToStepRecords(plan, task, { lane: 'branch' })
   } catch {
-    // Incomplete tool args — still record titles so the user can see/retry later.
-    records = steps.map((step) => ({
+    // Unsupported tool or incomplete args — still record titles so the user can see/retry later.
+    // The steps run as one group, so a step that is fine on its own still waits for the others.
+    const ownReasons = steps.map((step) => {
+      try {
+        taskPlanToStepRecords({ ...plan, steps: [step] }, task, { lane: 'branch' })
+        return null
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error)
+      }
+    })
+    const blockers = steps.filter((_, index) => ownReasons[index]).map((step) => step.title)
+    records = steps.map((step, index) => ({
       id: randomUUID(),
       kind: step.kind === 'tool' ? ('custom' as const) : step.kind,
       title: step.title,
@@ -37,6 +47,8 @@ export function appendBranchSuggestionSteps(
         description: step.description ?? '衍生建议（需补全参数后再执行）',
         plannedKind: step.kind,
         tool: step.tool,
+        blockedReason:
+          ownReasons[index] ?? `本步骤本身没问题，但同组的「${blockers.join('、')}」无法执行，整组未执行`,
       },
       retryCount: 0,
     }))
@@ -62,16 +74,29 @@ export function appendBranchSuggestionSteps(
     }
   })
 
+  // A blocked suggestion (custom placeholder for a tool step) is replaced by a fresh
+  // record with the same title; anything else with that title is kept and not duplicated.
+  const isBlockedPlaceholder = (step: TaskStepRecord) =>
+    step.kind === 'custom' && step.status === 'pending' && step.input?.plannedKind === 'tool'
+  const freshTitles = new Set(records.map((step) => step.title.trim()))
+  const history = task.history.filter(
+    (step) =>
+      !(
+        resolveTaskStepLane(step) === 'branch' &&
+        isBlockedPlaceholder(step) &&
+        freshTitles.has(step.title.trim())
+      ),
+  )
   const existingTitles = new Set(
-    task.history
+    history
       .filter((step) => resolveTaskStepLane(step) === 'branch')
       .map((step) => step.title.trim()),
   )
   const fresh = records.filter((step) => !existingTitles.has(step.title.trim()))
-  if (fresh.length === 0) return task
+  if (fresh.length === 0 && history.length === task.history.length) return task
 
   return updateAgentTaskRecord(task.id, {
-    history: [...task.history, ...fresh],
+    history: [...history, ...fresh],
     metadata: {
       ...task.metadata,
       branchSuggestionCount:

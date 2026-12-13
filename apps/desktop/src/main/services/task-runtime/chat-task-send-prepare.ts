@@ -7,6 +7,11 @@ import {
   type AgentTask,
 } from '@toolman/shared'
 
+import {
+  looksLikeSketchUpConfirmUtterance,
+  looksLikeSketchUpGoal,
+} from './planner/plan-repair-goals'
+
 import { appendBranchSuggestionSteps } from './branch-suggestions'
 import { tryMatchSketchUpBranchEditMacro } from './branch-edit-macros'
 import {
@@ -86,12 +91,43 @@ export function prepareTaskForChatSend(taskId: string, userText: string) {
   task = syncWorkflowCriteriaOntoTask(task)
   task = syncTaskModelsFromAssistant(task.id, task.assistantId) ?? task
 
-  const goal = userText.trim() || task.goal || task.title
+  const userGoal = userText.trim() || task.goal || task.title
+  const isSketchUpConfirmation =
+    looksLikeSketchUpConfirmUtterance(userText) &&
+    (looksLikeSketchUpGoal(task.goal || '') || looksLikeSketchUpGoal(task.title || ''))
+  const goal = isSketchUpConfirmation
+    ? `${task.goal || task.title}\n用户已确认解析结果，继续执行落模。`
+    : userGoal
 
   const isActiveRun =
     task.status === 'executing' ||
     task.status === 'reflecting' ||
     task.status === 'retrying'
+
+  // Bare confirmation continues the existing recognition task. Keep its parse
+  // evidence and force planning the confirmed modeling stage instead of treating
+  // "确定" as a brand new one word task.
+  if (isSketchUpConfirmation && !isActiveRun) {
+    const next = updateAgentTaskRecord(task.id, {
+      status: 'pending',
+      goal,
+      title: (task.title || goal).slice(0, 80),
+      currentStepId: null,
+      retryCount: 0,
+      metadata: {
+        ...clearRunFailureMetadata(task.metadata),
+        lastReflection: {
+          verdict: 'replan',
+          reason: '用户确认解析结果，继续落模',
+          at: Date.now(),
+        },
+        branchOnlyEdit: undefined,
+        branchMacroApplied: false,
+        branchMacroSummary: undefined,
+      },
+    })
+    return syncTaskModelsFromAssistant(next.id, next.assistantId) ?? next
+  }
 
   // 「继续未完成步骤」must merge history — never wipe a failed/completed run.
   if (
@@ -127,8 +163,16 @@ export function prepareTaskForChatSend(taskId: string, userText: string) {
     return syncWorkflowCriteriaOntoTask(task)
   }
 
+  // A pending task where nothing ran yet (e.g. its steps could not become tool calls)
+  // must be rebuilt on resend; otherwise the same dead steps come back every time.
+  const nothingRanYet =
+    task.status === 'pending' &&
+    !task.history.some((step) => step.status !== 'pending' && step.status !== 'skipped')
+
   const shouldResetForNewGoal =
-    isTerminalTaskStatus(task.status) || (goal && goal !== task.goal && !isActiveRun)
+    isTerminalTaskStatus(task.status) ||
+    nothingRanYet ||
+    (goal && goal !== task.goal && !isActiveRun)
 
   if (shouldResetForNewGoal) {
     const macro = tryMatchSketchUpBranchEditMacro(goal)

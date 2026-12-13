@@ -12,6 +12,7 @@ from mcp_server.tools.project_executor import (
     resolve_project_skp_path,
 )
 from mcp_server.tools.import_pipeline import import_floorplan_to_model
+from design_model_io import read_saved_design_model
 
 
 def test_build_project_execution_plan_from_bathroom_project(tmp_path):
@@ -156,7 +157,7 @@ def test_execute_project_execution_plan_accepts_injected_executor(tmp_path):
         }
 
     result = execute_project_execution_plan(tmp_path, execute_fn=fake_execute)
-    design_model = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert result["status"] == "success"
     assert result["execution_sync"]["saved"] is True
@@ -220,7 +221,7 @@ def test_execute_project_execution_plan_syncs_imported_walls_and_openings(tmp_pa
         }
 
     result = execute_project_execution_plan(tmp_path, execute_fn=fake_execute)
-    design_model = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert result["execution_sync"]["updated_walls"] == [
         "import_001_wall_east",
@@ -287,8 +288,9 @@ def test_execute_project_execution_plan_can_clean_before_replay(tmp_path):
     )
 
     assert result["status"] == "success"
-    assert calls[0] == ["cleanup_model"]
-    assert calls[1][0] == "create_wall"
+    cleanup_idx = next(i for i, call in enumerate(calls) if call == ["cleanup_model"])
+    assert cleanup_idx >= 1
+    assert calls[cleanup_idx + 1][0] == "create_wall"
     assert result["pre_execution_cleanup"]["status"] == "success"
     cleanup_info = result["pre_execution_cleanup"]["cleanup_info"]
     # managed: Toolman attrs + AI layers (clears legacy same-named walls).
@@ -407,11 +409,12 @@ def test_execute_project_execution_plan_fails_when_clean_replay_leaves_layer0(tm
         clean_scope="all",
         execute_fn=fake_execute,
     )
-    design_model = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
-    assert calls[0] == ["cleanup_model"]
-    assert calls[1][0] == "create_wall"
-    assert calls[2] == ["query_entities"]
+    cleanup_idx = next(i for i, call in enumerate(calls) if call == ["cleanup_model"])
+    assert cleanup_idx >= 1
+    assert calls[cleanup_idx + 1][0] == "create_wall"
+    assert calls[cleanup_idx + 2] == ["query_entities"]
     assert result["status"] == "post_execution_audit_failed"
     assert result["post_execution_audit"]["summary"]["unexpected_entity_count"] == 1
     assert result["post_execution_audit"]["summary"]["unexpected_entities"][0][
@@ -449,7 +452,8 @@ def test_execute_project_execution_plan_stops_when_cleanup_fails(tmp_path):
     )
 
     assert result["status"] == "cleanup_failed"
-    assert calls == [["cleanup_model"]]
+    assert ["cleanup_model"] in calls
+    assert calls[-1] == ["cleanup_model"]
     assert "execution_report" not in result
 
 
@@ -505,7 +509,7 @@ async def test_execute_project_model_syncs_entity_ids_to_project(monkeypatch, tm
 
     response = await server.execute_project_model(str(tmp_path))
     data = json.loads(response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert data["status"] == "success"
     assert data["execution_sync"]["saved"] is True
@@ -566,8 +570,9 @@ async def test_execute_project_model_clean_before_execute(monkeypatch, tmp_path)
     data = json.loads(response.text)
 
     assert data["status"] == "success"
-    assert calls[0] == ["cleanup_model"]
-    assert calls[1][0] == "create_wall"
+    cleanup_idx = next(i for i, call in enumerate(calls) if call == ["cleanup_model"])
+    assert cleanup_idx >= 1
+    assert calls[cleanup_idx + 1][0] == "create_wall"
     assert data["pre_execution_cleanup"]["status"] == "success"
 
 
@@ -776,10 +781,11 @@ def test_execute_rolls_back_generation_on_bridge_failure(tmp_path):
         execute_fn=fake_execute,
     )
     assert result["status"] == "failed"
-    # cleanup (toolman) → create attempt → generation rollback cleanup
-    assert calls[0] == ["cleanup_model"]
-    assert "create_wall" in calls[1]
-    assert calls[2] == ["cleanup_model"]
+    # explode query → cleanup (toolman) → create attempt → generation rollback cleanup
+    cleanup_idx = next(i for i, call in enumerate(calls) if call == ["cleanup_model"])
+    assert cleanup_idx >= 1
+    assert "create_wall" in calls[cleanup_idx + 1]
+    assert calls[cleanup_idx + 2] == ["cleanup_model"]
     assert result["generation_rollback"]["status"] == "success"
     assert result["generation_id"]
     assert "design_model" not in result

@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { createModelGateway, ProviderError } from '@toolman/model-gateway'
 
 import {
@@ -11,6 +14,7 @@ import {
 
 import { getProviderConfig, parseModelId } from '../../provider.service'
 import { logStructured } from '../../structured-log.service'
+import { tryMatchSketchUpBranchEditMacro } from '../branch-edit-macros'
 import { resolveTaskPlannerModelCandidates } from '../resolve-models'
 import {
   getAgentTask,
@@ -21,19 +25,27 @@ import {
 } from '../store'
 import { isTerminalTaskStatus } from '../state-machine'
 import { emitTaskFinished } from '../task-event.service'
+import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 import { runTaskExecutor } from '../executor/executor.service'
 import { buildPlannerSystemPrompt, buildPlannerUserPrompt } from './planner-prompt'
 import { countExecutablePlanSteps, taskPlanToStepRecords } from './plan-to-steps'
 import { ensureExecutableTaskPlan } from './plan-repair'
 import {
+  looksLikeExplicitModelConfirm,
   looksLikeSketchUpConfirmUtterance,
+  looksLikeSketchUpContinueExecuteGoal,
+  looksLikeParsedFurniturePlacementGoal,
+  looksLikeWallContourFloorGoal,
   looksLikeSketchUpFloorplanParseOnlyGoal,
+  looksLikeSketchUpInteriorFitOutGoal,
 } from './plan-repair-goals'
 import {
   buildCanonicalFloorplanParsePlan,
   buildConfirmedFloorplanExecutePlan,
+  buildParsedFurniturePlacementPlan,
+  buildWallContourFloorPlan,
+  repairSketchUpCadPlan,
 } from './plan-repair-sketchup'
-import { tryMatchSketchUpBranchEditMacro } from '../branch-edit-macros'
 
 const gateway = createModelGateway()
 
@@ -153,10 +165,51 @@ async function callPlannerModelWithId(
     }
   }
 
-  // "确认" after a report must model. The pasted report contains 图纸/解析 and
-  // would otherwise be classified as another recognition pass.
-  if (!branchOnly && looksLikeSketchUpConfirmUtterance(goal || task.title)) {
-    const plan = buildConfirmedFloorplanExecutePlan(goal)
+  // "确认" / 「继续落模」 after a report must model. The pasted report contains
+  // 图纸/解析 and would otherwise be classified as another recognition pass.
+  const confirmText = `${task.title ?? ''}\n${goal}`
+  const readyToExecute = (() => {
+    try {
+      const root = resolveTaskToolWorkingDirectory(task)
+      return Boolean(root && existsSync(join(root, 'design_model.json')))
+    } catch {
+      return false
+    }
+  })()
+  // Furniture placement from an earlier parse must win over 「落模」.
+  // 「进行家具的落模」 is a placement request, and must not replay walls.
+  if (
+    !branchOnly &&
+    readyToExecute &&
+    looksLikeParsedFurniturePlacementGoal(confirmText)
+  ) {
+    const plan = buildParsedFurniturePlacementPlan(goal, task)
+    logStructured(
+      'task-runtime',
+      'info',
+      `task planning skipped (parsed furniture): ${task.id} steps=${plan.steps.length}`,
+    )
+    return { plan, task }
+  }
+  // Floor from the existing wall outlines. Do not relaunch SketchUp or rebuild walls.
+  if (!branchOnly && looksLikeWallContourFloorGoal(confirmText)) {
+    const plan = buildWallContourFloorPlan(goal, task)
+    logStructured(
+      'task-runtime',
+      'info',
+      `task planning skipped (wall contour floor): ${task.id} steps=${plan.steps.length}`,
+    )
+    return { plan, task }
+  }
+  if (
+    !branchOnly &&
+    readyToExecute &&
+    !looksLikeSketchUpInteriorFitOutGoal(confirmText) &&
+    (looksLikeSketchUpConfirmUtterance(goal || task.title) ||
+      looksLikeExplicitModelConfirm(confirmText) ||
+      looksLikeSketchUpContinueExecuteGoal(confirmText))
+  ) {
+    const plan = repairSketchUpCadPlan(buildConfirmedFloorplanExecutePlan(goal), task)
     logStructured(
       'task-runtime',
       'info',
@@ -168,7 +221,7 @@ async function callPlannerModelWithId(
   // Local planners emit the recognition script as JSON and break on regex escapes.
   // Parse-only goals run the canonical parser directly.
   if (!branchOnly && looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
-    const plan = buildCanonicalFloorplanParsePlan(goal)
+    const plan = buildCanonicalFloorplanParsePlan(goal, task)
     logStructured(
       'task-runtime',
       'info',

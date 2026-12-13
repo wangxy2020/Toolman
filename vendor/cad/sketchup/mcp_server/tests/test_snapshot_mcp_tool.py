@@ -7,6 +7,9 @@ import pytest
 from mcp_server.project_init import init_project
 
 
+from design_model_io import read_saved_design_model
+
+
 class FakeBridge:
     """Capture the JSON-RPC request and return a successful capture."""
 
@@ -303,7 +306,7 @@ async def test_apply_visual_feedback_component_action_updates_project_truth(tmp_
         action_index=0,
     )
     data = json.loads(apply_response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
     asset_lock = json.loads((tmp_path / "assets.lock.json").read_text())
     manifest = json.loads((tmp_path / "snapshots" / "manifest.json").read_text())
 
@@ -343,7 +346,7 @@ async def test_apply_visual_feedback_style_action_updates_metadata(tmp_path):
         action_index=0,
     )
     data = json.loads(apply_response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert data["applied"] == {"style": "scandinavian"}
     assert design_model["metadata"]["style"] == "scandinavian"
@@ -393,7 +396,7 @@ async def test_apply_visual_feedback_rule_action_updates_design_rules(tmp_path):
     )
     data = json.loads(apply_response.text)
     design_rules = json.loads((tmp_path / "design_rules.json").read_text())
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
     manifest = json.loads((tmp_path / "snapshots" / "manifest.json").read_text())
 
     assert data["status"] == "applied"

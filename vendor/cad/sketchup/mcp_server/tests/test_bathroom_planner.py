@@ -13,6 +13,7 @@ from mcp_server.tools.bathroom_planner import (
     plan_bathroom_project,
     save_bathroom_plan,
 )
+from design_model_io import read_saved_design_model
 
 
 def test_plan_bathroom_project_generates_valid_contracts():
@@ -97,7 +98,7 @@ def test_save_bathroom_plan_writes_project_files(tmp_path):
     result = plan_bathroom_project(project_name="saved_bathroom")
     written = save_bathroom_plan(tmp_path, result)
 
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
     design_rules = json.loads((tmp_path / "design_rules.json").read_text())
     assets_lock = json.loads((tmp_path / "assets.lock.json").read_text())
     snapshot_manifest = json.loads(

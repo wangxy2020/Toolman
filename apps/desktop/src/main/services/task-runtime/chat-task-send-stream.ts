@@ -15,6 +15,7 @@ import {
   readTaskFailureReason,
 } from './chat-task-send-helpers'
 import { prepareTaskForChatSend } from './chat-task-send-prepare'
+import { prepareTaskToolRuntime } from './task-runtime-tool-context'
 
 function finalizeAssistantMessage(options: {
   sessionId: string
@@ -165,6 +166,22 @@ async function runTaskOrchestrationWithChat(options: {
   let thinkingText = ''
 
   try {
+    if (typeof options.userText === 'string') {
+      // Quick-rule steps are checked against the tools the servers really offer.
+      // Connect them first; right after app start nothing is connected yet.
+      const existing = getAgentTask(options.taskId)
+      if (existing) {
+        try {
+          await prepareTaskToolRuntime(existing)
+        } catch (error) {
+          logStructured(
+            'task-runtime',
+            'warn',
+            `task tool runtime pre-check failed: taskId=${existing.id} error=${toErrorMessage(error, 'unknown')}`,
+          )
+        }
+      }
+    }
     const prepared =
       typeof options.userText === 'string'
         ? prepareTaskForChatSend(options.taskId, options.userText)

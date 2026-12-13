@@ -21,7 +21,7 @@ module SuBridge
 
     def self.delete(entity_ids)
       deleted = []
-      all_entities = sketchup.active_model.entities.to_a
+      all_entities = model_entities
 
       entity_ids.each do |id|
         entity = all_entities.find { |e| e.entityID.to_s == id }
@@ -48,7 +48,7 @@ module SuBridge
       deleted_ids = []
 
       UndoManager.with_transaction(name: "Cleanup Model", rollback_on_failure: true) do
-        sketchup.active_model.entities.to_a.each do |entity|
+        model_entities.each do |entity|
           layer_name = entity_layer_name(entity)
           if all_entities || (layer_name && layers_to_clean.include?(layer_name))
             entity_id = entity_id_string(entity)
@@ -145,11 +145,21 @@ module SuBridge
 
       entities = model.entities
       return [] unless entities
-      return entities.to_a if entities.respond_to?(:to_a)
-
-      []
+      top = entities.respond_to?(:to_a) ? entities.to_a : []
+      collect_nested_entities(top)
     rescue
       []
+    end
+
+    def self.collect_nested_entities(entities)
+      found = []
+      Array(entities).each do |entity|
+        found << entity
+        next unless entity.respond_to?(:entities)
+
+        found.concat(collect_nested_entities(entity.entities))
+      end
+      found
     end
 
     def self.find_toolman_walls(wall_id: nil, generation_id: nil)

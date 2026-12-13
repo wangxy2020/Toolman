@@ -6,7 +6,7 @@ from typing import Any
 
 from mcp_server.resources.asset_lock_schema import create_empty_assets_lock
 from mcp_server.resources.component_manifest_schema import create_empty_component_library
-from mcp_server.resources.design_model_schema import create_empty_template
+from mcp_server.resources.design_model_schema import create_empty_template, save_design_model
 from mcp_server.resources.design_rules_schema import effective_design_rules
 from mcp_server.resources.project_files import (
     ASSETS_CACHE_DIR,
@@ -164,7 +164,11 @@ def init_project(
         rules, rule_errors = effective_design_rules()
         if rule_errors or rules is None:
             raise ValueError("; ".join(rule_errors))
-        write_json(design_model_path, create_empty_template(name), overwrite)
+        if design_model_path.exists() and not overwrite:
+            raise FileExistsError(f"Refusing to overwrite existing file: {design_model_path}")
+        saved, save_errors = save_design_model(str(design_model_path), create_empty_template(name))
+        if not saved:
+            raise ValueError("; ".join(save_errors))
         write_json(design_rules_path, rules, overwrite)
         assets_lock = default_assets_lock()
 

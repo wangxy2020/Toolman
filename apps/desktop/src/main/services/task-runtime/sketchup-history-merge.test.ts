@@ -27,6 +27,8 @@ describe('sketchup-history-merge', () => {
   it('normalizes legacy and new titles onto the same keys', () => {
     expect(normalizeSketchUpStepKey('P5c 按类型建三级群组')).toBe('organize')
     expect(normalizeSketchUpStepKey('P5 三级分组')).toBe('organize')
+    expect(normalizeSketchUpStepKey('整理和组织落模后的项目实体')).toBe('organize')
+    expect(normalizeSketchUpStepKey('围护落模到 SketchUp')).toBe('execute')
     expect(normalizeSketchUpStepKey('P5b 截图存档')).toBe('capture')
     expect(normalizeSketchUpStepKey('P7 截图存档（可选）')).toBe('capture')
   })

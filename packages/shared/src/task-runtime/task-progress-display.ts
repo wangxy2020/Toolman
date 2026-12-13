@@ -6,8 +6,12 @@ export function normalizeSketchUpStepKey(title: string): string {
   if (/桥接/.test(text)) return 'bridge'
   if (/图纸盘点|列出工作区/.test(text)) return 'inventory'
   if (/导入\s*design_model|导入 design_model/.test(text)) return 'import'
+  // Organize titles often mention 落模后; classify them before execute so
+  // dedupe does not drop execute_project_model.
+  if (/整理|组织|分组|三级群组|organize|Outliner/i.test(text) && !/验收/.test(text)) {
+    return 'organize'
+  }
   if (/落模|快速空间|矩形房间壳/.test(text) && !/验收/.test(text)) return 'execute'
-  if (/分组|三级群组|organize/i.test(text)) return 'organize'
   if (/截图|capture/i.test(text)) return 'capture'
   if (/验收|场景/.test(text)) return 'scene'
   if (/软装/.test(text)) return 'fitout'

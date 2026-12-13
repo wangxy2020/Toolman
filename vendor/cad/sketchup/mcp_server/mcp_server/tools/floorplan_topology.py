@@ -87,6 +87,100 @@ def _node_id(point: tuple[float, float]) -> str:
     return f"n_{int(point[0])}_{int(point[1])}"
 
 
+def _junction_tol_for_walls(
+    walls: dict[str, Any],
+    *,
+    snap_tol: float = _SNAP_MM,
+) -> float:
+    """Close butt insets plus the grid-snap error that follows wall alignment."""
+    max_thickness = 0.0
+    if isinstance(walls, dict):
+        for wall in walls.values():
+            if not isinstance(wall, dict):
+                continue
+            try:
+                max_thickness = max(max_thickness, float(wall.get("thickness") or 0))
+            except (TypeError, ValueError):
+                continue
+    return max(_JUNCTION_TOL_MM, max_thickness + (2.0 * snap_tol))
+
+
+def _unique_points(
+    points: list[tuple[float, float]],
+    *,
+    tol: float = 1e-6,
+) -> list[tuple[float, float]]:
+    unique: list[tuple[float, float]] = []
+    for point in points:
+        if any(math.hypot(point[0] - other[0], point[1] - other[1]) <= tol for other in unique):
+            continue
+        unique.append(point)
+    return unique
+
+
+def _close_butt_junctions_once(
+    segments: list[dict[str, Any]],
+    *,
+    junction_tol: float,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Project near-miss endpoints onto host centerlines and split those hosts.
+
+    Projected coordinates stay exact. Re-snapping them to the 50 mm grid used
+    to lift the endpoint back off the host and leave every room open.
+    """
+    lines = [LineString([seg["start"], seg["end"]]) for seg in segments]
+    moved: list[tuple[tuple[float, float], tuple[float, float]]] = []
+    host_splits: dict[int, list[tuple[float, float]]] = {index: [] for index in range(len(segments))}
+    changed = False
+
+    for index, segment in enumerate(segments):
+        coords = [segment["start"], segment["end"]]
+        for end_i in (0, 1):
+            point = Point(coords[end_i])
+            best: tuple[float, int, tuple[float, float]] | None = None
+            for other_i, other in enumerate(lines):
+                if other_i == index:
+                    continue
+                dist = float(point.distance(other))
+                if dist <= 1e-6 or dist > junction_tol:
+                    continue
+                projected = other.interpolate(other.project(point))
+                xy = (float(projected.x), float(projected.y))
+                if best is None or dist < best[0]:
+                    best = (dist, other_i, xy)
+            if best is None:
+                continue
+            if math.hypot(best[2][0] - coords[end_i][0], best[2][1] - coords[end_i][1]) > 1e-6:
+                changed = True
+            coords[end_i] = best[2]
+            host_splits[best[1]].append(best[2])
+        moved.append((coords[0], coords[1]))
+
+    closed: list[dict[str, Any]] = []
+    for index, segment in enumerate(segments):
+        start, end = moved[index]
+        points = _unique_points([start, end, *host_splits[index]])
+        dx = end[0] - start[0]
+        dy = end[1] - start[1]
+        points.sort(key=lambda point: (point[0] - start[0]) * dx + (point[1] - start[1]) * dy)
+        pieces = 0
+        for piece_i in range(len(points) - 1):
+            a = points[piece_i]
+            b = points[piece_i + 1]
+            length = math.hypot(b[0] - a[0], b[1] - a[1])
+            # Keep short butt stubs. Dropping them reopens the room loop.
+            if length < 1.0:
+                continue
+            updated = dict(segment)
+            updated["segment_index"] = int(segment.get("segment_index", 0)) * 100 + pieces
+            updated["start"] = a
+            updated["end"] = b
+            updated["length"] = length
+            closed.append(updated)
+            pieces += 1
+    return closed, changed
+
+
 def _stitch_near_junctions(
     segments: list[dict[str, Any]],
     *,
@@ -94,61 +188,19 @@ def _stitch_near_junctions(
 ) -> list[dict[str, Any]]:
     """Extend near-miss endpoints onto neighboring walls (thickness butt gaps).
 
-    After ``normalize_imported_wall_layout``, orthogonal butts are often shortened
-    by ~thickness so centerlines no longer touch. Topology must close those gaps
-    before polygonize — without inventing new wall spans beyond ``junction_tol``.
+    After butt alignment, orthogonal centerlines stop about half a wall
+    thickness short of the host. Topology must close those gaps before
+    polygonize without inventing spans beyond ``junction_tol``.
     """
     if len(segments) < 2 or junction_tol <= 0:
         return segments
 
-    lines = [LineString([seg["start"], seg["end"]]) for seg in segments]
-    stitched: list[dict[str, Any]] = []
-    for index, segment in enumerate(segments):
-        start = segment["start"]
-        end = segment["end"]
-        coords = [start, end]
-        for end_i in (0, 1):
-            point = Point(coords[end_i])
-            best_dist = junction_tol + 1.0
-            best_xy: tuple[float, float] | None = None
-            for other_i, other in enumerate(lines):
-                if other_i == index:
-                    continue
-                dist = float(point.distance(other))
-                if dist <= 1e-6 or dist > junction_tol or dist >= best_dist:
-                    continue
-                projected = other.interpolate(other.project(point))
-                best_dist = dist
-                best_xy = (float(projected.x), float(projected.y))
-            # Also coalesce endpoints that nearly meet another endpoint.
-            for other_i, other_seg in enumerate(segments):
-                if other_i == index:
-                    continue
-                for other_pt in (other_seg["start"], other_seg["end"]):
-                    dist = math.hypot(
-                        coords[end_i][0] - other_pt[0],
-                        coords[end_i][1] - other_pt[1],
-                    )
-                    if 1e-6 < dist <= junction_tol and dist < best_dist:
-                        best_dist = dist
-                        mid = (
-                            (coords[end_i][0] + other_pt[0]) / 2.0,
-                            (coords[end_i][1] + other_pt[1]) / 2.0,
-                        )
-                        best_xy = mid
-            if best_xy is not None:
-                coords[end_i] = best_xy
-        a = _snap_point(coords[0], _SNAP_MM)
-        b = _snap_point(coords[1], _SNAP_MM)
-        length = math.hypot(b[0] - a[0], b[1] - a[1])
-        if length < _MIN_EDGE_MM:
-            continue
-        updated = dict(segment)
-        updated["start"] = a
-        updated["end"] = b
-        updated["length"] = length
-        stitched.append(updated)
-    return stitched
+    current = segments
+    for _ in range(3):
+        current, changed = _close_butt_junctions_once(current, junction_tol=junction_tol)
+        if not changed:
+            break
+    return current
 
 
 def rebuild_floorplan_topology(
@@ -166,7 +218,10 @@ def rebuild_floorplan_topology(
     """
     openings = openings if isinstance(openings, dict) else {}
     segments = wall_centerline_segments(walls, snap_tol=snap_tol)
-    segments = _stitch_near_junctions(segments, junction_tol=junction_tol)
+    close_tol = junction_tol
+    if junction_tol == _JUNCTION_TOL_MM:
+        close_tol = _junction_tol_for_walls(walls, snap_tol=snap_tol)
+    segments = _stitch_near_junctions(segments, junction_tol=close_tol)
     nodes: dict[str, dict[str, Any]] = {}
     edges: list[dict[str, Any]] = []
     lines: list[LineString] = []
@@ -397,6 +452,71 @@ def _walls_touching_polygon(
     return sorted(set(hits))
 
 
+def reconcile_room_labels(
+    rooms: list[Any],
+    spaces: dict[str, Any],
+    *,
+    tolerance_mm: float = 50.0,
+) -> dict[str, Any]:
+    """Map source room-label anchors to topology faces without inventing rooms."""
+    def contains_or_near(point: tuple[float, float], polygon: list[Any]) -> bool:
+        vertices = [_xy(vertex) for vertex in polygon]
+        vertices = [vertex for vertex in vertices if vertex is not None]
+        if len(vertices) < 3:
+            return False
+        x, y = point
+        inside = False
+        for index, (x1, y1) in enumerate(vertices):
+            x2, y2 = vertices[(index + 1) % len(vertices)]
+            dx, dy = x2 - x1, y2 - y1
+            denom = dx * dx + dy * dy
+            if denom > 1e-9:
+                t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / denom))
+                if math.hypot(x - (x1 + t * dx), y - (y1 + t * dy)) <= tolerance_mm:
+                    return True
+            if (y1 > y) != (y2 > y):
+                cross_x = (x2 - x1) * (y - y1) / (y2 - y1) + x1
+                if x < cross_x:
+                    inside = not inside
+        return inside
+
+    mapped: list[dict[str, Any]] = []
+    unmapped: list[str] = []
+    unlocated: list[str] = []
+    for room in rooms:
+        if not isinstance(room, dict):
+            continue
+        label = str(room.get("name") or "未命名房间")
+        point = _xy(
+            [room.get("x_local"), room.get("y_local")]
+            if room.get("x_local") is not None and room.get("y_local") is not None
+            else room.get("anchor") or room.get("center")
+        )
+        if point is None:
+            unlocated.append(label)
+            continue
+        matches = [
+            space_id
+            for space_id, space in spaces.items()
+            if isinstance(space, dict)
+            and isinstance(space.get("footprint"), list)
+            and contains_or_near(point, space["footprint"])
+        ]
+        if matches:
+            mapped.append({"label": label, "space_ids": sorted(matches)})
+        else:
+            unmapped.append(label)
+    return {
+        "source_label_count": len(mapped) + len(unmapped) + len(unlocated),
+        "mapped_count": len(mapped),
+        "unmapped_count": len(unmapped),
+        "unlocated_count": len(unlocated),
+        "mapped": mapped,
+        "unmapped_labels": unmapped,
+        "unlocated_labels": unlocated,
+    }
+
+
 def _topology_result(
     *,
     status: str,
@@ -442,6 +562,7 @@ def apply_topology_to_design_model(
     topology: dict[str, Any],
     *,
     merge_spaces: bool = True,
+    candidate_import_id: str | None = None,
 ) -> dict[str, Any]:
     """Write topology metadata; optionally replace/merge spaces with footprints."""
     metadata = design_model.setdefault("metadata", {})
@@ -482,6 +603,26 @@ def apply_topology_to_design_model(
             # Prefer topology footprints; keep prior type/source (esp. import_id)
             # so CAD shells still skip duplicate space→wall expansion.
             merged = dict(existing)
+            # The import pipeline's bounding-box extent is only a coarse
+            # candidate. Once topology has closed faces, it must not remain in
+            # the authoritative room collection or inflate the room count.
+            for space_id, prior in list(merged.items()):
+                if not isinstance(prior, dict):
+                    continue
+                source = prior.get("source")
+                if not isinstance(source, dict):
+                    continue
+                stale_topology_space = (
+                    candidate_import_id is not None
+                    and source.get("generator") == "floorplan_topology"
+                )
+                matching_extent_candidate = bool(
+                    candidate_import_id
+                    and source.get("candidate_id")
+                    and source.get("import_id") == candidate_import_id
+                )
+                if stale_topology_space or matching_extent_candidate:
+                    merged.pop(space_id, None)
             for space_id, space in topology["spaces"].items():
                 prior = merged.get(space_id) if isinstance(merged.get(space_id), dict) else {}
                 combined = {**prior, **space}

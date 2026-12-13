@@ -523,6 +523,29 @@ class TestLoadDesignModel:
         finally:
             Path(temp_path).unlink()
 
+    def test_load_accepts_sketchup_color_strings(self):
+        """SketchUp sync may write Color(r, g, b, a); load converts that to hex."""
+        data = {
+            "version": "1.0",
+            "project_name": "test_project",
+            "components": {},
+            "layers": {
+                "Walls": {"color": "Color(  0, 102, 153, 255)"},
+                "Doors": {"color": "Color(102, 68, 0, 255)"},
+            },
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as handle:
+            json.dump(data, handle)
+            temp_path = handle.name
+        try:
+            loaded, errors = load_design_model(temp_path)
+            assert errors == []
+            assert loaded is not None
+            assert loaded["layers"]["Walls"]["color"] == "#006699"
+            assert loaded["layers"]["Doors"]["color"] == "#664400"
+        finally:
+            Path(temp_path).unlink()
+
     def test_load_invalid_schema(self):
         """Test loading a file with valid JSON but invalid schema."""
         data = {

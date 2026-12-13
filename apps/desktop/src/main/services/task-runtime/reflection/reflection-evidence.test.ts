@@ -193,6 +193,62 @@ describe('reflection-evidence', () => {
     expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
   })
 
+  it('rejects parse completion when import review still needs review', async () => {
+    const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const root = mkdtempSync(join(tmpdir(), 'tm-parse-gap-'))
+    mkdirSync(join(root, 'scripts/su_phases'), { recursive: true })
+    writeFileSync(
+      join(root, 'scripts/su_phases/floorplan_parse_report.md'),
+      '# 识别报告\n墙、门、窗、房间和标注已经写入，等待对照图纸复核。\n',
+    )
+    writeFileSync(
+      join(root, 'design_model.json'),
+      JSON.stringify({
+        metadata: { geometry_qa: { passed: true, status: 'passed' } },
+        walls: {},
+        openings: { d1: { type: 'door' } },
+        spaces: {},
+      }),
+    )
+    const task = baseTask({
+      goal: '解析 PLY_floor plan.dwg 图纸并提取可用于建模的结构化信息',
+      workspaceRoot: root,
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '矢量识别',
+          status: 'completed',
+          input: {
+            toolName: 'bash',
+            argsJson: JSON.stringify({
+              command: 'python3 # floorplan_parse_report.md',
+            }),
+          },
+          output: { text: '已写入 scripts/su_phases/floorplan_parse_report.md' },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: '复核',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__review_import_stages',
+            argsJson: '{}',
+          },
+          output: { text: '{"status":"needs_review","stages":[{"status":"needs_review"}]}' },
+          retryCount: 0,
+        },
+      ],
+    })
+    const result = validateTaskPassEvidence(task)
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.reason).toMatch(/needs_review/)
+  })
+
   it('rejects CAD modeling that only executed a coarse import shell', () => {
     const task = baseTask({
       goal: '按平面图在SU中建模，注意室内净高和门洞',
@@ -240,6 +296,251 @@ describe('reflection-evidence', () => {
     expect(result.ok).toBe(false)
     if (!result.ok) {
       expect(result.reason).toMatch(/矢量识别|floorplan_parse|coarse/)
+    }
+  })
+
+  it('accepts a successful organize whose stored output was truncated', () => {
+    const full = JSON.stringify(
+      {
+        status: 'success',
+        organization: {
+          leaf_count: 42,
+          tree: {
+            '01_结构': { children: { wall: { children: {}, leaves: [] } }, leaves: [] },
+            '02_门窗': { children: { 门: { children: {}, leaves: [] } }, leaves: [] },
+          },
+          quality: { ok: true },
+        },
+        note: 'x'.repeat(2000),
+      },
+      null,
+      2,
+    )
+    const truncated = `${full.slice(0, 1200)}\n…（已截断，原文 ${full.length} 字；完整结果见任务日志）`
+    const task = baseTask({
+      goal: '按模型类型创建群组。',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '按类型创建群组',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__organize_project_entities',
+            argsJson: '{}',
+          },
+          output: { text: truncated },
+          retryCount: 0,
+        },
+      ],
+    })
+
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('accepts furniture placement from an earlier parse without a new parse', () => {
+    const task = baseTask({
+      goal: '根据已解析的图纸数据，进行家具布置',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '按解析数据布置家具',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__place_parsed_furniture',
+            argsJson: '{}',
+          },
+          output: {
+            text: JSON.stringify({
+              status: 'success',
+              placed_count: 14,
+              already_placed_count: 0,
+            }),
+          },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: '场景验收',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: { text: '{"entity_counts":{"groups":64,"components":0}}' },
+          retryCount: 0,
+        },
+      ],
+    })
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('does not treat furniture 落模 as a wall execute', () => {
+    const task = baseTask({
+      goal: '根据之间解析出来的家具的数据，在模型中进行家具的落模。',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '检查 design_model.json',
+          status: 'completed',
+          input: { toolName: 'fs_read', argsJson: '{}' },
+          output: { text: '{"walls":{}}' },
+          retryCount: 0,
+        },
+      ],
+    })
+    expect(validateTaskPassEvidence(task)).toEqual({
+      ok: false,
+      reason: '没有按已解析数据布置家具',
+    })
+  })
+
+  it('accepts floors created from a room footprint face', () => {
+    const task = baseTask({
+      goal: '按墙的轮廓创建地面，厚度50mm',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '创建地面 次卧2 顶面',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__create_face',
+            argsJson: '{}',
+          },
+          output: {
+            text: "{'entity_ids': ['601'], 'model_revision': 1}",
+          },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: '场景验收',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: { text: '{"entity_counts":{"groups":70,"components":0}}' },
+          retryCount: 0,
+        },
+      ],
+    })
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('accepts floors drawn with lines and extruded', () => {
+    const task = baseTask({
+      goal: '按墙的轮廓创建地面，厚度50mm',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '拉伸地面 主卧',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__push_pull',
+            argsJson: '{}',
+          },
+          output: {
+            text: "{'entity_ids': ['701'], 'model_revision': 1}",
+          },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: '场景验收',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: { text: '{"entity_counts":{"groups":70,"components":0}}' },
+          retryCount: 0,
+        },
+      ],
+    })
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('accepts floors created from the wall outline', () => {
+    const task = baseTask({
+      goal: '按墙的轮廓创建地面，厚度50mm',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '创建地面 主卧',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__create_box',
+            argsJson: '{}',
+          },
+          output: {
+            text: "{'entity_ids': ['501'], 'model_revision': 1}",
+          },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: '场景验收',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: { text: '{"entity_counts":{"groups":70,"components":0}}' },
+          retryCount: 0,
+        },
+      ],
+    })
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('rejects continue-落模 that only read an empty scene', () => {
+    const task = baseTask({
+      goal: '根据已确认的矢量设计模型，执行完整的项目落模和实体组织',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '整理和组织落模后的项目实体',
+          status: 'skipped',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__organize_project_entities',
+            argsJson: '{}',
+          },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: '获取最终场景信息以进行验收检查',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: {
+            text: JSON.stringify({
+              entity_counts: { faces: 0, edges: 0, groups: 0, components: 1 },
+            }),
+          },
+          retryCount: 0,
+        },
+      ],
+    })
+
+    const result = validateTaskPassEvidence(task)
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.reason).toMatch(/execute_project_model|墙体/)
     }
   })
 })

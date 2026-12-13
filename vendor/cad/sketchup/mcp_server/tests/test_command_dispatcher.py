@@ -296,6 +296,8 @@ class TestOperationTypes:
 
     SUPPORTED_OPERATIONS = [
         "create_face",
+        "create_line",
+        "push_pull",
         "create_box",
         "create_wall",
         "create_group",

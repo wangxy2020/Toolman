@@ -1,11 +1,18 @@
 """Design Model Schema and Validation."""
 
-import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from jsonschema import Draft7Validator
+
+from mcp_server.resources.design_model_domains import (
+    compose_design_model,
+    is_design_model_index,
+    load_composed_design_model,
+    save_split_design_model,
+)
 
 
 # JSON Schema for Design Model
@@ -650,6 +657,43 @@ def create_empty_template(project_name: str = "untitled") -> Dict[str, Any]:
     }
 
 
+_HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_HEX_COLOR_ALPHA = re.compile(r"^#[0-9A-Fa-f]{8}$")
+_SKETCHUP_COLOR = re.compile(
+    r"^Color\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*(\d+))?\s*\)$",
+    re.IGNORECASE,
+)
+
+
+def normalize_layer_color(value: Any) -> Any:
+    """Turn a SketchUp Color string into #RRGGBB. Leave other values unchanged."""
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if _HEX_COLOR.match(text):
+        return text
+    if _HEX_COLOR_ALPHA.match(text):
+        return text[:7]
+    match = _SKETCHUP_COLOR.match(text)
+    if not match:
+        return value
+    channels = [int(match.group(index)) for index in (1, 2, 3)]
+    if any(channel < 0 or channel > 255 for channel in channels):
+        return value
+    return "#{:02X}{:02X}{:02X}".format(*channels)
+
+
+def normalize_design_model_colors(data: dict) -> dict:
+    """SketchUp layer sync used to write Color(r, g, b, a). Schema stores #RRGGBB."""
+    layers = data.get("layers")
+    if not isinstance(layers, dict):
+        return data
+    for layer in layers.values():
+        if isinstance(layer, dict) and "color" in layer:
+            layer["color"] = normalize_layer_color(layer.get("color"))
+    return data
+
+
 def validate_design_model(data: dict) -> Tuple[bool, List[str]]:
     """Validate design model data against schema.
 
@@ -696,17 +740,13 @@ def load_design_model(path: str) -> Tuple[Optional[dict], List[str]]:
     if not file_path.is_file():
         return None, [f"Path is not a file: {path}"]
 
-    # Try to read and parse JSON
-    try:
-        with open(file_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except json.JSONDecodeError as e:
-        return None, [f"Invalid JSON: {e.msg} at line {e.lineno}, column {e.colno}"]
-    except IOError as e:
-        return None, [f"IO error reading file: {e}"]
+    data, load_errors = load_composed_design_model(file_path)
+    if load_errors:
+        return None, load_errors
 
     # Validate against schema
     if data is not None:
+        normalize_design_model_colors(data)
         is_valid, validation_errors = validate_design_model(data)
         if not is_valid:
             return None, validation_errors
@@ -726,6 +766,17 @@ def save_design_model(path: str, data: dict) -> Tuple[bool, List[str]]:
     """
     errors: List[str] = []
 
+    # An index file is not the model. Saving it as-is would drop every domain
+    # and delete the architecture, furniture, and elevation files.
+    if is_design_model_index(data) and not any(
+        key in data for key in ("walls", "openings", "spaces", "components")
+    ):
+        composed, compose_errors = compose_design_model(data, Path(path).parent)
+        if composed is None:
+            return False, compose_errors
+        data = composed
+
+    normalize_design_model_colors(data)
     # Validate first
     is_valid, validation_errors = validate_design_model(data)
     if not is_valid:
@@ -734,14 +785,4 @@ def save_design_model(path: str, data: dict) -> Tuple[bool, List[str]]:
     # Update the updated_at timestamp
     data["updated_at"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-    file_path = Path(path)
-
-    try:
-        # Ensure parent directory exists
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-
-        with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-        return True, []
-    except IOError as e:
-        return False, [f"IO error writing file: {e}"]
+    return save_split_design_model(path, data)

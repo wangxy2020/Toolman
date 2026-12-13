@@ -20,6 +20,7 @@ from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 
+from mcp_server.resources.design_model_domains import load_composed_design_model
 from mcp_server.resources.project_files import (
     DESIGN_MODEL_FILENAME,
     LEGACY_DESIGN_MODEL_FILENAME,
@@ -53,8 +54,15 @@ def _load_design_model(project_path: str) -> dict:
             f" or legacy {LEGACY_DESIGN_MODEL_FILENAME}."
         )
 
-    with open(design_model_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    data, errors = load_composed_design_model(design_model_path)
+    if errors:
+        message = "; ".join(errors)
+        if message.startswith("Invalid JSON"):
+            raise json.JSONDecodeError(message, "", 0)
+        raise ValueError(message)
+    if data is None:
+        raise ValueError("design model missing")
+    return data
 
 
 @mcp.resource("design://{project_path}/current")

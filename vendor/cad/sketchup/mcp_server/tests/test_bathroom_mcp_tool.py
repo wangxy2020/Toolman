@@ -9,6 +9,7 @@ from mcp_server.resources.design_rules_schema import (
     create_default_design_rules,
     save_design_rules,
 )
+from design_model_io import read_saved_design_model
 
 
 @pytest.mark.asyncio
@@ -210,7 +211,7 @@ async def test_execute_bathroom_plan_tool_syncs_entity_ids_to_project(
 
     response = await server.execute_bathroom_plan(project_path=str(tmp_path))
     data = json.loads(response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert data["execution_sync"]["saved"] is True
     assert "toilet_001" in data["execution_sync"]["updated_components"]

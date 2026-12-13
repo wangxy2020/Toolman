@@ -10,10 +10,13 @@ import {
   type TaskReflectionResult,
 } from '@toolman/shared'
 
+import { readComposedDesignModel } from '../design-model-files'
 import { collectTaskOutputPathsFromHistory, discoverTaskOutputFilePaths } from '../task-output-files'
 import {
   looksLikeDirectoryListingGoal,
   looksLikeExcelAnalysisGoal,
+  looksLikeParsedFurniturePlacementGoal,
+  looksLikeWallContourFloorGoal,
   looksLikeSketchUpCadGoal,
   looksLikeSketchUpFloorplanParseGoal,
   looksLikeSketchUpFloorplanParseOnlyGoal,
@@ -51,7 +54,43 @@ function hasSubstantialToolOutput(task: AgentTask): boolean {
 }
 
 function isSketchupOrCadGoal(goal: string): boolean {
-  return /sketchup|su\b|立方体|墙体|建模|create_box|create_wall|室内|精装修/i.test(goal)
+  return /sketchup|su\b|立方体|墙体|建模|落模|create_box|create_wall|室内|精装修/i.test(goal)
+}
+
+function historyHasEffectiveExecute(task: AgentTask): boolean {
+  return task.history.some((step) => {
+    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
+    const toolName = parseTaskToolStepInput(step.input).toolName
+    if (!/execute_project_model/i.test(toolName)) return false
+    const text = readStepOutputText(step.output).trim()
+    if (!text || isErrorToolOutput(text) || isJsonFailedToolOutput(text)) return false
+    return /"status"\s*:\s*"success"/i.test(text)
+  })
+}
+
+function readSceneEntityCounts(task: AgentTask): { groups: number; components: number; faces: number } | null {
+  const scene = [...task.history].reverse().find((step) => {
+    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
+    const toolName = parseTaskToolStepInput(step.input).toolName
+    return /get_scene_info/i.test(toolName)
+  })
+  if (!scene) return null
+  const text = readStepOutputText(scene.output).trim()
+  if (!text.startsWith('{')) return null
+  try {
+    const parsed = JSON.parse(text) as {
+      scene_info?: { entity_counts?: Record<string, unknown> }
+      entity_counts?: Record<string, unknown>
+    }
+    const counts = parsed.scene_info?.entity_counts || parsed.entity_counts || {}
+    return {
+      groups: Number(counts.groups ?? 0) || 0,
+      components: Number(counts.components ?? 0) || 0,
+      faces: Number(counts.faces ?? 0) || 0,
+    }
+  } catch {
+    return null
+  }
 }
 
 function isJsonFailedToolOutput(text: string): boolean {
@@ -73,6 +112,12 @@ function parseOrganizeToolPayload(text: string): {
 } | null {
   const trimmed = text.trim()
   if (!trimmed.startsWith('{')) return null
+  // Step output is stored truncated; the full organize result is longer than the cap.
+  // Read the fields this check needs straight from the text when JSON no longer parses.
+  if (/…（已截断，原文 \d+ 字/.test(trimmed)) {
+    const truncated = parseTruncatedOrganizePayload(trimmed)
+    if (truncated) return truncated
+  }
   try {
     const parsed = JSON.parse(trimmed) as {
       status?: unknown
@@ -112,6 +157,29 @@ function parseOrganizeToolPayload(text: string): {
   }
 }
 
+function parseTruncatedOrganizePayload(text: string): {
+  status: string
+  leafCount: number
+  topKeys: string[]
+  qualityOk: boolean | null
+} | null {
+  const status = text.match(/"status"\s*:\s*"([^"]*)"/)?.[1]
+  if (status == null) return null
+  const leaf = text.match(/"leaf_count"\s*:\s*(\d+)/)?.[1]
+  const treeStart = text.search(/"tree"\s*:\s*\{/)
+  const topKeys =
+    treeStart < 0
+      ? []
+      : [...text.slice(treeStart).matchAll(/"(0\d_[^"]+)"\s*:\s*\{/g)].map((match) => match[1]!)
+  const quality = text.match(/"quality"\s*:\s*\{[^}]*"ok"\s*:\s*(true|false)/)?.[1]
+  return {
+    status: status.toLowerCase(),
+    leafCount: leaf ? Number(leaf) : 0,
+    topKeys: [...new Set(topKeys)],
+    qualityOk: quality ? quality === 'true' : null,
+  }
+}
+
 function hasSuccessfulCadMutation(task: AgentTask): boolean {
   // Prefer batch/project tools (`build_and_execute_*`, `execute_*`, organize) over primitives.
   const mutate =
@@ -124,6 +192,72 @@ function hasSuccessfulCadMutation(task: AgentTask): boolean {
     if (!text || isErrorToolOutput(text) || isJsonFailedToolOutput(text)) return false
     return true
   })
+}
+
+function hasSuccessfulParsedFurnitureEvidence(
+  task: AgentTask,
+): { ok: true } | { ok: false; reason: string } {
+  const placeSteps = task.history.filter((step) => {
+    if (!isTaskToolStepRecord(step) || step.status !== 'completed') return false
+    return /place_parsed_furniture/i.test(parseTaskToolStepInput(step.input).toolName)
+  })
+  if (placeSteps.length === 0) {
+    return { ok: false, reason: '没有按已解析数据布置家具' }
+  }
+  let placed = 0
+  for (const step of placeSteps) {
+    const text = readStepOutputText(step.output).trim()
+    if (!text || isErrorToolOutput(text) || isJsonFailedToolOutput(text)) {
+      return { ok: false, reason: '家具布置失败' }
+    }
+    const placedMatch = text.match(/"placed_count"\s*:\s*(\d+)/)
+    const alreadyMatch = text.match(/"already_placed_count"\s*:\s*(\d+)/)
+    placed += Number(placedMatch?.[1] ?? 0) + Number(alreadyMatch?.[1] ?? 0)
+    if (!/"status"\s*:\s*"(success|partial)"/.test(text)) {
+      return { ok: false, reason: '家具布置没有返回成功' }
+    }
+  }
+  if (placed <= 0) {
+    return { ok: false, reason: '家具布置没有放入任何家具' }
+  }
+  const sceneChecked = task.history.some((step) => {
+    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
+    return /get_scene_info/i.test(parseTaskToolStepInput(step.input).toolName)
+  })
+  if (!sceneChecked) {
+    return { ok: false, reason: '家具布置后缺少场景验收' }
+  }
+  return { ok: true }
+}
+
+function hasSuccessfulWallContourFloorEvidence(
+  task: AgentTask,
+): { ok: true } | { ok: false; reason: string } {
+  const floorSteps = task.history.filter((step) => {
+    if (!isTaskToolStepRecord(step) || step.status !== 'completed') return false
+    const toolName = parseTaskToolStepInput(step.input).toolName
+    return /create_box|create_face|push_pull/i.test(toolName)
+  })
+  if (floorSteps.length === 0) {
+    return { ok: false, reason: '没有按墙的轮廓创建地面' }
+  }
+  for (const step of floorSteps) {
+    const text = readStepOutputText(step.output).trim()
+    if (!text || isErrorToolOutput(text) || isJsonFailedToolOutput(text)) {
+      return { ok: false, reason: '地面创建失败' }
+    }
+    if (!/entity_ids|entityID|entity_id/i.test(text)) {
+      return { ok: false, reason: '地面创建没有返回实体' }
+    }
+  }
+  const sceneChecked = task.history.some((step) => {
+    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
+    return /get_scene_info/i.test(parseTaskToolStepInput(step.input).toolName)
+  })
+  if (!sceneChecked) {
+    return { ok: false, reason: '地面创建后缺少场景验收' }
+  }
+  return { ok: true }
 }
 
 function hasSuccessfulOrganizeEvidence(task: AgentTask): { ok: true } | { ok: false; reason: string } {
@@ -145,10 +279,10 @@ function hasSuccessfulOrganizeEvidence(task: AgentTask): { ok: true } | { ok: fa
     if (!payload) continue
     if (/^(failed|error)$/i.test(payload.status)) continue
     if (payload.leafCount <= 0) continue
-    // Only-06_其他 with weak quality is not enough for “按类型分组” goals.
+    // Only-06_其他 is not enough for “按类型分组” goals.
     const onlyOther =
       payload.topKeys.length > 0 && payload.topKeys.every((key) => key.startsWith('06_'))
-    if (onlyOther && payload.qualityOk === false) {
+    if (onlyOther || payload.qualityOk === false) {
       continue
     }
     return { ok: true }
@@ -195,7 +329,7 @@ function readCoarseDesignModelShell(task: AgentTask): boolean {
     const path = join(root, 'design_model.json')
     if (!existsSync(path)) continue
     try {
-      const dm = JSON.parse(readFileSync(path, 'utf8')) as {
+      const dm = (readComposedDesignModel(path) ?? {}) as {
         walls?: Record<string, unknown>
         openings?: Record<string, unknown>
         spaces?: Record<string, { source?: { confidence?: unknown; assumptions?: unknown[] } }>
@@ -279,6 +413,205 @@ function historyUsedFloorplanImport(task: AgentTask): boolean {
   })
 }
 
+function readFloorplanParseJson(task: AgentTask): Record<string, unknown> | null {
+  const roots = new Set<string>()
+  try {
+    const resolved = resolveTaskToolWorkingDirectory(task)
+    if (resolved?.trim()) roots.add(resolved.trim())
+  } catch {
+    // ignore
+  }
+  if (task.workspaceRoot?.trim()) roots.add(task.workspaceRoot.trim())
+  for (const root of roots) {
+    for (const rel of ['scripts/su_phases/floorplan_parse.json', 'floorplan_parse.json']) {
+      const path = join(root, rel)
+      if (!existsSync(path)) continue
+      try {
+        const raw = JSON.parse(readFileSync(path, 'utf8')) as unknown
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          return raw as Record<string, unknown>
+        }
+      } catch {
+        continue
+      }
+    }
+  }
+  return null
+}
+
+function taskWorkspaceRoots(task: AgentTask): string[] {
+  const roots = new Set<string>()
+  try {
+    const resolved = resolveTaskToolWorkingDirectory(task)
+    if (resolved?.trim()) roots.add(resolved.trim())
+  } catch {
+    // ignore
+  }
+  if (task.workspaceRoot?.trim()) roots.add(task.workspaceRoot.trim())
+  return [...roots]
+}
+
+function readJsonFile(path: string): Record<string, unknown> | null {
+  if (!existsSync(path)) return null
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as unknown
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      return raw as Record<string, unknown>
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function readFirstJson(task: AgentTask, relatives: string[]): Record<string, unknown> | null {
+  for (const root of taskWorkspaceRoots(task)) {
+    for (const rel of relatives) {
+      const parsed = readJsonFile(join(root, rel))
+      if (parsed) return parsed
+    }
+  }
+  return null
+}
+
+function openingTypes(payload: Record<string, unknown> | null): string[] {
+  const openings = payload?.openings
+  if (!Array.isArray(openings)) return []
+  return openings
+    .map((item) => (item && typeof item === 'object' ? String((item as { type?: unknown }).type ?? '') : ''))
+    .filter(Boolean)
+}
+
+/** Parse-only completion requires confirmable geometry, not merely a written report. */
+export function floorplanParseConfirmableGap(
+  task: AgentTask,
+): { ok: true } | { ok: false; reason: string } {
+  const design = readComposedTaskDesign(task)
+  const interpretation = readFirstJson(task, [
+    'scripts/su_phases/source_interpretation.json',
+    'source_interpretation.json',
+  ])
+  if (!design && !interpretation) return { ok: true }
+
+  const qa = design?.metadata && typeof design.metadata === 'object'
+    ? (design.metadata as { geometry_qa?: { status?: unknown; passed?: unknown; blocker_count?: unknown } }).geometry_qa
+    : undefined
+  const qaFailed =
+    qa?.passed === false ||
+    /fail/i.test(String(qa?.status ?? '')) ||
+    historyHasImportQualityGap(task)
+  if (qaFailed) {
+    const blockers = Number(qa?.blocker_count ?? 0)
+    return {
+      ok: false,
+      reason:
+        blockers > 0
+          ? `平面图几何验收未通过，阻断 ${blockers} 项，需对照图纸复核并修正识别`
+          : '平面图几何验收未通过，需对照图纸复核并修正识别',
+    }
+  }
+
+  const pairing =
+    interpretation?.wall_face_pairing && typeof interpretation.wall_face_pairing === 'object'
+      ? (interpretation.wall_face_pairing as { door_swing_arc_count?: unknown })
+      : undefined
+  const swings = Number(pairing?.door_swing_arc_count ?? 0)
+  const doors = openingTypes(interpretation).filter((type) => type === 'door').length
+    || openingTypes(design).filter((type) => type === 'door').length
+  if (swings > 0 && doors === 0) {
+    return {
+      ok: false,
+      reason: `图纸有 ${swings} 条门开启弧，但识别结果没有门洞，需按图块、门扇和开启弧补全`,
+    }
+  }
+
+  if (design) {
+    const reviewGap = floorplanReviewGap(task)
+    if (reviewGap) return { ok: false, reason: reviewGap }
+  }
+
+  if (interpretation?.needs_vision === true && task.metadata?.floorplanVisionAttached !== true) {
+    return {
+      ok: false,
+      reason: '这张图纸需要视觉读图，当前还没有把图纸图像交给模型核对',
+    }
+  }
+  return { ok: true }
+}
+
+function readComposedTaskDesign(task: AgentTask): Record<string, unknown> | null {
+  for (const root of taskWorkspaceRoots(task)) {
+    const composed = readComposedDesignModel(join(root, 'design_model.json'))
+    if (composed) return composed
+  }
+  return null
+}
+
+function completedToolTexts(task: AgentTask, pattern: RegExp): string[] {
+  return task.history
+    .filter((step) => {
+      if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
+      return pattern.test(parseTaskToolStepInput(step.input).toolName)
+    })
+    .map((step) => readStepOutputText(step.output))
+}
+
+function floorplanReviewGap(task: AgentTask): string | null {
+  const reviews = completedToolTexts(task, /review_import_stages/i)
+  if (reviews.length === 0) return '导入后还没有调用 review_import_stages，解析数据不能确认'
+  const review = reviews[reviews.length - 1] ?? ''
+  if (/needs_review/i.test(review) || /"status"\s*:\s*"partial"/i.test(review)) {
+    return '导入复核仍为 needs_review，需继续对照图纸修正识别并重新导入'
+  }
+  const constraints = completedToolTexts(task, /validate_import_source_constraints/i)
+  if (constraints.length === 0) return '导入后还没有校验图纸源约束'
+  const constraint = constraints[constraints.length - 1] ?? ''
+  if (
+    /"status"\s*:\s*"(failed|error|needs_review)"/i.test(constraint) ||
+    /"failure_count"\s*:\s*[1-9]/i.test(constraint)
+  ) {
+    return '图纸源约束校验未通过，需继续修正识别'
+  }
+  return null
+}
+
+export function floorplanParseReviewNotes(task: AgentTask): string {
+  const lines: string[] = []
+  const gap = floorplanParseConfirmableGap(task)
+  lines.push(gap.ok ? '几何验收：当前磁盘结果可进入确认。' : `几何验收：${gap.reason}`)
+  const design = readComposedTaskDesign(task)
+  const qa =
+    design?.metadata && typeof design.metadata === 'object'
+      ? (design.metadata as { geometry_qa?: { blockers?: unknown } }).geometry_qa
+      : undefined
+  if (Array.isArray(qa?.blockers)) {
+    for (const blocker of qa.blockers.slice(0, 12)) {
+      if (!blocker || typeof blocker !== 'object') continue
+      const item = blocker as { relation?: unknown; wall_ids?: unknown; detail?: unknown }
+      lines.push(
+        `- ${String(item.relation ?? 'blocker')} ${Array.isArray(item.wall_ids) ? item.wall_ids.join('/') : ''} ${String(item.detail ?? '')}`.trim(),
+      )
+    }
+  }
+  for (const root of taskWorkspaceRoots(task)) {
+    for (const rel of [
+      'scripts/su_phases/floorplan_parse_report.md',
+      'scripts/su_phases/floorplan_wall_overlay.png',
+      'design_model_preview.svg',
+    ]) {
+      if (existsSync(join(root, rel))) lines.push(`产物：${rel}`)
+    }
+  }
+  lines.push('请对照叠加图、预览、识别报告和 SketchUp 技能清单核对墙、门、窗、房间和标注。')
+  return lines.join('\n')
+}
+
+function rasterInventoryBlocksCadModeling(task: AgentTask): boolean {
+  const payload = readFloorplanParseJson(task)
+  if (!payload) return false
+  return payload.needs_vision === true && payload.modeling_allowed === false
+}
+
 /** Coarse pipeline that admitted a fidelity gap must not count as recognition done. */
 function historyHasImportQualityGap(task: AgentTask): boolean {
   return task.history.some((step) => {
@@ -293,11 +626,14 @@ function historyHasImportQualityGap(task: AgentTask): boolean {
     const text = readStepOutputText(step.output)
     return (
       /imported_quality_gap/i.test(text) ||
+      /geometry_qa_failed/i.test(text) ||
       /openings_qa_failed/i.test(text) ||
       /furniture_clearance_failed/i.test(text) ||
       /visual_compare_failed/i.test(text) ||
       /executable_for_full_model["']?\s*:\s*false/i.test(text) ||
-      /quality_gap["']?\s*:\s*true/i.test(text)
+      /quality_gap["']?\s*:\s*true/i.test(text) ||
+      /modeling_allowed["']?\s*:\s*false/i.test(text) ||
+      /FALLBACK_TO_COARSE["']?\s*:\s*true/i.test(text)
     )
   })
 }
@@ -371,6 +707,14 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
     return hasSuccessfulOrganizeEvidence(task)
   }
 
+  if (looksLikeParsedFurniturePlacementGoal(goal)) {
+    return hasSuccessfulParsedFurnitureEvidence(task)
+  }
+
+  if (looksLikeWallContourFloorGoal(goal)) {
+    return hasSuccessfulWallContourFloorEvidence(task)
+  }
+
   if (looksLikeSketchUpFloorplanParseGoal(goal)) {
     if (historyHasImportQualityGap(task) && !hasFloorplanParseReportEvidence(task)) {
       return {
@@ -384,12 +728,34 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
       return parseEvidence
     }
     if (looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
-      return { ok: true }
+      return floorplanParseConfirmableGap(task)
     }
     // Parse + model goals still need a real mutation after recognition.
   }
 
   if (isSketchupOrCadGoal(goal) && !looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
+    const wantsExecute = /落模|execute_project_model|继续落模|确认.*落模/i.test(goal)
+    if (wantsExecute && !historyHasEffectiveExecute(task)) {
+      return {
+        ok: false,
+        reason: '落模未执行 execute_project_model，场景中不会写入墙体',
+      }
+    }
+    if (wantsExecute) {
+      const counts = readSceneEntityCounts(task)
+      if (counts && counts.groups === 0 && counts.faces === 0) {
+        return {
+          ok: false,
+          reason: '场景验收未看到落模墙体（群组/面均为 0），不能视为建模完成',
+        }
+      }
+      if (readComposedTaskDesign(task) && completedToolTexts(task, /review_model_against_import_source/i).length === 0) {
+        return {
+          ok: false,
+          reason: '落模后还没有对照导入源复核模型',
+        }
+      }
+    }
     if (!hasSuccessfulCadMutation(task)) {
       return {
         ok: false,
@@ -406,6 +772,13 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
         ok: false,
         reason:
           '平面图建模缺少矢量识别报告；仅 coarse 占位落模不能视为按图建模完成（需 floorplan_parse_report.md）',
+      }
+    }
+    if (looksLikeSketchUpCadGoal(goal) && rasterInventoryBlocksCadModeling(task)) {
+      return {
+        ok: false,
+        reason:
+          '光栅/手绘仅完成 OCR 盘点（modeling_allowed=false），须视觉读图补全墙段几何后才能视为按图建模完成',
       }
     }
     const hasSceneCheck = task.history.some((step) => {

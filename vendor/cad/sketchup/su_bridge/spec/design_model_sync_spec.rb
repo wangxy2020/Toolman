@@ -176,6 +176,29 @@ RSpec.describe SuBridge::DesignModelSync do
     end
   end
 
+  describe "#extract_components" do
+    it "collects model entities on managed layers without asking layers for entities" do
+      on_layer = double("Group", entityID: 11, name: "墙_001")
+      allow(on_layer).to receive(:layer).and_return(double("Layer", name: "Walls"))
+      allow(on_layer).to receive(:transformation).and_return(nil)
+      allow(on_layer).to receive(:bounds).and_return(
+        double("Bounds", center: [0, 0, 0], width: 100, depth: 100, height: 50)
+      )
+      [on_layer].each do |entity|
+        allow(entity).to receive(:is_a?) { |klass| klass == ::Sketchup::Group }
+      end
+      loose = double("Group", entityID: 12, name: "随手画的")
+      allow(loose).to receive(:layer).and_return(double("Layer", name: "Layer0"))
+      # A SketchUp 2024 layer double has no `entities`; touching it would raise.
+      layer = double("Layer2024", name: "Walls")
+      model = double("Model", entities: [on_layer, loose], layers: [layer])
+
+      components = sync.send(:extract_components, model)
+
+      expect(components.keys).to eq(["entity_11"])
+    end
+  end
+
   describe "#add_entity" do
     it "returns false when entity is nil" do
       expect(sync.add_entity(nil)).to be false

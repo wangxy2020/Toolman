@@ -101,6 +101,19 @@ RSpec.describe SuBridge::EntityManager do
       expect(deleted).to eq([])
       expect(wall).not_to be_erased
     end
+
+    it "erases a nested group" do
+      child = EntityManagerSpecEntity.new(entity_id: 202, layer: doors_layer)
+      wall = EntityManagerSpecEntity.new(entity_id: 201, layer: walls_layer)
+      wall.define_singleton_method(:entities) { [child] }
+      use_fake_model([wall])
+
+      deleted = described_class.delete(["202"])
+
+      expect(deleted).to eq(["202"])
+      expect(child).to be_erased
+      expect(wall).not_to be_erased
+    end
   end
 
   describe ".delete_all" do
@@ -173,4 +186,5 @@ RSpec.describe SuBridge::EntityManager do
       expect(regular).not_to be_erased
     end
   end
+
 end

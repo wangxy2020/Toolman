@@ -14,6 +14,10 @@ describe('task runtime limits', () => {
 
     budget.used.total = budget.maxTotalTokens
     expect(isTaskBudgetExhausted(budget)).toBe(true)
+
+    const local = createDefaultTaskTokenBudget('local')
+    local.used.total = local.maxTotalTokens
+    expect(isTaskBudgetExhausted(local)).toBe(false)
   })
 
   it('defines a retry delay so the executor does not busy-loop', () => {

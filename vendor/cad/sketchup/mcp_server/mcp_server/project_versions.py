@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from mcp_server.resources.design_model_domains import DOMAIN_FILES
+from mcp_server.resources.design_model_schema import load_design_model
 from mcp_server.resources.project_files import (
     assets_lock_path,
     design_rules_path,
@@ -47,6 +49,7 @@ def _version_root(project_path: Path, version_tag: str) -> Path:
 
 def version_source_files(project_path: Path) -> list[tuple[str, Path]]:
     """Return project truth files that should be copied into a version snapshot."""
+    root = Path(project_path)
     candidates = [
         ("design_model.json", find_design_model_path(project_path)),
         ("design_rules.json", design_rules_path(project_path)),
@@ -54,6 +57,8 @@ def version_source_files(project_path: Path) -> list[tuple[str, Path]]:
         ("component_library.json", project_component_library_path(project_path)),
         ("snapshots/manifest.json", snapshot_manifest_path(project_path)),
     ]
+    for filename in DOMAIN_FILES.values():
+        candidates.append((filename, root / filename))
     return [(relative_path, path) for relative_path, path in candidates if path.exists()]
 
 
@@ -61,6 +66,7 @@ def comparable_version_files() -> list[str]:
     """Return project truth files included in version comparison."""
     return [
         "design_model.json",
+        *DOMAIN_FILES.values(),
         "design_rules.json",
         "assets.lock.json",
         "component_library.json",
@@ -319,8 +325,12 @@ def compare_project_versions(
             changed_files.append(relative_path)
             continue
 
-        base_data, base_errors = _load_json_file(base_path)
-        head_data, head_errors = _load_json_file(head_path)
+        if relative_path == "design_model.json":
+            base_data, base_errors = load_design_model(str(base_path))
+            head_data, head_errors = load_design_model(str(head_path))
+        else:
+            base_data, base_errors = _load_json_file(base_path)
+            head_data, head_errors = _load_json_file(head_path)
         if base_errors or head_errors or base_data is None or head_data is None:
             file_errors = base_errors + head_errors
             files[relative_path] = {"status": "error", "errors": file_errors}
@@ -376,6 +386,7 @@ def restore_project_version(
         if isinstance(path, str)
     ]
     restored_files: list[str] = []
+    snapshot_files = set(files)
     for relative_path in files:
         source_path = version_path / relative_path
         if not source_path.exists():
@@ -384,6 +395,12 @@ def restore_project_version(
         target_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_path, target_path)
         restored_files.append(relative_path)
+    for filename in DOMAIN_FILES.values():
+        if filename in snapshot_files:
+            continue
+        leftover = root / filename
+        if leftover.exists():
+            leftover.unlink()
 
     return {
         "project_path": str(root),

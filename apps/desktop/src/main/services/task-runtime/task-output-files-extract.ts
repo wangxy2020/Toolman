@@ -1,6 +1,6 @@
 import { parseToolArgsJsonLenient } from '@toolman/shared'
 
-export const OUTPUT_FILE_PATTERN = /\.(xlsx|xls|csv|docx|doc|pdf|md|txt)$/i
+export const OUTPUT_FILE_PATTERN = /\.(xlsx|xls|csv|docx|doc|pdf|md|txt|png|jpe?g|webp|svg)$/i
 
 const FS_WRITE_OUTPUT_RE = /已写入文件:\s*(.+)\s*$/m
 const FS_EDIT_OUTPUT_RE = /已(?:更新|追加内容到)文件:\s*(.+)\s*$/m
@@ -113,7 +113,7 @@ export function extractOutputPathFromBashArgs(argsJson: string): string | null {
 export function extractPathsFromBashOutput(output: string): string[] {
   const paths = new Set<string>()
   for (const line of output.split('\n')) {
-    for (const match of line.matchAll(/([^\s`'"，,；;]+\.(?:xlsx?|csv|docx?|pdf|txt|md))/gi)) {
+    for (const match of line.matchAll(/([^\s`'"，,；;]+\.(?:xlsx?|csv|docx?|pdf|txt|md|png|jpe?g|webp|svg))/gi)) {
       const candidate = match[1]?.trim()
       if (candidate) paths.add(candidate)
     }
@@ -127,7 +127,7 @@ export function extractFileCandidatesFromText(text: string): string[] {
   if (!trimmed) return []
 
   const patterns = [
-    /[`'"]?([^\s`'"，,。]+\.(?:xlsx?|csv|docx?|pdf|txt|md))[`'"]?/gi,
+    /[`'"]?([^\s`'"，,。]+\.(?:xlsx?|csv|docx?|pdf|txt|md|png|jpe?g|webp|svg))[`'"]?/gi,
     /(?:写入|保存|保存位置|生成|导出|创建了|输出到|written to|saved to|created)[：:\s]+[`'"]?([^\s`'"，,。]+)/gi,
     /(?:保存位置|路径)[：:\s]+([^\s`'"，,。]+)/gi,
   ]

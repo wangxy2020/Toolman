@@ -4,6 +4,8 @@ export {
   looksLikeSketchUpCadGoal,
   looksLikeSketchUpContinueExecuteGoal,
   looksLikeSketchUpFloorplanParseGoal,
+  looksLikeParsedFurniturePlacementGoal,
+  looksLikeWallContourFloorGoal,
   looksLikeSketchUpFloorplanParseOnlyGoal,
   looksLikeSketchUpGoal,
   looksLikeSketchUpInteriorFitOutGoal,

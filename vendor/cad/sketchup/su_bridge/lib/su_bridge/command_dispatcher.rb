@@ -10,7 +10,7 @@ module SuBridge
   class CommandDispatcher
     # Operations that modify entity geometry and should trigger sync
     ENTITY_MODIFYING_OPERATIONS = Set.new(%w[
-      create_face create_box create_wall create_group
+      create_face create_line push_pull create_box create_wall create_group
       create_wall_with_openings
       create_door create_window create_stairs
       move_entity rotate_entity scale_entity
@@ -19,7 +19,7 @@ module SuBridge
     ]).freeze
 
     TRANSACTIONAL_OPERATIONS = Set.new(%w[
-      create_face create_box create_wall create_group
+      create_face create_line push_pull create_box create_wall create_group
       create_wall_with_openings
       create_door create_window create_stairs
       delete_entity set_material apply_material apply_style
@@ -30,6 +30,8 @@ module SuBridge
 
     OPERATION_HANDLERS = {
       "create_face" => :handle_create_face,
+      "create_line" => :handle_create_line,
+      "push_pull" => :handle_push_pull,
       "create_box" => :handle_create_box,
       "create_wall" => :handle_create_wall,
       "create_wall_with_openings" => :handle_create_wall_with_openings,
@@ -225,9 +227,14 @@ module SuBridge
       end
 
       if sync_once && last_modifying_type
-        # One immediate write after the whole batch (not debounced).
-        sync = SuBridge.design_sync
-        sync.sync_to_file! if sync
+        # The model edits are already committed; a sync problem is logged, not
+        # reported as a failed batch (which would hide edits that did happen).
+        begin
+          sync = SuBridge.design_sync
+          sync.sync_to_file! if sync
+        rescue => sync_error
+          puts "[SuBridge] Batch design sync failed: #{sync_error.message}"
+        end
       end
 
       elapsed_ms = ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - start_time) * 1000).round
@@ -336,6 +343,41 @@ module SuBridge
       {
         entity_ids: [face.entityID.to_s],
         spatial_delta: SuBridge::Entities::FaceBuilder.spatial_delta(face),
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
+    end
+
+    def handle_create_line(payload)
+      points = payload["points"] || payload["vertices"]
+      raise ::SuBridge::UndoManager::ValidationError, "points required" unless points
+
+      drawn = SuBridge::Entities::FaceBuilder.create_line(points, payload)
+      group = drawn[:group]
+      {
+        entity_ids: [group.entityID.to_s],
+        spatial_delta: SuBridge::Entities::FaceBuilder.spatial_delta(group),
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
+    end
+
+    def handle_push_pull(payload)
+      entity_ids = payload["entity_ids"]
+      entity_ids = [payload["entity_id"]] if (!entity_ids || entity_ids.empty?) && payload["entity_id"]
+      distance = payload["distance"]
+      raise ::SuBridge::UndoManager::ValidationError, "entity_ids required" unless entity_ids && !entity_ids.empty?
+      raise ::SuBridge::UndoManager::ValidationError, "distance required" unless distance
+
+      entity_id = entity_ids.first.to_s
+      entity = SuBridge::EntityManager.model_entities.find { |item| item.entityID.to_s == entity_id }
+      raise ::SuBridge::UndoManager::ValidationError, "entity not found" unless entity
+
+      face = SuBridge::Entities::FaceBuilder.push_pull(entity, distance)
+      host = entity.respond_to?(:bounds) ? entity : face
+      {
+        entity_ids: [entity.entityID.to_s],
+        spatial_delta: SuBridge::Entities::FaceBuilder.spatial_delta(host),
         model_revision: 1,
         elapsed_ms: 0,
       }

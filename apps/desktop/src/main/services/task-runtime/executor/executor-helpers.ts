@@ -1,3 +1,5 @@
+import { isAbsolute, resolve } from 'node:path'
+
 import {
   TASK_RETRY_DELAY_MS,
   isTaskToolStepRecord,
@@ -129,16 +131,33 @@ export async function executeToolStep(
       ? (payload.toolName.split('__').pop() ?? payload.toolName)
       : payload.toolName
     if (
-      /^(list_project_components|organize_project_entities|execute_project_model|import_source_pipeline|import_floorplan_to_model|init_design_project|get_project_state|plan_project_execution|prepare_import_source|register_import_source|extract_floorplan_source|review_import_stages|build_and_execute_rectangular_space|set_project_space|plan_bathroom|execute_bathroom_plan|save_sketchup_model)$/i.test(
+      /^(list_project_components|organize_project_entities|execute_project_model|import_source_pipeline|import_floorplan_to_model|init_design_project|get_project_state|plan_project_execution|prepare_import_source|register_import_source|extract_floorplan_source|review_import_stages|build_and_execute_rectangular_space|set_project_space|plan_bathroom|execute_bathroom_plan|save_sketchup_model|place_parsed_furniture)$/i.test(
         short,
       )
     ) {
       try {
         const args = JSON.parse(argsJson || '{}') as Record<string, unknown>
-        if (typeof args.project_path !== 'string' || !String(args.project_path).trim()) {
-          args.project_path = resolveTaskToolWorkingDirectory(task) || '.'
+        const taskProjectRoot = resolveTaskToolWorkingDirectory(runningTask) || '.'
+        if (/^import_floorplan_to_model$/i.test(short)) {
+          // This import consumes files emitted by the parser in the task's
+          // captured workspace. Never let a stale plan's "." resolve against
+          // the MCP server's own checkout directory.
+          args.project_path = taskProjectRoot
+          for (const key of ['source_path', 'source_interpretation_path']) {
+            const value = args[key]
+            if (typeof value === 'string' && value.trim() && !isAbsolute(value.trim())) {
+              args[key] = resolve(taskProjectRoot, value.trim())
+            }
+          }
+        } else if (
+          typeof args.project_path !== 'string' ||
+          !String(args.project_path).trim() ||
+          String(args.project_path).trim() === '.'
+        ) {
+          args.project_path = taskProjectRoot
           argsJson = JSON.stringify(args)
         }
+        argsJson = JSON.stringify(args)
       } catch {
         argsJson = JSON.stringify({
           project_path: resolveTaskToolWorkingDirectory(task) || '.',
@@ -222,6 +241,9 @@ export function finalizeExecutorCompletion(task: AgentTask): AgentTask {
         ? String((reflection as { reason: string }).reason)
         : '阶段验收未通过',
     )
+  }
+  if ((verdict === 'continue' || verdict === 'replan') && !softComplete) {
+    return updateAgentTaskRecord(task.id, { status: 'pending' })
   }
   return completeTask(task)
 }

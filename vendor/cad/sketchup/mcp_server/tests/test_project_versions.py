@@ -12,6 +12,7 @@ from mcp_server.project_versions import (
     restore_project_version,
     save_project_version,
 )
+from design_model_io import read_saved_design_model
 
 
 def test_save_project_version_copies_truth_files(tmp_path):
@@ -59,7 +60,7 @@ def test_compare_project_versions_reports_structured_changes(tmp_path):
     init_project(tmp_path, template="bathroom")
     save_project_version(tmp_path, version_tag="draft_1")
     design_model_path = tmp_path / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     design_model["components"]["toilet_001"]["rotation"] = 90
     design_model["components"].pop("mirror_001")
     design_model_path.write_text(
@@ -85,7 +86,7 @@ def test_compare_project_version_to_current_truth(tmp_path):
     init_project(tmp_path, project_name="Original", template="bathroom")
     save_project_version(tmp_path, version_tag="draft_1")
     design_model_path = tmp_path / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     design_model["project_name"] = "Current"
     design_model_path.write_text(
         json.dumps(design_model, ensure_ascii=False, indent=2) + "\n",
@@ -116,7 +117,7 @@ def test_restore_project_version_replaces_current_truth(tmp_path):
     init_project(tmp_path, project_name="Original", template="bathroom")
     save_project_version(tmp_path, version_tag="draft_1")
     design_model_path = tmp_path / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     design_model["project_name"] = "Changed"
     design_model_path.write_text(json.dumps(design_model), encoding="utf-8")
 
@@ -125,7 +126,7 @@ def test_restore_project_version_replaces_current_truth(tmp_path):
         version_tag="draft_1",
         overwrite_current=True,
     )
-    restored = json.loads(design_model_path.read_text(encoding="utf-8"))
+    restored = read_saved_design_model(design_model_path)
 
     assert "design_model.json" in result["restored_files"]
     assert restored["project_name"] == "Original"

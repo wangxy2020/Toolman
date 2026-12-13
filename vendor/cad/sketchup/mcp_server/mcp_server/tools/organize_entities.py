@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -39,6 +39,8 @@ LAYER_L1_ZH: dict[str, str] = {
     "Materials": "06_其他",
     "Other": "06_其他",
     "Layer0": "06_其他",
+    "Floors": "01_结构",
+    "地面": "01_结构",
 }
 
 KIND_L2_ZH: dict[str, str] = {
@@ -108,6 +110,57 @@ WALL_PIECE_SUFFIXES: frozenset[str] = frozenset(
     }
 )
 
+# Wall pieces above, below, or beside an opening. The names contain 门/窗,
+# but the solid is the wall, not a door or window leaf.
+OPENING_WALL_SUFFIXES: frozenset[str] = frozenset(
+    {
+        "过梁",
+        "窗台",
+        "门槛",
+    }
+)
+
+# Subfolders created by organize. A re-run must flatten these too, otherwise
+# the folder group itself is classified and its contents stay in the wrong place.
+ORGANIZE_BUCKET_NAMES: frozenset[str] = frozenset(
+    {
+        "门",
+        "窗",
+        "组件",
+        "墙体",
+        "wall",
+        "cabinet",
+        "furniture",
+        "table",
+        "sofa",
+        "bed",
+        "chair",
+        "appliance",
+        "fixture",
+    }
+)
+
+# Design-model type codes. These describe a record; they are not Outliner folder names.
+ENGLISH_TYPE_FOLDERS: frozenset[str] = frozenset(
+    {
+        "wall",
+        "cabinet",
+        "furniture",
+        "table",
+        "sofa",
+        "bed",
+        "chair",
+        "appliance",
+        "fixture",
+        "component",
+        "group",
+        "door",
+        "window",
+        "opening",
+        "lighting",
+    }
+)
+
 
 @dataclass
 class OrgLeaf:
@@ -145,6 +198,10 @@ def parse_assembly_parts(name: str) -> tuple[str, str] | None:
     Returns None when the name is not an assembly/part pair.
     """
     text = str(name or "").strip()
+    # Procedural placeholders use definition names like TM_#187990_13ca.
+    # Those are not door/window assembly parts.
+    if text.startswith("TM_#"):
+        return None
     if "_" not in text:
         return None
     parent, part = text.rsplit("_", 1)
@@ -156,10 +213,39 @@ def parse_assembly_parts(name: str) -> tuple[str, str] | None:
         return None
     if part in ASSEMBLY_PART_SUFFIXES:
         return parent, part
-    # Short alphanumeric part tags: 框L / L / R / A1
-    if len(part) <= 4 and parent.count("_") >= 1:
+    # Short alphanumeric part tags: 框L / L / R / A1.
+    # A numeric space id such as 地面_space_002 is a floor name, not an assembly part.
+    if len(part) <= 4 and parent.count("_") >= 1 and _looks_like_opening_assembly(parent):
         return parent, part
     return None
+
+
+def _looks_like_opening_assembly(name: str) -> bool:
+    text = str(name or "").strip()
+    lowered = text.lower()
+    if "门" in text or "窗" in text or "door" in lowered or "window" in lowered:
+        return True
+    if len(text) > 1 and text[0] in "DdWw" and (text[1].isdigit() or text[1] in "._"):
+        return True
+    return False
+
+
+def _looks_like_floor(*, name: str, type_name: str, layer: str) -> bool:
+    if layer in {"Floors", "地面", "地坪", "楼板"}:
+        return True
+    blob = f"{name} {type_name}"
+    return any(token in blob for token in ("地面", "地坪", "楼板"))
+
+
+def component_role(name: str) -> str:
+    """Role is the trailing segment. A leading 门/窗 is the host, not the category.
+
+    ``门_001_过梁`` and ``墙_门_001_过梁`` are both lintels. ``窗_002_窗台`` is a sill.
+    """
+    text = str(name or "").strip()
+    if "_" not in text:
+        return text
+    return text.rsplit("_", 1)[-1].strip()
 
 
 def _looks_like_wall_piece(
@@ -171,7 +257,18 @@ def _looks_like_wall_piece(
 ) -> bool:
     """True when the leaf is a wall/structure piece, not a door/window assembly."""
     lowered = name.lower()
-    # Hosted door/window parts (门槛/窗台/过梁) stay with 门窗 even on Walls layer.
+    role = component_role(name)
+    type_role = component_role(type_name)
+    # Trailing role decides. The prefix may be 门, 窗, or 墙.
+    if role in OPENING_WALL_SUFFIXES or role in WALL_PIECE_SUFFIXES:
+        return True
+    if type_role in OPENING_WALL_SUFFIXES or type_role in WALL_PIECE_SUFFIXES:
+        return True
+    if "梁下洞口" in name or name.startswith("墙_"):
+        return True
+    # Door and window leaves stay with 门窗. Their host prefix alone does not.
+    if role in ASSEMBLY_PART_SUFFIXES and role not in OPENING_WALL_SUFFIXES:
+        return False
     if (
         "门" in name
         or "窗" in name
@@ -184,9 +281,6 @@ def _looks_like_wall_piece(
     if layer in {"Walls", "墙", "结构"}:
         return True
     blob = f"{name} {type_name}"
-    if any(blob.endswith(f"_{suffix}") or blob.endswith(suffix) for suffix in WALL_PIECE_SUFFIXES):
-        return True
-    # 「南墙」「Room_东墙」等
     if "墙" in blob:
         return True
     return False
@@ -234,6 +328,32 @@ def _infer_category(kind: str, layer: str, type_name: str) -> str:
     lowered = blob.lower()
     if kind in {"wall", "space"}:
         return "structure"
+    if layer in {"Floors", "地面", "地坪", "楼板"} or any(
+        token in blob for token in ("地面", "地坪", "楼板")
+    ):
+        return "structure"
+    furniture_blob = f"{blob} {type_name}"
+    furniture_tokens = (
+        "sofa",
+        "table",
+        "chair",
+        "bed",
+        "柜",
+        "沙发",
+        "桌",
+        "椅",
+        "床",
+        "几",
+        "家具",
+        "furniture",
+        "冰箱",
+        "投影",
+        "水盆",
+        "消毒",
+    )
+    # 「双开门 冰箱」contains 门, but the object is furniture.
+    if layer == "Furniture" or any(token in furniture_blob for token in furniture_tokens):
+        return "furniture"
     if kind == "opening" or layer in {"Doors", "Windows"}:
         return "opening"
     if any(token in blob for token in ("门", "窗", "door", "window")) or layer in {
@@ -244,24 +364,6 @@ def _infer_category(kind: str, layer: str, type_name: str) -> str:
         return "opening"
     if kind == "lighting" or layer == "Lighting" or "light" in lowered or "灯" in blob:
         return "lighting"
-    if layer == "Furniture" or any(
-        token in blob
-        for token in (
-            "sofa",
-            "table",
-            "chair",
-            "bed",
-            "柜",
-            "沙发",
-            "桌",
-            "椅",
-            "床",
-            "几",
-            "家具",
-            "furniture",
-        )
-    ):
-        return "furniture"
     if layer == "Fixtures" or any(
         token in blob
         for token in (
@@ -284,6 +386,18 @@ def _infer_category(kind: str, layer: str, type_name: str) -> str:
     if any(token in blob for token in ("装饰", "饰面", "踢脚", "窗帘", "画")):
         return "decor"
     return "other"
+
+
+def _chinese_subtype(value: str | None, *, name: str) -> str:
+    """Outliner subfolders use Chinese names. English type codes and TM_ ids are not folders."""
+    text = str(value or "").strip()
+    if not text or text == name or _is_generic_path_segment(text):
+        return ""
+    if text.startswith("TM_#") or text.lower() in ENGLISH_TYPE_FOLDERS:
+        return ""
+    if not any("\u4e00" <= char <= "\u9fff" for char in text):
+        return ""
+    return _clean_label(text, "")
 
 
 def _is_generic_path_segment(value: str) -> bool:
@@ -317,10 +431,18 @@ def classify_path(
     (e.g. 02_门窗 / 门 / D2_主卧门). Never insert a useless middle「群组/组件」folder.
     """
     depth = max(1, min(int(max_depth), MAX_GROUP_DEPTH))
-    wall_piece = _looks_like_wall_piece(
+    floor_piece = _looks_like_floor(name=name, type_name=type_name, layer=layer)
+    wall_piece = (not floor_piece) and _looks_like_wall_piece(
         kind=kind, name=name, type_name=type_name, layer=layer
     )
-    assembly = None if wall_piece else (parse_assembly_parts(name) or parse_assembly_parts(type_name))
+    assembly = None if wall_piece or floor_piece else parse_assembly_parts(name)
+    if (
+        assembly is None
+        and not wall_piece
+        and not floor_piece
+        and not str(type_name or "").startswith("TM_#")
+    ):
+        assembly = parse_assembly_parts(type_name)
     if assembly:
         assembly_name, _part = assembly
         family = assembly_family_label(assembly_name, name)
@@ -340,7 +462,7 @@ def classify_path(
 
     cat = (
         "structure"
-        if wall_piece
+        if wall_piece or floor_piece
         else (category or _infer_category(kind, layer, type_name or name)).lower()
     )
     layer_label = _clean_label(layer or "Other", "Other")
@@ -351,12 +473,8 @@ def classify_path(
         path = (l1, l2) if l2 != l1 else (l1,)
     elif scheme == "by_layer":
         l1 = LAYER_L1_ZH.get(layer_label, LAYER_L1_ZH.get(layer, "06_其他"))
-        raw_l2 = str(subcategory or type_name or "").strip()
-        if raw_l2 and not _is_generic_path_segment(raw_l2) and raw_l2 != name:
-            l2 = _clean_label(raw_l2, "")
-            path = (l1, l2) if l2 and l2 != l1 else (l1,)
-        else:
-            path = (l1,)
+        l2 = _chinese_subtype(subcategory, name=name)
+        path = (l1, l2) if l2 and l2 != l1 else (l1,)
     else:
         # Openings: usually 02_门窗 / 门|窗（二级）；部件装配才到三级
         if kind == "opening" or cat == "opening":
@@ -371,23 +489,13 @@ def classify_path(
             path = (CATEGORY_L1_ZH["opening"], family)
         else:
             l1 = CATEGORY_L1_ZH.get(cat, "06_其他")
-            # Prefer meaningful subtype; never KIND_L2「群组/组件」as a folder.
-            raw_l2 = str(subcategory or "").strip()
-            if not raw_l2:
-                candidate = str(type_name or "").strip()
-                # Skip if candidate is just the entity/instance name or a kind label.
-                if (
-                    candidate
-                    and candidate != name
-                    and candidate != KIND_L2_ZH.get(kind, "")
-                    and not _is_generic_path_segment(candidate)
-                ):
-                    raw_l2 = candidate
-            if raw_l2 and not _is_generic_path_segment(raw_l2):
-                l2 = _clean_label(raw_l2, "")
-                path = (l1, l2) if l2 and l2 != l1 else (l1,)
-            else:
+            # Structure and furniture stay in one category folder.
+            # English type codes (cabinet, furniture, wall) are not subfolders.
+            if cat in {"structure", "furniture", "wall", "space"}:
                 path = (l1,)
+            else:
+                l2 = _chinese_subtype(subcategory, name=name)
+                path = (l1, l2) if l2 and l2 != l1 else (l1,)
 
     # Drop trailing duplicates while preserving order
     compact = []
@@ -539,7 +647,7 @@ def collect_leaves_from_scene_entities(
             name=name,
             type_name=type_name,
             layer=layer,
-            category=_infer_category(kind, layer, type_name or name),
+            category=_infer_category(kind, layer, f"{name} {type_name}".strip()),
             subcategory=None,
             space_id=None,
             scheme=scheme,
@@ -571,11 +679,32 @@ def assess_organization_quality(leaves: list[OrgLeaf]) -> dict[str, Any]:
         for leaf in leaves
         if _is_placeholder_name(leaf.label) or leaf.label == leaf.entity_id
     )
+    misfiled: list[str] = []
+    for leaf in leaves:
+        label = leaf.label.strip()
+        top = str(leaf.path[0]) if leaf.path else ""
+        role = component_role(label)
+        if label in ORGANIZE_BUCKET_NAMES or label.lower() in ENGLISH_TYPE_FOLDERS:
+            misfiled.append(label)
+        elif role in OPENING_WALL_SUFFIXES and not top.startswith("01_"):
+            misfiled.append(label)
+        elif label.startswith(("门_", "窗_")) and top.startswith("06_"):
+            misfiled.append(label)
+        elif (
+            not top.startswith("03_")
+            and _infer_category("group", "", label) == "furniture"
+        ):
+            misfiled.append(label)
+        elif _looks_like_floor(name=label, type_name=label, layer="") and not top.startswith("01_"):
+            misfiled.append(label)
     other_ratio = other / total
     weak_ratio = weak / total
-    ok = other_ratio < 0.85 and weak_ratio < 0.9
+    ok = other_ratio < 0.85 and weak_ratio < 0.9 and not misfiled
     reason = ""
-    if not ok:
+    if misfiled:
+        shown = "、".join(misfiled[:8])
+        reason = f"分组归属不对：{shown}。门窗上下的墙段和地面应在结构，家具不应留在其他群组。"
+    elif not ok:
         reason = (
             "分类信号不足：多数实体落入「06_其他」，或场景查询未读到原有组件名。"
             "organize 不会改写组件原名，只会创建 Outliner 文件夹。"
@@ -585,6 +714,7 @@ def assess_organization_quality(leaves: list[OrgLeaf]) -> dict[str, Any]:
         "reason": reason,
         "other_ratio": other_ratio,
         "weak_label_ratio": weak_ratio,
+        "misfiled": misfiled,
         "total": total,
     }
 
@@ -797,6 +927,7 @@ def build_organization_plan(
             if not leaves and scene_leaves:
                 leaves = scene_leaves
 
+    leaves = collapse_single_leaf_folders(leaves)
     batches = resolve_organization_batches(leaves)
     return OrganizationPlan(
         leaves=leaves,
@@ -806,6 +937,46 @@ def build_organization_plan(
         max_depth=max_depth,
         batches=batches,
     )
+
+
+def collapse_single_leaf_folders(leaves: list[OrgLeaf]) -> list[OrgLeaf]:
+    """A sub-folder holding just one entity only wraps it; file the entity in the parent.
+
+    Top-level category folders (01_…06_) are kept even for one entity.
+    """
+    counts: dict[tuple[str, ...], int] = defaultdict(int)
+    for leaf in leaves:
+        for depth in range(1, len(leaf.path) + 1):
+            counts[leaf.path[:depth]] += 1
+    collapsed: list[OrgLeaf] = []
+    for leaf in leaves:
+        path = leaf.path
+        while len(path) > 1 and counts[path] == 1:
+            path = path[:-1]
+        collapsed.append(leaf if path == leaf.path else replace(leaf, path=path))
+    return collapsed
+
+
+def _undo_created_groups(group_ids: list[str], execute_fn) -> dict[str, Any]:
+    """Explode groups created by a failed organize, innermost first, so the scene is as before."""
+    restored, failed = 0, []
+    for group_id in group_ids:
+        result = execute_fn(
+            [
+                {
+                    "operation_id": f"organize_undo_{group_id}",
+                    "operation_type": "explode_group",
+                    "payload": {"entity_ids": [group_id]},
+                    "rollback_on_failure": True,
+                }
+            ],
+            stop_on_error=False,
+        )
+        if result.get("status") == "success":
+            restored += 1
+        else:
+            failed.append(group_id)
+    return {"restored": restored, "failed": failed}
 
 
 def _entities_from_query_result(result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -830,7 +1001,7 @@ ORGANIZE_FOLDER_PREFIXES: tuple[str, ...] = (
 
 def _is_organize_folder_name(name: str) -> bool:
     text = str(name or "").strip()
-    return text.startswith(ORGANIZE_FOLDER_PREFIXES)
+    return text.startswith(ORGANIZE_FOLDER_PREFIXES) or text in ORGANIZE_BUCKET_NAMES
 
 
 def query_scene_entities_for_organize(
@@ -858,6 +1029,62 @@ def query_scene_entities_for_organize(
         )
         entities.extend(_entities_from_query_result(result))
     return entities
+
+
+def explode_assembly_wrappers(*, execute_fn=execute_bridge_operations) -> dict[str, Any]:
+    """Explode leftover groups that only wrap one door/window assembly.
+
+    A failed organize can leave 「窗_001」 groups whose children are 「窗_001_窗台」.
+    Those children are no longer top-level, so the next create_group cannot see them.
+    """
+    top = query_scene_entities_for_organize(execute_fn=execute_fn, recursive=False)
+    nested = query_scene_entities_for_organize(execute_fn=execute_fn, recursive=True)
+    top_ids = {
+        str(row.get("entityID") or row.get("entity_id") or "").strip()
+        for row in top
+        if isinstance(row, dict)
+    }
+    nested_names = [
+        str(row.get("name") or "").strip()
+        for row in nested
+        if isinstance(row, dict)
+        and str(row.get("entityID") or row.get("entity_id") or "").strip() not in top_ids
+    ]
+    wrapper_ids: list[str] = []
+    for row in top:
+        if not isinstance(row, dict) or str(row.get("type") or "").lower() != "group":
+            continue
+        name = str(row.get("name") or "").strip()
+        entity_id = str(row.get("entityID") or row.get("entity_id") or "").strip()
+        if not name or not entity_id or _is_organize_folder_name(name):
+            continue
+        if entity_id not in wrapper_ids and any(
+            child == name or child.startswith(f"{name}_") for child in nested_names
+        ):
+            wrapper_ids.append(entity_id)
+    if not wrapper_ids:
+        return {"status": "success", "exploded_ids": []}
+    result = execute_fn(
+        [
+            {
+                "operation_id": "explode_assembly_wrappers",
+                "operation_type": "explode_group",
+                "payload": {"entity_ids": wrapper_ids},
+                "rollback_on_failure": True,
+            }
+        ],
+        stop_on_error=True,
+    )
+    if result.get("status") != "success":
+        error = result.get("error")
+        detail = error.get("message") if isinstance(error, dict) else error
+        return {
+            "status": "failed",
+            "error": f"Failed to explode leftover assembly wrappers: {detail or 'unknown error'}",
+            "exploded_ids": wrapper_ids,
+            "bridge": result,
+        }
+    return {"status": "success", "exploded_ids": wrapper_ids}
 
 
 def explode_organize_folders(
@@ -900,9 +1127,31 @@ def explode_organize_folders(
             stop_on_error=True,
         )
         if result.get("status") != "success":
+            remaining = [
+                str(row.get("entityID") or row.get("entity_id") or "").strip()
+                for row in query_scene_entities_for_organize(
+                    execute_fn=execute_fn,
+                    recursive=False,
+                )
+                if isinstance(row, dict)
+                and str(row.get("type") or "").lower() == "group"
+                and _is_organize_folder_name(str(row.get("name") or ""))
+            ]
+            remaining = [eid for eid in remaining if eid]
+            if not remaining:
+                break
+            detail = ""
+            error = result.get("error")
+            if isinstance(error, dict):
+                detail = str(error.get("message") or "")
+            elif isinstance(error, str):
+                detail = error
+            message = "Failed to explode prior organize folders"
+            if detail:
+                message = f"{message}: {detail}"
             return {
                 "status": "failed",
-                "error": "Failed to explode prior organize folders",
+                "error": message,
                 "bridge": result,
                 "exploded_ids": exploded_ids,
                 "rounds": rounds,
@@ -936,13 +1185,18 @@ def organize_project_entities(
     design_model_path = find_design_model_path(project_path)
     design_model, errors = load_design_model(str(design_model_path))
     scene_only = False
+    design_load_errors: list[str] = []
+    # An existing model is grouped from the live scene. A design-file field that
+    # fails validation must not stop that. The file stays untouched so a failed
+    # load cannot wipe architecture, furniture, or elevation files.
     if errors or design_model is None:
         if not use_scene_fallback:
             return {
                 "status": "failed",
                 "error": f"Invalid design model: {'; '.join(errors)}",
+                "design_model_errors": errors,
             }
-        # Live SketchUp model without design_model.json — organize from scene query.
+        design_load_errors = list(errors)
         design_model = {
             "version": "1.0",
             "project_name": Path(project_path).name or "scene",
@@ -975,6 +1229,20 @@ def organize_project_entities(
                     "error": explode_result.get("error")
                     or "Failed to flatten prior Outliner folders before re-organize.",
                     "explode": explode_result,
+                }
+            wrapper_result = explode_assembly_wrappers(execute_fn=execute_fn)
+            if wrapper_result.get("status") == "failed":
+                return {
+                    "status": "failed",
+                    "error": wrapper_result.get("error")
+                    or "Failed to flatten leftover door/window wrappers before re-organize.",
+                    "explode": explode_result,
+                    "wrappers": wrapper_result,
+                }
+            if wrapper_result.get("exploded_ids"):
+                explode_result = {
+                    **explode_result,
+                    "wrapper_ids": wrapper_result.get("exploded_ids"),
                 }
         except Exception as exc:
             return {
@@ -1055,12 +1323,50 @@ def organize_project_entities(
     if dry_run:
         return {"status": "dry_run", **preview}
 
+    if not quality.get("ok"):
+        return {
+            "status": "failed",
+            "error": quality.get("reason") or "分组计划把组件放进了错误的群组，未改动场景。",
+            **preview,
+        }
+
     group_ids_by_path: dict[str, str] = {}
+    created_group_ids: list[str] = []
     all_results: list[dict[str, Any]] = []
     executed = 0
 
     for batch in plan.batches:
         runnable = rewrite_batch_ids(batch, group_ids_by_path)
+        missing: list[str] = []
+        if scene_entities is not None:
+            live_ids = {
+                str(row.get("entityID") or row.get("entity_id") or "").strip()
+                for row in query_scene_entities_for_organize(execute_fn=execute_fn, recursive=False)
+                if isinstance(row, dict)
+            }
+            missing = [
+                str(eid)
+                for op in runnable
+                for eid in (op.get("payload") or {}).get("entity_ids") or []
+                if str(eid) not in live_ids
+            ]
+        if missing:
+            message = (
+                "Bridge batch failed while organizing: No entities found for IDs: "
+                + ", ".join(missing)
+            )
+            undo = _undo_created_groups(created_group_ids, execute_fn)
+            if undo["failed"]:
+                message = f"{message}；已撤回 {undo['restored']} 个新建群组，{len(undo['failed'])} 个未能撤回"
+            else:
+                message = f"{message}；已撤回本次新建的 {undo['restored']} 个群组，场景恢复原状"
+            return {
+                "status": "failed",
+                "error": message,
+                "undo": undo,
+                "executed_batches": executed,
+                **preview,
+            }
         bridge_ops = [
             {
                 "operation_id": op["operation_id"],
@@ -1074,15 +1380,45 @@ def organize_project_entities(
             continue
         result = execute_fn(bridge_ops, stop_on_error=True)
         all_results.append(result)
+        mapping = apply_batch_entity_ids(runnable, result.get("results") or [])
+        created_group_ids.extend(mapping[op["operation_id"]] for op in runnable if op["operation_id"] in mapping)
         if result.get("status") != "success":
+            detail = ""
+            error = result.get("error")
+            if isinstance(error, dict):
+                detail = str(error.get("message") or error.get("data") or "")
+            elif isinstance(error, str):
+                detail = error
+            if not detail:
+                for row in result.get("results") or []:
+                    if not isinstance(row, dict) or row.get("ok"):
+                        continue
+                    payload = row.get("result") if isinstance(row.get("result"), dict) else {}
+                    response = row.get("response") if isinstance(row.get("response"), dict) else {}
+                    detail = str(
+                        payload.get("error")
+                        or (response.get("error") or {}).get("message")
+                        or row.get("error")
+                        or ""
+                    )
+                    if detail:
+                        break
+            message = "Bridge batch failed while organizing"
+            if detail:
+                message = f"{message}: {detail}"
+            undo = _undo_created_groups(created_group_ids, execute_fn)
+            if undo["failed"]:
+                message = f"{message}；已撤回 {undo['restored']} 个新建群组，{len(undo['failed'])} 个未能撤回"
+            else:
+                message = f"{message}；已撤回本次新建的 {undo['restored']} 个群组，场景恢复原状"
             return {
                 "status": "failed",
-                "error": "Bridge batch failed while organizing",
+                "error": message,
+                "undo": undo,
                 "executed_batches": executed,
                 "bridge": result,
                 **preview,
             }
-        mapping = apply_batch_entity_ids(runnable, result.get("results") or [])
         for op in runnable:
             path = op.get("_path") or []
             op_id = op["operation_id"]
@@ -1105,6 +1441,22 @@ def organize_project_entities(
         "updated_at": utc_now(),
         "status": final_status,
     }
+    if scene_only and design_model_path.exists():
+        result = {
+            "status": final_status,
+            "project_path": str(design_model_path.parent),
+            "organization": organization,
+            "executed_batches": executed,
+            "skipped": plan.skipped,
+            "design_model_errors": design_load_errors,
+            "warning": (
+                "已按场景中的组件重新分组。design_model.json 未能读取，分组结果没有写回设计文件。"
+                + ((" " + "; ".join(design_load_errors)) if design_load_errors else "")
+            ),
+            **preview,
+        }
+        return result
+
     saved, save_errors = save_design_model(str(design_model_path), design_model)
     if not saved:
         return {

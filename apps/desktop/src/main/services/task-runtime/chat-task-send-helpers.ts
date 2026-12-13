@@ -1,9 +1,13 @@
 import type { ContentBlock } from '@toolman/shared'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
+import { writeBlobFromBuffer } from '../blob.service'
 import { resolveDomainAdapter } from './domains/registry'
 import { getAgentTask } from './store'
 import { resolveTaskOutputFileLinks } from './task-output-files'
 import { stepsFromTaskHistory } from './task-progress-presenter'
+import { resolveTaskToolWorkingDirectory } from './task-workspace.service'
 
 type TaskReflectionMetadata = {
   verdict?: string
@@ -50,6 +54,25 @@ export function isMostlyLatinAssistantText(text: string): boolean {
 export function localizeTaskFailureReason(reason: string): string {
   let text = reason.trim()
   if (!text) return text
+
+  // Child-process errors may include the full injected Bash/Python command.
+  // Keep only stderr/stdout after the heredoc terminator for user-facing text.
+  if (/^Command failed:/i.test(text)) {
+    let output = ''
+    for (const delimiter of ['\nPY\n', '\nEOF\n']) {
+      const delimiterIndex = text.lastIndexOf(delimiter)
+      if (delimiterIndex >= 0) {
+        output = text.slice(delimiterIndex + delimiter.length).trim()
+        break
+      }
+    }
+    if (!output) return '命令执行失败（未返回可读错误信息）'
+    const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    const tracebackIndex = output.lastIndexOf('Traceback (most recent call last):')
+    const detail = tracebackIndex >= 0 ? lines.slice(-2).join(' ') : lines.slice(-6).join(' ')
+    return `命令执行失败：${detail.slice(-600)}`
+  }
+
   // Nested "Error: Error executing…" prefixes from MCP wrappers.
   text = text.replace(/^(?:Error:\s*)+/i, '').trim()
 
@@ -174,6 +197,20 @@ export function buildTaskAssistantReply(task: NonNullable<ReturnType<typeof getA
     return [digest, '任务已取消。'].filter(Boolean).join('\n\n')
   }
 
+  if (task.status === 'pending' && !modeling) {
+    const blocked = task.history.filter(
+      (step) => step.kind === 'custom' && step.status === 'pending' && step.input?.plannedKind === 'tool',
+    )
+    if (blocked.length > 0) {
+      const lines = blocked.map((step) => {
+        const reason =
+          typeof step.input?.blockedReason === 'string' ? step.input.blockedReason : '步骤无法转换为可执行的工具调用'
+        return `- ${step.title}：${reason}`
+      })
+      return [digest, `以下步骤没有执行：\n${lines.join('\n')}`].filter(Boolean).join('\n\n')
+    }
+  }
+
   return [digest, modeling || `任务当前状态：${task.status}`].filter(Boolean).join('\n\n')
 }
 
@@ -245,6 +282,57 @@ export function buildTaskAssistantContentBlocks(
 
   if (text.trim()) {
     blocks.push({ type: 'text', text })
+  }
+
+  const hasFloorplanParse = task.history.some((step) => {
+    if (step.kind !== 'tool' || step.status !== 'completed') return false
+    const toolName = String(step.input?.toolName ?? '').split('__').pop() ?? ''
+    const argsJson = typeof step.input?.argsJson === 'string' ? step.input.argsJson : ''
+    return /^bash$/i.test(toolName) && /floorplan_parse|ezdxf|dwg2dxf/i.test(argsJson)
+  })
+  const importAttempt = task.history.some((step) => {
+    if (step.kind !== 'tool') return false
+    return /import_source_pipeline|import_floorplan_to_model/i.test(
+      String(step.input?.toolName ?? ''),
+    )
+  })
+  const hasDesignModelImport = task.history.some((step) => {
+    if (step.kind !== 'tool' || step.status !== 'completed') return false
+    return /import_source_pipeline|import_floorplan_to_model/i.test(
+      String(step.input?.toolName ?? ''),
+    )
+  })
+  if (hasFloorplanParse || hasDesignModelImport) {
+    try {
+      const root = resolveTaskToolWorkingDirectory(task)
+      if (root) {
+        const candidates = hasDesignModelImport
+          ? [{ name: 'design_model_preview.svg', mimeType: 'image/svg+xml' }]
+          : importAttempt
+            ? []
+          : [{ name: 'floorplan_wall_overlay.png', mimeType: 'image/png' }]
+        const candidate = candidates
+          .map((item) => ({ ...item, path: join(root, 'scripts/su_phases', item.name) }))
+          .find((item) => existsSync(item.path))
+        if (candidate) {
+          const imageBytes = readFileSync(candidate.path)
+          if (imageBytes.byteLength <= 8 * 1024 * 1024) {
+            const blob = writeBlobFromBuffer(imageBytes, candidate.mimeType)
+            blocks.push({
+              type: 'image',
+              path: candidate.path,
+              alt: candidate.name === 'design_model_preview.svg'
+                ? 'design_model.json 实际落模几何预览（图中 QA 状态对应当前文件）'
+                : '墙体识别叠加图（红色为解析出的墙体，底图为原始 CAD）',
+              blobHash: blob.hash,
+              mimeType: blob.mimeType,
+            })
+          }
+        }
+      }
+    } catch {
+      // The parse summary remains available even if image staging fails.
+    }
   }
 
   if (paths.length > 0) {

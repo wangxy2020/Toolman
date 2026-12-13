@@ -13,11 +13,12 @@ from mcp_server.tools.space_execute import (
     isolate_rectangular_room_truth,
     upsert_rectangular_space,
 )
+from design_model_io import read_saved_design_model
 
 
 def _seed_leftover_cad_walls(root: Path, wall_count: int = 12) -> None:
     design_model_path = root / "design_model.json"
-    design_model = json.loads(design_model_path.read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(design_model_path)
     walls: dict[str, object] = {}
     for index in range(wall_count):
         wall_id = f"import_001_wall_{index:03d}"
@@ -60,7 +61,7 @@ def test_isolate_rectangular_room_truth_clears_cad_walls(tmp_path: Path) -> None
         wall_thickness=260,
     )
     isolated = isolate_rectangular_room_truth(str(tmp_path), space_id="living_room")
-    design_model = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert isolated["cleared_walls"] == 12
     assert design_model["walls"] == {}
@@ -136,7 +137,7 @@ def test_rectangular_execute_emits_only_space_shell_walls(tmp_path: Path) -> Non
     wall_ids = [
         op["payload"].get("wall_id") or op["payload"].get("name") for op in wall_ops
     ]
-    design_model = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert result["status"] == "success"
     assert plan["operation_count"] == 4
@@ -154,9 +155,7 @@ def test_build_and_execute_rectangular_space_isolates_before_bridge(tmp_path: Pa
 
     def fake_execute(project_path, **kwargs):
         captured["kwargs"] = kwargs
-        design_model = json.loads(
-            (Path(project_path) / "design_model.json").read_text(encoding="utf-8")
-        )
+        design_model = read_saved_design_model(Path(project_path) / "design_model.json")
         captured["walls"] = design_model.get("walls")
         captured["spaces"] = list((design_model.get("spaces") or {}).keys())
         return {"status": "success", "operation_count": 4, "results": []}

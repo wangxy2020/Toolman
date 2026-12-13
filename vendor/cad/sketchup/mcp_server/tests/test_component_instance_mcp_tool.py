@@ -7,6 +7,9 @@ import pytest
 from mcp_server.project_init import init_project
 
 
+from design_model_io import read_saved_design_model
+
+
 @pytest.mark.asyncio
 async def test_add_component_instance_writes_design_model_and_asset_lock(tmp_path):
     from mcp_server.server import add_component_instance
@@ -21,7 +24,7 @@ async def test_add_component_instance_writes_design_model_and_asset_lock(tmp_pat
         position_z=0,
     )
     data = json.loads(response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
     asset_lock = json.loads((tmp_path / "assets.lock.json").read_text())
 
     assert data["instance_id"] == "toilet_001"
@@ -137,7 +140,7 @@ async def test_add_component_instance_uses_project_component_library(tmp_path):
         position_z=0,
     )
     data = json.loads(response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
     asset_lock = json.loads((tmp_path / "assets.lock.json").read_text())
 
     assert data["instance_id"] == "display_plinth_001"
@@ -169,7 +172,7 @@ async def test_add_component_instance_semantic_centers_component_in_space(tmp_pa
         relation="centered_in_space",
     )
     data = json.loads(response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
     vanity = design_model["components"]["vanity_001"]
 
     assert data["instance_id"] == "vanity_001"
@@ -247,7 +250,7 @@ async def test_add_component_instance_relative_places_mirror_above_vanity(tmp_pa
         gap=150,
     )
     data = json.loads(response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
     mirror = design_model["components"]["mirror_001"]
 
     assert data["instance_id"] == "mirror_001"
@@ -297,7 +300,7 @@ async def test_add_component_instance_relative_rejects_space_overflow(tmp_path):
         relation="above",
         gap=150,
     )
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert response.text.startswith(
         "Relative component placement failed: component bounds exceed space bounds:"
@@ -327,7 +330,7 @@ async def test_add_component_instance_semantic_rejects_out_of_bounds_offset(tmp_
         wall_side="north",
         offset_along_wall=700,
     )
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert response.text.startswith(
         "Semantic component placement failed: component bounds exceed space bounds:"
@@ -377,7 +380,7 @@ async def test_execute_component_instance_sends_bridge_operation_and_saves_entit
         instance_id="mirror_custom",
     )
     data = json.loads(response.text)
-    design_model = json.loads((tmp_path / "design_model.json").read_text())
+    design_model = read_saved_design_model(tmp_path / "design_model.json")
 
     assert data["entity_id"] == "42"
     assert captured["operations"][0]["operation_type"] == "place_component"

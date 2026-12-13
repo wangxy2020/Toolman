@@ -38,7 +38,10 @@ _MAX_THICKNESS_MM = 800.0
 _MIN_HEIGHT_MM = 100.0
 _MIN_THICKNESS_MM = 20.0
 # Footprints may touch after butt trim; deeper penetration is unresolved overlap.
-_SOLID_CONTACT_DEPTH_MM = 8.0
+# CAD-derived centerline joins can leave a small sliver after butt alignment,
+# especially where a source wall is slightly off square. Treat up to 15 mm as
+# a resolved contact; larger interpenetrations still block submission.
+_SOLID_CONTACT_DEPTH_MM = 15.0
 _JUNCTION_RELATIONS = {
     "L_junction",
     "T_junction",
@@ -58,6 +61,8 @@ def geometry_hash_for_wall(wall: dict[str, Any]) -> str:
         "alignment": wall.get("alignment", "inner"),
         "base_elevation": round(float(wall.get("base_elevation", 0)), 3),
     }
+    if wall.get("end_cuts"):
+        payload["end_cuts"] = wall["end_cuts"]
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
