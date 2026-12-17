@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import resource
 import time
 from pathlib import Path
+
+try:
+    import resource
+except ImportError:  # Windows has no resource module.
+    resource = None
 
 from .pdf_pages import pdf_page_count, render_pdf_page
 from .pdf_vector import extract_pdf_page, words_to_annotations
@@ -21,6 +25,8 @@ from .raster_tiles import tile_page
 
 
 def _rss_mb() -> float:
+    if resource is None:
+        return 0.0
     usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     # macOS reports bytes; Linux reports kilobytes.
     if usage > 10_000_000:

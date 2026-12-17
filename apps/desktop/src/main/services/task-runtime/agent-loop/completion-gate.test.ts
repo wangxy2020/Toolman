@@ -7,6 +7,7 @@ import type { AgentTask, TaskStepRecord } from '@toolman/shared'
 
 const root = mkdtempSync(join(tmpdir(), 'tm-gate-'))
 mkdirSync(join(root, 'scripts', 'su_phases'), { recursive: true })
+mkdirSync(join(root, '.toolman', 'su'), { recursive: true })
 
 vi.mock('../task-workspace.service', () => ({
   resolveTaskToolWorkingDirectory: vi.fn(() => root),
@@ -196,7 +197,7 @@ describe('completion gate', () => {
       }),
     )
     writeFileSync(
-      join(root, 'scripts/su_phases/interpretation_corrections.json'),
+      join(root, '.toolman/su/interpretation_corrections.json'),
       JSON.stringify({ corrections: [{ id: 'corr_001', op: 'accept_issue', note: '图上没有家具' }] }),
     )
     const accepted = evaluateCompletionGate(task(history, '解析这张扫描平面图', { floorplanVisionReviewed: true }))
@@ -377,6 +378,7 @@ describe('completion gate', () => {
   })
 
   it('keeps a vector parse open until the drawing is viewed and pending openings are closed', () => {
+    rmSync(join(root, '.toolman/su/interpretation_corrections.json'), { force: true })
     rmSync(join(root, 'scripts/su_phases/interpretation_corrections.json'), { force: true })
     writeFileSync(join(root, 'scripts/su_phases/floorplan_parse_report.md'), '# 识别报告\n')
     writeFileSync(join(root, 'scripts/su_phases/floorplan_wall_overlay.png'), 'png')

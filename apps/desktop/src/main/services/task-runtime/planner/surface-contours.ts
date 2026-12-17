@@ -56,6 +56,10 @@ export function resolvePythonExecutable(): string {
   return cachedPython
 }
 
+function pythonEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }
+}
+
 export function resolvePlannerScriptPath(fileName: string): string {
   const candidates = [
     join(__dirname, fileName),
@@ -105,6 +109,7 @@ export function computeSurfaceContours(
     const stdout = execFileSync(resolvePythonExecutable(), [resolvePlannerScriptPath('surface-contours.py')], {
       input: contourInput(model, options?.previewSvgPath),
       encoding: 'utf8',
+      env: pythonEnv(),
       maxBuffer: 16 * 1024 * 1024,
       timeout: 60_000,
     })
@@ -124,7 +129,7 @@ export function computeSurfaceContoursAsync(
     const child = execFile(
       resolvePythonExecutable(),
       [resolvePlannerScriptPath('surface-contours.py')],
-      { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15_000 },
+      { encoding: 'utf8', env: pythonEnv(), maxBuffer: 16 * 1024 * 1024, timeout: 15_000 },
       (error, stdout) => {
         if (error) {
           resolve(contourError(error))

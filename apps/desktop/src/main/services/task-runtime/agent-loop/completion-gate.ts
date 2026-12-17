@@ -5,6 +5,8 @@ import { isTaskToolStepRecord, parseTaskToolStepInput, type AgentTask } from '@t
 
 import { readComposedDesignModel } from '../design-model-files'
 import {
+  CORRECTIONS_PATH,
+  firstExisting,
   importConstraintRoots,
   resolveInterpretation,
   resolveParseJson,
@@ -129,7 +131,8 @@ function wallsConnect(walls: unknown): boolean {
 }
 
 function acceptedIssue(root: string, pattern: RegExp): boolean {
-  const doc = readJson(join(root, 'scripts/su_phases/interpretation_corrections.json'))
+  const relative = firstExisting(root, [CORRECTIONS_PATH, 'scripts/su_phases/interpretation_corrections.json'])
+  const doc = relative ? readJson(join(root, relative)) : null
   const corrections = Array.isArray(doc?.corrections) ? doc.corrections : []
   return corrections.some((item) => {
     if (!item || typeof item !== 'object') return false

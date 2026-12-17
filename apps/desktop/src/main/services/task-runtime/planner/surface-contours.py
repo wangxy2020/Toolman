@@ -20,6 +20,20 @@ import sys
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
+
+def _utf8_stdio() -> None:
+    """Windows pipes default to the ANSI code page; model JSON and SVG names are UTF-8."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8")
+            except (AttributeError, OSError, ValueError):
+                pass
+
+
+_utf8_stdio()
+
 FACE_TOLERANCE_MM = 3.0
 MIN_REPORTED_EDGE_MM = 100.0
 MIN_FLOOR_PIECE_MM2 = 200_000.0
@@ -491,8 +505,27 @@ def render_preview(path, walls_union, floors, ceilings, issues) -> None:
         handle.write("\n".join(out))
 
 
+def _load_model() -> dict:
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is not None:
+        loaded = json.loads(buffer.read().decode("utf-8"))
+    else:
+        loaded = json.load(sys.stdin)
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _write_result(payload: dict) -> None:
+    text = json.dumps(payload, ensure_ascii=False)
+    buffer = getattr(sys.stdout, "buffer", None)
+    if buffer is not None:
+        buffer.write(text.encode("utf-8"))
+        buffer.flush()
+        return
+    sys.stdout.write(text)
+
+
 def main() -> None:
-    model = json.load(sys.stdin)
+    model = _load_model()
     walls = model.get("walls") if isinstance(model.get("walls"), dict) else {}
     openings = model.get("openings") if isinstance(model.get("openings"), dict) else {}
     spaces = model.get("spaces") if isinstance(model.get("spaces"), dict) else {}
@@ -507,10 +540,8 @@ def main() -> None:
             ceiling_issues.append(
                 {"code": "preview_failed", "severity": "info", "message": f"地面/吊顶预览图生成失败：{error}"}
             )
-    json.dump(
+    _write_result(
         {"status": "ok", "floors": floors, "ceilings": ceilings, "issues": floor_issues + ceiling_issues},
-        sys.stdout,
-        ensure_ascii=False,
     )
 
 
