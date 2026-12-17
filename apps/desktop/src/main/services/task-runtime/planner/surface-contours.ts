@@ -37,6 +37,25 @@ export type SurfaceContours = {
   issues: SurfaceIssue[]
 }
 
+let cachedPython: string | null = null
+
+/** Prefer python3, then python, so Windows runners without a python3 shim still work. */
+export function resolvePythonExecutable(): string {
+  if (cachedPython) return cachedPython
+  const candidates = process.platform === 'win32' ? ['python3', 'python'] : ['python3', 'python']
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ['-c', 'import sys'], { stdio: 'ignore', timeout: 5_000 })
+      cachedPython = candidate
+      return candidate
+    } catch {
+      // Try the next interpreter name.
+    }
+  }
+  cachedPython = process.platform === 'win32' ? 'python' : 'python3'
+  return cachedPython
+}
+
 export function resolvePlannerScriptPath(fileName: string): string {
   const candidates = [
     join(__dirname, fileName),
@@ -83,7 +102,7 @@ export function computeSurfaceContours(
   options?: { previewSvgPath?: string },
 ): SurfaceContours | { status: 'error'; message: string } {
   try {
-    const stdout = execFileSync('python3', [resolvePlannerScriptPath('surface-contours.py')], {
+    const stdout = execFileSync(resolvePythonExecutable(), [resolvePlannerScriptPath('surface-contours.py')], {
       input: contourInput(model, options?.previewSvgPath),
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
@@ -103,7 +122,7 @@ export function computeSurfaceContoursAsync(
   const input = contourInput(model, options?.previewSvgPath)
   return new Promise((resolve) => {
     const child = execFile(
-      'python3',
+      resolvePythonExecutable(),
       [resolvePlannerScriptPath('surface-contours.py')],
       { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 15_000 },
       (error, stdout) => {

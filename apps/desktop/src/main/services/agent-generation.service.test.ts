@@ -13,15 +13,13 @@ const {
   broadcastStreamEvent: vi.fn(),
 }))
 
-vi.mock('@toolman/model-gateway', () => ({
-  createModelGateway: () => ({ chatStream }),
-  ProviderError: class ProviderError extends Error {
-    retryable = false
-  },
-  providerSupportsOpenAiVision: () => true,
-  isGemmaThinkingOllamaModelId: () => false,
-  isQwenThinkingOllamaModelId: () => false,
-}))
+vi.mock('@toolman/model-gateway', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@toolman/model-gateway')>()
+  return {
+    ...actual,
+    createModelGateway: () => ({ chatStream }),
+  }
+})
 
 vi.mock('./provider.service', () => ({
   getProviderConfig: () => ({
@@ -81,6 +79,10 @@ vi.mock('./workspace.service', () => ({
 
 vi.mock('./stream-broadcast', () => ({
   broadcastStreamEvent,
+}))
+
+vi.mock('./computer-use/computer-use-gate', () => ({
+  resolveComputerUseEnabled: () => false,
 }))
 
 vi.mock('./session.service', () => ({

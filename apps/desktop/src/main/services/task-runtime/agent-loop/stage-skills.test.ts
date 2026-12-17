@@ -17,8 +17,13 @@ vi.mock('../../skill.service', () => ({
   getSkillContent: vi.fn(() => '# sketchup\n桌面技能'),
 }))
 
+const sketchupVendorRoot = vi.hoisted(() => {
+  const path = require('node:path') as typeof import('node:path')
+  return path.resolve(__dirname, '../../../../../../../vendor/cad/sketchup')
+})
+
 vi.mock('../../cad-mcp-paths', () => ({
-  resolveCadVendorRoot: vi.fn(() => '/Users/wangxy/Toolman develop/vendor/cad/sketchup'),
+  resolveCadVendorRoot: vi.fn(() => sketchupVendorRoot),
 }))
 
 import { buildStageSkillPrompt, resolveSketchUpTaskStage } from './stage-skills'

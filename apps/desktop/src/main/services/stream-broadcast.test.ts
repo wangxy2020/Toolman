@@ -7,7 +7,7 @@ vi.mock('electron', () => ({
     getAllWindows: () => [
       {
         isDestroyed: () => false,
-        webContents: { send },
+        webContents: { send, isDestroyed: () => false },
       },
     ],
   },

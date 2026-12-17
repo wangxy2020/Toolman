@@ -2,6 +2,13 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { resolvePythonExecutable } from './surface-contours'
+
+function resolveTestBash(): string {
+  if (process.platform !== 'win32') return '/bin/bash'
+  const gitBash = 'C:\\Program Files\\Git\\bin\\bash.exe'
+  return existsSync(gitBash) ? gitBash : 'bash'
+}
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../task-workspace.service', () => ({
@@ -166,7 +173,7 @@ describe('plan-repair-sketchup', () => {
       expect(command).toContain(`REQUESTED_SOURCE=${shellSingleQuote(hostile)}`)
       expect(command).not.toContain('REQUESTED_SOURCE="')
       const printed = execFileSync(
-        '/bin/bash',
+        resolveTestBash(),
         ['-lc', `REQUESTED_SOURCE=${shellSingleQuote(hostile)}; printf '%s' "$REQUESTED_SOURCE"`],
         { encoding: 'utf8' },
       )
@@ -187,7 +194,7 @@ describe('plan-repair-sketchup', () => {
       JSON.stringify({ strategy: 'vector_full_inventory', walls: [{}, {}, {}, {}] }),
     )
     const scriptPath = join(__dirname, 'floorplan-vector-parse.py')
-    execFileSync('python3', [scriptPath], {
+    execFileSync(resolvePythonExecutable(), [scriptPath], {
       cwd: root,
       env: {
         ...process.env,
@@ -871,7 +878,7 @@ describe('plan-repair-sketchup', () => {
   it('loads the floorplan parser on the system python3 used by bash steps', () => {
     const scriptPath = join(__dirname, 'floorplan-vector-parse.py')
     execFileSync(
-      'python3',
+      resolvePythonExecutable(),
       [
         '-c',
         'import runpy, sys; runpy.run_path(sys.argv[1], run_name="floorplan_parse_probe")',

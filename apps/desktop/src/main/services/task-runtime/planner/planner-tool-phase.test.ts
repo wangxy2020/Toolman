@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { listPlannerToolsForPhase } from './planner-tool-utils'
+import { listPlannerToolsForPhase, SKETCHUP_BRANCH_PHASE_TOOLS } from './planner-tool-utils'
 
 describe('listPlannerToolsForPhase', () => {
   it('returns a short branch allowlist', () => {
@@ -8,7 +8,8 @@ describe('listPlannerToolsForPhase', () => {
     expect(tools.every((name) => name.includes('sketchup-mcp-server'))).toBe(true)
     expect(tools.some((name) => name.endsWith('__move_entity'))).toBe(true)
     expect(tools.some((name) => name.endsWith('__import_source_pipeline'))).toBe(false)
-    expect(tools.length).toBeLessThanOrEqual(24)
+    expect(tools).toHaveLength(SKETCHUP_BRANCH_PHASE_TOOLS.length)
+    expect(tools.length).toBeLessThan(listPlannerToolsForPhase('trunk').length)
     expect(tools.some((name) => name.endsWith('__resolve_entities'))).toBe(true)
   })
 
