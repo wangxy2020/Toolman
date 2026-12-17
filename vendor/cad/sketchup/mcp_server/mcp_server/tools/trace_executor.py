@@ -474,15 +474,22 @@ def sync_execution_report_to_design_model(
                 sync["updated_space_walls"].append(f"{space_id}.{wall_side}")
             continue
 
+        placement_info = response_result.get("placement_info")
+        placement_info = placement_info if isinstance(placement_info, dict) else {}
+        execution_record = {"operation_id": operation_id}
+        if placement_info.get("fallback_used"):
+            execution_record["fallback_used"] = True
+            if placement_info.get("fallback_reason"):
+                execution_record["fallback_reason"] = placement_info.get("fallback_reason")
         if instance_id in design_model.get("components", {}):
             component = design_model["components"][instance_id]
             component["entity_id"] = entity_ids[0]
-            component["execution"] = {"operation_id": operation_id}
+            component["execution"] = execution_record
             sync["updated_components"].append(instance_id)
         elif instance_id in design_model.get("lighting", {}):
             lighting = design_model["lighting"][instance_id]
             lighting["entity_id"] = entity_ids[0]
-            lighting["execution"] = {"operation_id": operation_id}
+            lighting["execution"] = execution_record
             sync["updated_lighting"].append(instance_id)
 
     return sync

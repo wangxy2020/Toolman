@@ -90,6 +90,19 @@ describe('runTaskTool', () => {
     ).rejects.toThrow(/Project execution failed|design_model/)
   })
 
+  it('keeps a source-constraint validation failure as a completed result', async () => {
+    const output = JSON.stringify({
+      status: 'failed',
+      checked_count: 63,
+      failure_count: 7,
+      constraints_path: 'imports/import_009/constraints.json',
+    })
+    vi.mocked(executeToolCall).mockResolvedValueOnce(output)
+    await expect(
+      runTaskTool('mcp__sketchup-mcp-server__validate_import_source_constraints', '{}', {}),
+    ).resolves.toMatchObject({ output })
+  })
+
   it('treats JSON status=failed as a tool error', async () => {
     vi.mocked(executeToolCall).mockResolvedValueOnce(
       JSON.stringify({ status: 'failed', error: 'Invalid design model: File not found' }),
@@ -158,5 +171,8 @@ describe('readJsonToolFailureMessage', () => {
       readJsonToolFailureMessage('{"status":"failed","error":"No entities"}'),
     ).toBe('No entities')
     expect(readJsonToolFailureMessage('{"status":"success"}')).toBeNull()
+    expect(
+      readJsonToolFailureMessage('{"status":"failed","checked_count":63,"failure_count":7}'),
+    ).toBeNull()
   })
 })

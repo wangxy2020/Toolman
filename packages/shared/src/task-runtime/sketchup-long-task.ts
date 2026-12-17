@@ -60,8 +60,10 @@ export function shouldAttachSketchUpLongTask(
     // Bare「确认/好的」only attach when prior actually proposed a modeling path —
     // not every SketchUp-related prior reply (avoids fat L2 on acknowledgement).
     if (
-      /^(确认|好的|可以|行|开始吧|执行吧|按路径|按上面)[.!。！]?$/i.test(text) &&
-      /建议的建模路径|建模路径|开始执行|P1\s*|按平面图/i.test(prior)
+      /^(确认|确定|好的|可以|行|开始吧|执行吧|按路径|按上面)[.!。！]?$/i.test(text) &&
+      /建议的建模路径|建模路径|开始执行|P1\s*|按平面图|识别完成|落模前请确认|请确认|识别报告|floorplan_parse_report/i.test(
+        prior,
+      )
     ) {
       return true
     }

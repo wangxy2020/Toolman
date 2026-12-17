@@ -5,6 +5,7 @@ interface Props {
   environmentVariables: string
   temperature: number
   maxTokens: string
+  taskTokenLimit: string
   onSessionRoundLimitChange: (value: number) => void
   onSessionRoundLimitBlur: () => void
   onEnvironmentVariablesChange: (value: string) => void
@@ -13,6 +14,8 @@ interface Props {
   onTemperatureBlur: () => void
   onMaxTokensChange: (value: string) => void
   onMaxTokensBlur: () => void
+  onTaskTokenLimitChange: (value: string) => void
+  onTaskTokenLimitBlur: () => void
 }
 
 function HelpHint({ title }: { title: string }) {
@@ -28,6 +31,7 @@ export function AgentSettingsAdvancedTab({
   environmentVariables,
   temperature,
   maxTokens,
+  taskTokenLimit,
   onSessionRoundLimitChange,
   onSessionRoundLimitBlur,
   onEnvironmentVariablesChange,
@@ -36,6 +40,8 @@ export function AgentSettingsAdvancedTab({
   onTemperatureBlur,
   onMaxTokensChange,
   onMaxTokensBlur,
+  onTaskTokenLimitChange,
+  onTaskTokenLimitBlur,
 }: Props) {
   const { t } = useI18n()
   return (
@@ -74,6 +80,23 @@ export function AgentSettingsAdvancedTab({
           onChange={(event) => onMaxTokensChange(event.target.value)}
           onBlur={onMaxTokensBlur}
         />
+      </div>
+
+      <div className="tm-agent-advanced-block">
+        <label className="tm-agent-advanced-label">
+          {t('agent.fields.taskTokenLimit')}
+          <HelpHint title={t('agent.fields.taskTokenLimitHint')} />
+        </label>
+        <input
+          type="number"
+          className="tm-agent-advanced-input"
+          min={1}
+          placeholder={t('agent.fields.taskTokenLimitPlaceholder')}
+          value={taskTokenLimit}
+          onChange={(event) => onTaskTokenLimitChange(event.target.value)}
+          onBlur={onTaskTokenLimitBlur}
+        />
+        <p className="tm-agent-advanced-hint">{t('agent.fields.taskTokenLimitNote')}</p>
       </div>
 
       <div className="tm-agent-advanced-block">

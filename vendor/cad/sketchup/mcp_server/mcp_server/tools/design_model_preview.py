@@ -255,8 +255,50 @@ def render_design_model_preview(
     geometry_passed = geometry_qa.get("passed") is True or geometry_status == "passed"
     gate_required = authority.get("topology_gate") == "validated_required"
     passed = geometry_passed and (topology_passed or not gate_required)
-    badge = "QA PASSED" if passed else "QA BLOCKED" if geometry_qa or topology else "QA NOT RUN"
-    badge_color = "#15803d" if passed else "#b91c1c" if badge == "QA BLOCKED" else "#64748b"
+    opening_resolution = metadata.get("opening_resolution")
+    opening_resolution = opening_resolution if isinstance(opening_resolution, dict) else {}
+    clipped_openings = 0
+    for key in ("conflicts", "execute_conflicts"):
+        block = opening_resolution.get(key)
+        if not isinstance(block, dict):
+            continue
+        for item in block.get("adjusted_openings") or []:
+            if not isinstance(item, dict):
+                continue
+            before = item.get("from") if isinstance(item.get("from"), dict) else {}
+            after = item.get("to") if isinstance(item.get("to"), dict) else {}
+            try:
+                if abs(float(before.get("width")) - float(after.get("width"))) > 1.0:
+                    clipped_openings += 1
+            except (TypeError, ValueError):
+                continue
+    openings = design_model.get("openings")
+    openings = openings if isinstance(openings, dict) else {}
+    for opening in openings.values():
+        if not isinstance(opening, dict):
+            continue
+        evidence = opening.get("source") if isinstance(opening.get("source"), dict) else {}
+        recorded = evidence.get("opening_evidence") if isinstance(evidence.get("opening_evidence"), dict) else {}
+        if str(recorded.get("width_source") or opening.get("width_source") or "") == "door_leaf":
+            continue
+        measured = recorded.get("measured_width", opening.get("measured_width"))
+        try:
+            if isinstance(measured, (int, float)) and isinstance(opening.get("width"), (int, float)):
+                if float(measured) - float(opening["width"]) > 20.0:
+                    clipped_openings += 1
+        except (TypeError, ValueError):
+            continue
+    if clipped_openings:
+        passed = False
+    if passed:
+        badge = "QA PASSED"
+    elif clipped_openings and geometry_passed and (topology_passed or not gate_required):
+        badge = "QA REVIEW"
+    elif geometry_qa or topology:
+        badge = "QA BLOCKED"
+    else:
+        badge = "QA NOT RUN"
+    badge_color = "#15803d" if passed else "#b45309" if badge == "QA REVIEW" else "#b91c1c" if badge == "QA BLOCKED" else "#64748b"
     blockers = geometry_qa.get("blockers")
     try:
         blocker_count = (
@@ -303,11 +345,9 @@ def render_design_model_preview(
         f'<text x="{width - 190}" y="46" text-anchor="middle" font-family="Arial,sans-serif" font-size="19" font-weight="700" fill="#fff">{badge}</text>',
         f'<rect x="{margin - 16}" y="{margin - 16}" width="{plot_width + 32}" height="{plot_height + 32}" fill="#fff" stroke="#cbd5e1"/>',
     ]
+    # Space footprints are topology estimates, not floor outlines; drawing them
+    # reads as floors with stray diagonals, so only the room names are shown.
     for space_id, polygon in space_polygons:
-        coords = " ".join(f"{x:.1f},{y:.1f}" for x, y in map(xy, polygon))
-        elements.append(
-            f'<polygon points="{coords}" fill="#dbeafe" fill-opacity="0.35" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="7 5"/>',
-        )
         cx = sum(point[0] for point in polygon) / len(polygon)
         cy = sum(point[1] for point in polygon) / len(polygon)
         lx, ly = xy((cx, cy))

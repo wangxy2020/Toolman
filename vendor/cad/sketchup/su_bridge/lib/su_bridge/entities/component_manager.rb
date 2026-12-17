@@ -29,9 +29,9 @@ module SuBridge
         procedural_fallback: nil,
         dimensions: nil,
         layer: nil,
-        name: nil
+        name: nil,
+        fallback_position: nil
       )
-        raise ::SuBridge::UndoManager::ValidationError, "skp_path required" unless skp_path
         raise ::SuBridge::UndoManager::ValidationError, "position required" unless position
 
         definition = load_component(skp_path)
@@ -41,6 +41,7 @@ module SuBridge
 
         # Place instance
         instance = sketchup.active_model.active_entities.add_instance(definition, transform)
+        instance.name = name if name && instance.respond_to?(:name=)
 
         COMPONENT_CACHE[component_id] = instance.entityID if component_id
 
@@ -55,7 +56,7 @@ module SuBridge
 
         place_procedural(
           procedural_fallback: procedural_fallback,
-          position: position,
+          position: fallback_position || position,
           rotation: rotation,
           scale: scale,
           component_id: component_id,
@@ -74,7 +75,7 @@ module SuBridge
         cached = DEFINITION_CACHE[resolved_path]
         return cached if cached
 
-        unless File.exist?(resolved_path)
+        if resolved_path.to_s.empty? || !File.exist?(resolved_path)
           raise ::SuBridge::UndoManager::ValidationError, "SKP file not found: #{resolved_path}"
         end
 
@@ -111,16 +112,18 @@ module SuBridge
         width = dimensions.fetch("width")
         depth = dimensions.fetch("depth")
         height = dimensions.fetch("height")
+        factor = scale.to_f
+        # Design `position` is the footprint center. create_box grows from the min corner.
         corner = [
-          position[0] - width / 2.0,
-          position[1],
+          position[0] - width * factor / 2.0,
+          position[1] - depth * factor / 2.0,
           position[2],
         ]
         group = SuBridge::Entities::FaceBuilder.create_box(
           corner,
-          width * scale,
-          depth * scale,
-          height * scale,
+          width * factor,
+          depth * factor,
+          height * factor,
           { "layer" => layer }
         )
 

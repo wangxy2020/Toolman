@@ -153,7 +153,9 @@ def init_project(
         rules, rule_errors = effective_design_rules()
         if rule_errors or rules is None:
             raise ValueError("; ".join(rule_errors))
-        plan = plan_bathroom_project(project_name=name, rules=rules)
+        # Bathroom seed declares its fixture height explicitly. Callers that omit
+        # ceiling_height on plan/execute tools are refused instead of inheriting 2400.
+        plan = plan_bathroom_project(ceiling_height=2400, project_name=name, rules=rules)
         written = save_bathroom_plan(root, plan)
         design_model_path = Path(written["design_model_path"])
         design_rules_path = Path(written["design_rules_path"])
@@ -183,7 +185,7 @@ def init_project(
     imports_dir = imports_path(root)
     assets_cache.mkdir(parents=True, exist_ok=True)
     snapshots_dir.mkdir(exist_ok=True)
-    imports_dir.mkdir(exist_ok=True)
+    imports_dir.mkdir(parents=True, exist_ok=True)
 
     if assets_lock is not None:
         write_json(assets_lock_path, assets_lock, overwrite)

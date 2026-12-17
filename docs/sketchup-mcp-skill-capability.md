@@ -34,7 +34,7 @@ SketchUp 场景 + design_model.json（落模前会写回 richer/normalize 后的
 **产品真相（Project Truth）** 以项目目录为准，不以截图为准：
 
 - `design_model.json` — **领域索引与共享元数据**（拓扑、QA、`execution_stages`）。运行时会把已创建的领域文件合成完整模型后再落模  
-- `design_architecture.json` / `design_furniture.json` / `design_ceiling.json` / `design_mep.json` / `design_elevations.json` — 按图纸和解析内容创建；没有对应内容就不写该文件。房间净高标注留在建筑元数据，不因此创建天花文件  
+- `design_architecture.json` / `design_furniture.json` / `design_ceiling.json` / `design_mep.json` / `design_elevations.json` — 有对应内容才创建。房间净高留在索引元数据，不因此创建天花文件。导入会话在 `.toolman/su/import_sessions.json`  
 - `scripts/su_phases/source_interpretation.json` — 矢量墙段**候选**（非权威；不得直接当可落模完成）  
 - `scripts/su_phases/floorplan_parse_report.md` — 给人确认的清单（不足以单独生成完整室内模型）  
 - `design_rules.json` — 净距/偏好  
@@ -131,7 +131,8 @@ SketchUp 场景 + design_model.json（落模前会写回 richer/normalize 后的
 | `set_layer` | 设图层/Tag（不存在则创建） |
 | `apply_material` | 材质或颜色 |
 | `apply_style` | 样式预设 |
-| `place_component` / `place_lighting` | 放置家具/灯具 |
+| `place_component` / `place_lighting` | 放置家具/灯具；`.skp` 缺失时按尺寸落下并标记 `fallback_used` |
+| `import_project_component_asset` | 把本地 `.skp` 登记进项目库，再次落模时使用该模型 |
 
 ### 4.4 项目真相与落模
 

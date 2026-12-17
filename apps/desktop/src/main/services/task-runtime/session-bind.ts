@@ -49,6 +49,8 @@ export function clearStaleTerminalSessionBinding(sessionId: string): boolean {
 
   const task = getAgentTask(taskId)
   if (!task || !isTerminalTaskStatus(task.status)) return false
+  // Parse that is waiting for confirmation stays bound so 「确认」continues the same task.
+  if (task.status === 'completed' && task.metadata?.awaitingFloorplanConfirm === true) return false
 
   return unbindTaskFromSession(sessionId, taskId)
 }

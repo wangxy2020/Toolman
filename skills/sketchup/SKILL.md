@@ -42,21 +42,15 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
 | 光栅 / 扫描件 | `.png` `.jpg` `.jpeg` `.webp` `.tif` `.tiff` `.bmp` | 视觉读图 + OCR（若可用） |
 | 手绘平面图 | 拍照/扫描的草图 | 同光栅；标注置信度，缺尺寸要问用户 |
 
-识别产物（必须落到工作区，供用户确认）：
+工作区给用户留下的文件：
 
-- `scripts/su_phases/floorplan_parse_report.md` — 给人看的确认报告（墙壳级；不含完整洞口宿主与家具）  
-- `scripts/su_phases/floorplan_parse.json` — 机器可读摘要  
-- `scripts/su_phases/source_interpretation.json` — 单张图纸的候选抽取（墙/家具/水电；不是最终落模真相）
-- `design_model.json` — 领域索引与共享元数据（拓扑、QA、execution_sync）。落模仍从这里读齐各领域
-- `design_architecture.json` — 墙、洞口、空间。仅当图纸解析出建筑内容时创建
-- `design_furniture.json` — 家具布置。仅当解析出家具/布置实例时创建
-- `design_ceiling.json` — 天花/灯具布置。房间净高标注不算天花布置，没有灯具或天花分区就不创建
-- `design_mep.json` — 水电暖通。点位或设备为空时不创建
-- `design_elevations.json` — 立面/剖面，以及平面图上的门高、窗高、梁高标注
-- `scripts/su_phases/design_model_preview.svg` — 按合并后的 design_model 绘制墙、房间、家具和水电点  
+- `design_model.json` — 专业索引和共享元数据。墙、家具、天花、水电、立面分别在有内容时写入 `design_architecture.json`、`design_furniture.json`、`design_ceiling.json`、`design_mep.json`、`design_elevations.json`。落模和核对会先合成再使用
+- `scripts/su_phases/` 里的 QA 图 — 墙体叠加图、design_model 预览、地面吊顶预览、落模截图
 
-用户确认前，**不要** `execute_project_model` 落模。  
-确认后 `execute_project_model` 会用 `source_interpretation` 覆盖粗壳、收成一套墙，并**写回** `design_model.json`（磁盘真相须与场景一致）。
+识别报告、导入记录和过程数据由流水线放在 `.toolman/su`。没有内容的专业文件不要创建，也不要复制技能到 `.agents` / `.claude`。聊天里只给确认要点。  
+
+用户只要求解析时，确认前不要 `execute_project_model`。用户已经要求按图纸建模时，识别完成后在同一长任务里继续落模，并做到家具、材质、水电、机位图和游览视频。用户当次明确尺寸和图纸冲突时，以用户尺寸为准，并记录差异。  
+`execute_project_model` 会用 `source_interpretation` 覆盖粗壳、收成一套墙，并**写回** `design_model.json`（磁盘真相须与场景一致）。
 
 ### 必须从图纸提取的内容（建模前置清单）
 
@@ -95,14 +89,14 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
 **A. DWG/DXF（优先）**
 
 1. 盘点工作区图纸文件。  
-2. bash：`dwg2dxf`（仅 DWG）→ `ezdxf` 一次抽取墙/房间/家具/门几何/水电图层盘点 → 写 `floorplan_parse_report.md` / `.json` / `source_interpretation.json`。  
-3. 把报告要点展示给用户确认（版本、净高、墙厚、门窗、家具、水电）。  
+2. 调用量测流水线。脚本量测墙/房间/家具/门几何/水电图层，工作区只留下 QA 图。  
+3. 聊天里只给合并后的确认要点（数量、净高、墙厚、待确认项），不要再复述一份落模清单。  
 
 **B. 图片 / 手绘 / 扫描（含 PDF 光栅页）**
 
 1. 盘点工作区图片（及用户附件图）。  
 2. **必须真正读图**（多模态看图；可用 OCR 辅助文字），禁止只跑 coarse import 冒充识别。  
-3. 按上面清单写入同一份 `floorplan_parse_report.md` / `.json`，并标明 `source_kind: raster|hand_drawn` 与置信度。  
+3. 按上面清单完成识别，并标明 `source_kind: raster|hand_drawn` 与置信度。工作区仍然只留 QA 图。  
 4. 尺寸不清时，在报告里列出待确认问题，而不是猜一个 6×4m 壳。  
 
 **C. 确认之后才建模**
@@ -122,11 +116,17 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
    - 单面墙 → **`create_wall`**  
    - 门 / 窗 → **`create_door` / `create_window`**（需墙 entity id / 选中墙）  
    - 楼梯 → **`create_stairs`**  
-   - 床 / 沙发等家具 → **`search_components` → `place_component`**  
-   - 灯具 → **`place_lighting`**  
+   - 床 / 沙发等家具 → **`search_components` → `place_component`**。库里没有 `.skp` 时仍按尺寸落下，回执 `fallback_used` 为 true  
+   - 用户给了本地 `.skp` → **`import_project_component_asset`** 登记进项目库，再把对应家具的 `component_ref` 写成登记后的 id，然后重新落模  
+   - 灯具 → **`place_lighting`**。灯具模型缺失时同样用尺寸盒落下，并标明 `fallback_used`  
+   - 白墙、原木地板或风格 → 写入 `design_model.finishes` 后调用 **`toolman_apply_finishes`**，以上完并回查一致为准  
+   - 开关、插座和水电 → **`toolman_place_mep`**。有水电图时用图纸点位；没有时按房间推定，并列入待确认  
+   - 效果图 → **`toolman_capture_presentation`**。没有图像模型时交付机位截图，并说明未渲染；不要把截图说成效果图  
+   - 游览视频 → **`toolman_export_walkthrough`**，交付 `scripts/su_phases/walkthrough.mp4`
    - **仅当用户明确要整房 / 矩形房间 / 四面墙空壳** → `build_and_execute_rectangular_space` 或 `create_rectangular_room`  
    - **整房且同时要门/窗** → `create_rectangular_room(include_door=true, include_window=true)`（南墙门、北墙窗）；不要拆成「建房再选中墙开门」  
 4. **按图建模** → 见上文「总原则：先识别图纸，再建模」。不要把技能名 `sketchup` / `su` 当成工具名。  
+   **没有图纸、用户给了房间尺寸和净高** → `toolman_write_brief_model`，再 `toolman_floorplan_model_pipeline`。缺开间、进深或净高时先问，不要猜一套户型。  
 5. **复杂户型（已有确认数据）**  
    有 `source_interpretation` 时直接 `execute_project_model`（可缺 `design_model.json`，会建空文件再灌入墙段）。  
    无矢量墙段时：`init_design_project` → 写入 spaces/walls/openings → `execute_project_model`。  
@@ -153,9 +153,10 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
 
 - 不要 Computer Use 点 SketchUp。  
 - 不要把技能名 `sketchup` 写成 `toolName`（必须用 `mcp__sketchup-mcp-server__…`）。
-- 不要执行 `vendor/cad/sketchup/skills` 里的 Harness 技能（插件专用）。桌面只按本文件：按图先识别，用户确认后才 `execute_project_model`。  
-- 不要四面墙拆四步、不要逐步查询。  
-- 不要整屋删建；缺信息时再查询。  
+- `vendor/cad/sketchup/skills` 的 Harness 技能由桌面按当前阶段和门槛缺口加载短摘录。与本文件冲突时以本文件为准：按图先识别，用户确认后才 `execute_project_model`。  
+- 下一步由你决定。可以用 bash 写脚本并运行，也可以调用量测流水线、建墙、门窗、家具工具。写完后对照原图、叠加图和落模截图。  
+- 缺口需要定位实体时再查询；查到后再修改，并保留核对结果。  
+- 不要整屋删建。缺信息时查询对应实体，不要无目的地逐步扫全场。  
 - 不要把 coarse `import_source_pipeline` 当成「已解析图纸」。  
 - 不要对图片/手绘跳过读图，直接落模。  
 - 工具 `Error:` 开头或 `Floorplan import failed` 必须改参重试，不可假完成。

@@ -35,8 +35,9 @@ export function sketchUpUserIntentText(text: string): string {
 /** User already confirmed the report / asked to落模. */
 export function looksLikeExplicitModelConfirm(goal: string): boolean {
   if (looksLikeParsedFurniturePlacementGoal(goal)) return false
+  const text = sketchUpUserIntentText(goal)
   return /(?:确认|确定)[^。\n]{0,20}落模|^(?:确认|确定)(?:[，,]\s*进行落模)?(?:\s*$|\s*\n)|进行落模|执行项目模型落模|根据已确认[\s\S]{0,80}(?:落模|固化)|固化项目模型|继续落模/.test(
-    goal,
+    text,
   )
 }
 
@@ -91,6 +92,14 @@ export function looksLikeParsedFurniturePlacementGoal(goal: string): boolean {
   const fromParsed =
     /已解析|之前解析|之间解析|解析出来|解析的数据|解析数据|解析结果|已有解析|前序解析/.test(text)
   return wantsFurniture && fromParsed
+}
+
+/** The user already asked this long task to model the drawing. */
+export function looksLikeSketchUpFloorplanModelGoal(goal: string): boolean {
+  const text = sketchUpUserIntentText(goal)
+  if (!text || looksLikeSketchUpFloorplanParseOnlyGoal(text)) return false
+  if (looksLikeSketchUpContinueExecuteGoal(text) || looksLikeExplicitModelConfirm(text)) return true
+  return /平面图|户型|图纸|dwg|dxf|cad|floor\s*plan/i.test(text) && /建模|落模|落地/.test(text)
 }
 
 /** Parse/extract only — stop for user confirmation; do not treat落模 as in-scope yet. */

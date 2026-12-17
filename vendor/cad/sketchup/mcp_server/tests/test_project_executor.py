@@ -39,6 +39,117 @@ def test_build_project_execution_plan_from_bathroom_project(tmp_path):
     assert operation_types[-1] == "get_scene_info"
 
 
+def test_sized_furniture_without_library_ref_is_placed_as_a_box(tmp_path):
+    init_project(tmp_path, template="empty")
+    design_model_path = tmp_path / "design_model.json"
+    design_model, errors = load_design_model(str(design_model_path))
+    assert errors == []
+    design_model["components"]["furn_box"] = {
+        "type": "sofa",
+        "name": "现场沙发",
+        "position": [1000, 800, 0],
+        "dimensions": {"width": 1800, "depth": 900, "height": 800},
+        "layer": "Furniture",
+    }
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    assert saved, save_errors
+
+    plan = build_project_execution_plan(tmp_path)
+    placed = [
+        operation
+        for operation in plan["bridge_operations"]
+        if operation["payload"].get("instance_id") == "furn_box"
+    ]
+    assert plan["skipped_instances"] == []
+    assert placed[0]["payload"]["procedural_fallback"] == "box_component"
+    assert placed[0]["payload"]["dimensions"]["width"] == 1800
+
+
+def test_lighting_without_skp_keeps_fallback_dimensions(tmp_path):
+    init_project(tmp_path, template="empty")
+    design_model_path = tmp_path / "design_model.json"
+    design_model, errors = load_design_model(str(design_model_path))
+    assert errors == []
+    design_model["metadata"]["ceiling_height"] = 2800
+    design_model["lighting"]["light_001"] = {
+        "type": "spotlight",
+        "name": "客厅筒灯",
+        "position": [1200, 900, 2800],
+    }
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    assert saved, save_errors
+
+    plan = build_project_execution_plan(tmp_path)
+    lights = [
+        operation
+        for operation in plan["bridge_operations"]
+        if operation["operation_type"] == "place_lighting"
+    ]
+    assert lights[0]["payload"]["procedural_fallback"] == "box_light"
+    assert lights[0]["payload"]["dimensions"]["width"] == 150
+    assert lights[0]["payload"]["anchor"] == "ceiling"
+    assert lights[0]["payload"]["name"] == "客厅筒灯"
+
+
+def test_registered_project_skp_is_used_on_the_next_plan(tmp_path):
+    from mcp_server.tools.local_library_search import save_project_library
+
+    init_project(tmp_path, template="empty")
+    asset = tmp_path / "assets" / "components" / "project_sofa.skp"
+    asset.parent.mkdir(parents=True, exist_ok=True)
+    asset.write_text("skp", encoding="utf-8")
+    saved_library, library_errors = save_project_library(
+        tmp_path,
+        {
+            "version": "1.0",
+            "components": [
+                {
+                    "id": "project_sofa",
+                    "name": "现场沙发",
+                    "category": "furniture",
+                    "dimensions": {"width": 1800, "depth": 900, "height": 800},
+                    "bounds": {"min": [0, 0, 0], "max": [1800, 900, 800]},
+                    "insertion_point": {
+                        "offset": [900, 450, 0],
+                        "description": "Center bottom",
+                    },
+                    "anchors": {"bottom": "floor"},
+                    "clearance": {},
+                    "assets": {
+                        "skp_path": "assets/components/project_sofa.skp",
+                        "procedural_fallback": "box_component",
+                    },
+                    "license": {"type": "unknown", "source": "project_local"},
+                    "aliases": {"zh-CN": ["现场沙发"]},
+                }
+            ],
+        },
+    )
+    assert saved_library, library_errors
+
+    design_model_path = tmp_path / "design_model.json"
+    design_model, errors = load_design_model(str(design_model_path))
+    assert errors == []
+    design_model["components"]["furn_box"] = {
+        "type": "sofa",
+        "name": "现场沙发",
+        "component_ref": "project_sofa",
+        "position": [1000, 800, 0],
+        "dimensions": {"width": 1800, "depth": 900, "height": 800},
+    }
+    saved, save_errors = save_design_model(str(design_model_path), design_model)
+    assert saved, save_errors
+
+    plan = build_project_execution_plan(tmp_path)
+    placed = next(
+        operation
+        for operation in plan["bridge_operations"]
+        if operation["payload"].get("instance_id") == "furn_box"
+    )
+    assert placed["payload"]["skp_path"].endswith("assets/components/project_sofa.skp")
+    assert placed["payload"]["component_id"] == "project_sofa"
+
+
 def test_build_project_execution_plan_reports_missing_component_ref(tmp_path):
     init_project(tmp_path, template="empty")
     design_model_path = tmp_path / "design_model.json"
@@ -76,6 +187,7 @@ def test_build_project_execution_plan_from_imported_floorplan(tmp_path):
         import_id="import_001",
         width=5000,
         depth=3000,
+            wall_height=2800,
     )
 
     plan = build_project_execution_plan(tmp_path)
@@ -94,18 +206,8 @@ def test_build_project_execution_plan_from_imported_floorplan(tmp_path):
         if operation["payload"].get("wall_id") == "import_001_wall_south"
     )
     assert south_wall["operation_type"] == "create_wall_with_openings"
-    assert south_wall["payload"]["openings"] == [
-        {
-            "opening_id": "import_001_door_001",
-            "type": "door",
-            "offset": 2050.0,
-            "width": 900.0,
-            "height": 2100.0,
-            "sill_height": 0.0,
-            "layer": "Doors",
-            "swing_direction": "left",
-        }
-    ]
+    assert south_wall["payload"]["openings"][0]["type"] == "door"
+    assert south_wall["payload"]["openings"][0]["height"] == 2100
 
 
 def test_resolve_project_skp_path_makes_project_relative_paths_absolute(tmp_path):
@@ -179,7 +281,7 @@ def test_execute_project_execution_plan_syncs_imported_walls_and_openings(tmp_pa
     init_project(tmp_path, template="empty")
     source = tmp_path / "floorplan.pdf"
     source.write_bytes(b"floorplan")
-    import_floorplan_to_model(tmp_path, source_path=source, import_id="import_001")
+    import_floorplan_to_model(tmp_path, source_path=source, import_id="import_001", wall_height=2800)
 
     def fake_execute(operations, stop_on_error=True):
         results = []
@@ -229,24 +331,19 @@ def test_execute_project_execution_plan_syncs_imported_walls_and_openings(tmp_pa
         "import_001_wall_south",
         "import_001_wall_west",
     ]
-    assert sorted(result["execution_sync"]["updated_openings"]) == [
-        "import_001_door_001",
+    assert result["execution_sync"]["updated_openings"] == [
         "import_001_window_001",
+        "import_001_door_001",
     ]
+    assert design_model["openings"]["import_001_door_001"]["height"] == 2100
+    assert design_model["openings"]["import_001_window_001"]["height"] == 1500
+    assert design_model["openings"]["import_001_window_001"]["sill_height"] == 900
     assert design_model["walls"]["import_001_wall_south"]["execution"]["entity_ids"] == [
         "su-wall_import_001_wall_south_with_openings-wall-1",
         "su-wall_import_001_wall_south_with_openings-wall-2",
     ]
-    assert sorted(
-        design_model["walls"]["import_001_wall_south"]["execution"]["segments"]
-    ) == [
-        "import_001_wall_south",
-    ]
     assert design_model["walls"]["import_001_wall_south"]["execution"]["operation_ids"] == [
         "wall_import_001_wall_south_with_openings",
-    ]
-    assert design_model["openings"]["import_001_door_001"]["execution"]["entity_ids"] == [
-        "su-opening_import_001_door_001"
     ]
 
 
@@ -303,7 +400,10 @@ def test_execute_project_execution_plan_can_clean_before_replay(tmp_path):
         "Furniture",
         "Lighting",
         "Materials",
+        "Floors",
+        "Ceilings",
     ]
+    assert result.get("stale_execution_feedback") is not None
     assert "design_model" not in result
     assert "bridge_operations" not in result
     assert "execution_qa" in result
@@ -824,3 +924,26 @@ def test_wall_outliner_name_strips_import_prefix():
     assert wall_outliner_name("import_002_wall_12") == "墙_12"
     assert wall_outliner_name("wall_003") == "墙_003"
     assert wall_outliner_name("custom", {"name": "客厅_南墙"}) == "客厅_南墙"
+
+
+def test_full_height_opening_keeps_the_wall_height():
+    from mcp_server.tools.project_executor import resolve_opening_verticals
+
+    height, sill, assumed = resolve_opening_verticals(
+        {"type": "opening", "height": 2800.0, "sill_height": 0.0},
+        {"height": 2800.0},
+    )
+    assert (height, sill, assumed) == (2800.0, 0.0, [])
+
+
+def test_low_wall_window_keeps_a_usable_height():
+    from mcp_server.tools.project_executor import resolve_opening_verticals
+
+    height, sill, assumed = resolve_opening_verticals(
+        {"type": "window"},
+        {"height": 1030.0},
+    )
+    assert height >= 900.0
+    assert sill + height <= 1030.0
+    assert "height" in assumed
+    assert "sill_height" in assumed

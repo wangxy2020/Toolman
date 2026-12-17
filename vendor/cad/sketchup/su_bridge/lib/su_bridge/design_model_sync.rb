@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'fileutils'
 require 'monitor'
 require 'time'
 
@@ -51,7 +52,7 @@ module SuBridge
       path = existing_design_model_path
       return nil unless File.exist?(path)
 
-      JSON.parse(File.read(path))
+      compose_design_model(JSON.parse(File.read(path)))
     rescue JSON::ParserError => e
       puts "[SuBridge] Failed to parse design_model.json: #{e.message}"
       nil
@@ -62,11 +63,98 @@ module SuBridge
     # @return [Boolean] true if successful
     def save(data)
       data["updated_at"] = Time.now.utc.iso8601 if data.is_a?(Hash)
-      File.write(@design_model_path, JSON.pretty_generate(data))
+      write_split_design_model(data)
       true
     rescue IOError, JSON::GeneratorError => e
       puts "[SuBridge] Failed to save design_model.json: #{e.message}"
       false
+    end
+
+    DOMAIN_FILES = {
+      "architecture" => ["design_architecture.json", %w[walls openings spaces]],
+      "furniture" => ["design_furniture.json", %w[components]],
+      "ceiling" => ["design_ceiling.json", %w[lighting ceiling_zones]],
+      "mep" => ["design_mep.json", %w[mep]],
+      "elevations" => ["design_elevations.json", %w[elevations]],
+      "finishes" => ["design_finishes.json", %w[finishes]],
+      "presentation" => ["design_presentation.json", %w[presentation]],
+    }.freeze
+
+    def design_model_index?(data)
+      return false unless data.is_a?(Hash)
+      return true if data["kind"] == "design_model_index"
+      domains = data["domains"] || (data["metadata"].is_a?(Hash) ? data["metadata"]["domains"] : nil)
+      domains.is_a?(Hash) && !data.key?("walls") && !data.key?("components") && !data.key?("spaces")
+    end
+
+    def compose_design_model(data)
+      return data unless design_model_index?(data)
+
+      domains = data["domains"] || (data["metadata"].is_a?(Hash) ? data["metadata"]["domains"] : {}) || {}
+      DOMAIN_FILES.each do |domain, (filename, keys)|
+        pointer = domains[domain]
+        next if pointer.nil? || pointer == false
+        relative = pointer.is_a?(Hash) ? (pointer["file"] || filename) : pointer.to_s
+        path = File.join(@project_path, relative)
+        return nil unless File.exist?(path)
+        payload = JSON.parse(File.read(path))
+        keys.each { |key| data[key] = payload[key] if payload.key?(key) }
+      end
+      %w[spaces components lighting walls openings mep elevations finishes presentation].each do |key|
+        data[key] = {} if data[key].nil?
+      end
+      data.delete("kind")
+      data
+    end
+
+    def domain_has_content?(data, keys)
+      keys.any? do |key|
+        value = data[key]
+        value.is_a?(Hash) && !value.empty?
+      end
+    end
+
+    def write_split_design_model(data)
+      domains = {}
+      domain_keys = DOMAIN_FILES.values.flat_map { |(_file, keys)| keys }
+      DOMAIN_FILES.each do |domain, (filename, keys)|
+        path = File.join(@project_path, filename)
+        unless domain_has_content?(data, keys)
+          File.delete(path) if File.exist?(path)
+          next
+        end
+        payload = {
+          "kind" => "design_model_domain",
+          "domain" => domain,
+          "version" => data["version"] || "1.0",
+          "project_name" => data["project_name"],
+          "updated_at" => data["updated_at"],
+        }
+        keys.each { |key| payload[key] = data[key] if data.key?(key) }
+        File.write(path, JSON.pretty_generate(payload))
+        domains[domain] = { "file" => filename }
+      end
+
+      index = {}
+      %w[version project_name created_at updated_at metadata quality_flags semantic_anchors layers execution].each do |key|
+        index[key] = data[key] if data.key?(key)
+      end
+      data.each do |key, value|
+        next if %w[kind domains import_sessions].include?(key)
+        next if index.key?(key) || domain_keys.include?(key)
+        index[key] = value
+      end
+      index["kind"] = "design_model_index"
+      index["domains"] = domains
+      index["metadata"] = {} unless index["metadata"].is_a?(Hash)
+      index["metadata"]["domains"] = domains
+      File.write(@design_model_path, JSON.pretty_generate(index))
+
+      sessions = data["import_sessions"]
+      return unless sessions.is_a?(Hash)
+      sessions_path = File.join(@project_path, ".toolman", "su", "import_sessions.json")
+      FileUtils.mkdir_p(File.dirname(sessions_path))
+      File.write(sessions_path, JSON.pretty_generate("import_sessions" => sessions))
     end
 
     # Add a single entity to design_model.json
@@ -189,24 +277,6 @@ module SuBridge
       sync_to_file!
     end
 
-    # Schedule a debounced full sync. Prefer this after create_* ops.
-    def schedule_sync!(debounce_ms = nil)
-      delay_ms = (debounce_ms || @sync_debounce_ms).to_f
-      if defined?(UI) && UI.respond_to?(:start_timer)
-        UI.stop_timer(@pending_sync_timer) if @pending_sync_timer
-        @pending_sync_timer = UI.start_timer(delay_ms / 1000.0, false) do
-          @pending_sync_timer = nil
-          sync_to_file!
-        end
-        { scheduled: true, debounce_ms: delay_ms }
-      else
-        sync_to_file!
-      end
-    rescue => e
-      puts "[SuBridge] schedule_sync! failed: #{e.message}"
-      sync_to_file!
-    end
-
     # Sync SketchUp model state to design_model.json
     # Reads all relevant entities and writes to JSON file
     #
@@ -220,8 +290,17 @@ module SuBridge
       # Update timestamp
       data["updated_at"] = Time.now.utc.iso8601
 
-      # Sync entities from SketchUp
-      data["components"] = extract_components(model)
+      # Scene entities update in place. Parsed components that are not scene
+      # entity ids stay in the project file until they are placed.
+      scene_components = extract_components(model)
+      kept = {}
+      (data["components"] || {}).each do |key, value|
+        next if key.to_s.start_with?("entity_")
+        entity_id = value.is_a?(Hash) ? value["entity_id"].to_s.sub(/\Aentity_/, "") : ""
+        next if !entity_id.empty? && scene_components.key?("entity_#{entity_id}")
+        kept[key] = value
+      end
+      data["components"] = kept.merge(scene_components)
       data["layers"] = extract_layers(model)
 
       # Save

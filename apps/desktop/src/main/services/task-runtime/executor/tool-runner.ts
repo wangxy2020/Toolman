@@ -43,6 +43,10 @@ export function readJsonToolFailureMessage(output: string): string | null {
     if (typeof parsed.status !== 'string' || !/^(failed|error)$/i.test(parsed.status)) {
       return null
     }
+    const checked = (parsed as { checked_count?: unknown }).checked_count
+    if (typeof checked === 'number' && /^(failed|passed|no_constraints)$/i.test(parsed.status)) {
+      return null
+    }
     if (typeof parsed.error === 'string' && parsed.error.trim()) {
       return parsed.error.trim()
     }

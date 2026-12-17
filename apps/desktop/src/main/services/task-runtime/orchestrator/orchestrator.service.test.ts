@@ -26,6 +26,11 @@ vi.mock('../task-event.service', () => ({
   emitTaskFinished: vi.fn(),
 }))
 
+vi.mock('../agent-loop/task-agent-loop', () => ({
+  runTaskAgentLoop: vi.fn(),
+  TaskAgentLoopError: class TaskAgentLoopError extends Error {},
+}))
+
 vi.mock('../task-runtime-tool-context', () => ({
   prepareTaskToolRuntime: vi.fn(async () => ({
     mcpServerIds: [],

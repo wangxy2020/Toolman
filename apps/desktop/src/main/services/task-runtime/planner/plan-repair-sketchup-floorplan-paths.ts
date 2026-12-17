@@ -98,12 +98,42 @@ function rankFloorplanPath(path: string): number {
 /** Drawing name written in the user message, including names that contain spaces. */
 export function requestedFloorplanHintFromText(text: string | undefined): string {
   const raw = text ?? ''
-  const extAt = raw.search(/\.(?:dwg|dxf|pdf)\b/i)
-  if (extAt < 0) return ''
+  const extMatch = raw.match(/\.(?:dwg|dxf|pdf|png|jpe?g|webp|tiff?|bmp)\b/i)
+  if (!extMatch || extMatch.index == null) return ''
+  const extAt = extMatch.index
   let start = extAt
   while (start > 0 && /[A-Za-z0-9._\- \u4e00-\u9fff]/.test(raw[start - 1]!)) start -= 1
-  const ext = raw.slice(extAt, extAt + 4)
-  return `${raw.slice(start, extAt).trim()}${ext}`.trim()
+  return `${raw.slice(start, extAt).trim()}${extMatch[0]}`.trim()
+}
+
+function messageAsksForRaster(text: string): boolean {
+  return /图片|扫描|手绘|草图|\.png|\.jpe?g|\.webp/i.test(text)
+}
+
+function projectDrawings(workspaceRoot: string): string[] {
+  return walkFloorplanFiles(workspaceRoot, { maxFiles: 80 }).filter(
+    (absolute) => !/imports[/\\].*[/\\]source[/\\]/i.test(absolute),
+  )
+}
+
+function relativeDrawing(workspaceRoot: string, absolute: string): string {
+  return relative(workspaceRoot, absolute).split('\\').join('/') || absolute
+}
+
+/** Longest drawing stem written in the message. "floor plan3" must beat a CAD stem "floor plan". */
+function findDrawingMentionedInText(workspaceRoot: string, text: string): string | null {
+  const haystack = text.toLowerCase()
+  if (!haystack.trim()) return null
+  const ranked = projectDrawings(workspaceRoot)
+    .map((absolute) => {
+      const rel = relativeDrawing(workspaceRoot, absolute)
+      const file = rel.split('/').pop() ?? rel
+      const stem = file.replace(/\.[^.]+$/, '').toLowerCase()
+      return { rel, stem, absolute }
+    })
+    .filter((item) => item.stem.length >= 4 && haystack.includes(item.stem))
+    .sort((left, right) => right.stem.length - left.stem.length || left.rel.localeCompare(right.rel))
+  return ranked[0]?.rel ?? null
 }
 
 function drawingMatchesHint(relativePath: string, hint: string): boolean {
@@ -122,11 +152,9 @@ function drawingMatchesHint(relativePath: string, hint: string): boolean {
 
 function findNamedFloorplanRelativePath(workspaceRoot: string, hint: string): string | null {
   if (!hint) return null
-  const cad = walkFloorplanFiles(workspaceRoot, { cadOnly: true, maxFiles: 40 })
-  const files = cad.length > 0 ? cad : walkFloorplanFiles(workspaceRoot, { maxFiles: 80 })
-  const matched = files
-    .map((absolute) => relative(workspaceRoot, absolute).split('\\').join('/') || absolute)
-    .filter((rel) => drawingMatchesHint(rel, hint) && rankFloorplanPath(join(workspaceRoot, rel)) <= 2)
+  const matched = projectDrawings(workspaceRoot)
+    .map((absolute) => relativeDrawing(workspaceRoot, absolute))
+    .filter((rel) => drawingMatchesHint(rel, hint))
   if (matched.length === 0) return null
   matched.sort(
     (left, right) =>
@@ -134,6 +162,18 @@ function findNamedFloorplanRelativePath(workspaceRoot: string, hint: string): st
       left.localeCompare(right),
   )
   return matched[0] ?? null
+}
+
+function findProjectRasterRelativePath(workspaceRoot: string): string | null {
+  const rasters = projectDrawings(workspaceRoot).filter((absolute) => {
+    const ext = extname(absolute).toLowerCase()
+    return !CAD_EXTS.has(ext) && rankFloorplanPath(absolute) <= 3
+  })
+  if (rasters.length === 0) return null
+  rasters.sort(
+    (left, right) => rankFloorplanPath(left) - rankFloorplanPath(right) || left.localeCompare(right),
+  )
+  return relativeDrawing(workspaceRoot, rasters[0]!)
 }
 
 export function findFirstFloorplanRelativePath(workspaceRoot: string): string | null {
@@ -191,13 +231,20 @@ export function findFloorplanRelativePathForTask(task?: TaskPlanContext): string
     const parent = workspaceRoot.match(/^(.*)\/\.toolman\/tasks(?:\/|$)/)?.[1]
     if (parent) roots.push(parent)
   }
-  const hint = requestedFloorplanHintFromText(`${task.goal ?? ''} ${task.title ?? ''}`)
+  const requestText = `${task.goal ?? ''} ${task.title ?? ''}`
+  const hint = requestedFloorplanHintFromText(requestText)
   const seen = new Set<string>()
   for (const root of roots) {
     if (!root || seen.has(root) || !existsSync(root)) continue
     seen.add(root)
     const named = findNamedFloorplanRelativePath(root, hint)
     if (named) return named
+    const mentioned = findDrawingMentionedInText(root, requestText)
+    if (mentioned) return mentioned
+    if (messageAsksForRaster(requestText)) {
+      const raster = findProjectRasterRelativePath(root)
+      if (raster) return raster
+    }
     const fromImport = findImportSessionSourceRelativePath(root)
     const fromWalk = findFirstFloorplanRelativePath(root)
     // Prefer project-root CAD; fall back to already-registered import source.

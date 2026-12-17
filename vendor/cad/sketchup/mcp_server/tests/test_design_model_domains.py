@@ -1,4 +1,4 @@
-"""Domain split for architecture, furniture, ceiling, MEP, and elevations."""
+"""The design model is stored as an index plus one file per discipline."""
 
 from __future__ import annotations
 
@@ -12,6 +12,16 @@ from mcp_server.resources.design_model_schema import (
 )
 from mcp_server.tools.sheet_layout import merge_sheet_layout_into_design_model
 
+DOMAIN_NAMES = (
+    "design_architecture.json",
+    "design_furniture.json",
+    "design_ceiling.json",
+    "design_mep.json",
+    "design_elevations.json",
+    "design_finishes.json",
+    "design_presentation.json",
+)
+
 
 def _walls() -> dict:
     return {
@@ -22,21 +32,14 @@ def _walls() -> dict:
     }
 
 
-def test_empty_project_writes_index_without_domain_files(tmp_path: Path):
+def test_empty_project_writes_index_without_empty_disciplines(tmp_path: Path):
     saved, errors = save_design_model(str(tmp_path / "design_model.json"), create_empty_template("empty"))
     assert saved is True
     assert errors == []
-    index = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
-    assert index["kind"] == "design_model_index"
-    assert "walls" not in index
-    assert index["domains"] == {}
-    for name in (
-        "design_architecture.json",
-        "design_furniture.json",
-        "design_ceiling.json",
-        "design_mep.json",
-        "design_elevations.json",
-    ):
+    stored = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    assert stored.get("kind") == "design_model_index"
+    assert "walls" not in stored
+    for name in DOMAIN_NAMES:
         assert not (tmp_path / name).exists()
     loaded, load_errors = load_design_model(str(tmp_path / "design_model.json"))
     assert load_errors == []
@@ -45,7 +48,7 @@ def test_empty_project_writes_index_without_domain_files(tmp_path: Path):
     assert loaded["components"] == {}
 
 
-def test_architecture_and_furniture_create_only_present_domains(tmp_path: Path):
+def test_architecture_and_furniture_split_into_discipline_files(tmp_path: Path):
     model = create_empty_template("split")
     model["walls"] = _walls()
     model["spaces"] = {
@@ -58,26 +61,37 @@ def test_architecture_and_furniture_create_only_present_domains(tmp_path: Path):
         "furn_001": {"type": "table", "name": "圆桌", "position": [2000, 1500, 0]}
     }
     model["metadata"]["source_room_ceilings"] = [{"name": "客厅", "ceiling_mm": 2500}]
+    model["import_sessions"] = {
+        "import_001": {
+            "source_file": "plan.dxf",
+            "source_type": "dxf",
+            "status": "imported",
+        }
+    }
     saved, errors = save_design_model(str(tmp_path / "design_model.json"), model)
     assert saved is True, errors
-    assert (tmp_path / "design_architecture.json").exists()
-    assert (tmp_path / "design_furniture.json").exists()
-    assert not (tmp_path / "design_ceiling.json").exists()
-    assert not (tmp_path / "design_mep.json").exists()
-    assert not (tmp_path / "design_elevations.json").exists()
+    stored = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    assert stored["kind"] == "design_model_index"
+    assert "walls" not in stored
+    assert "import_sessions" not in stored
     architecture = json.loads((tmp_path / "design_architecture.json").read_text(encoding="utf-8"))
     furniture = json.loads((tmp_path / "design_furniture.json").read_text(encoding="utf-8"))
     assert len(architecture["walls"]) == 4
     assert furniture["components"]["furn_001"]["name"] == "圆桌"
+    assert not (tmp_path / "design_ceiling.json").exists()
+    assert not (tmp_path / "design_mep.json").exists()
+    sessions = json.loads((tmp_path / ".toolman" / "su" / "import_sessions.json").read_text(encoding="utf-8"))
+    assert sessions["import_sessions"]["import_001"]["status"] == "imported"
     loaded, load_errors = load_design_model(str(tmp_path / "design_model.json"))
     assert load_errors == []
     assert loaded is not None
     assert len(loaded["walls"]) == 4
     assert loaded["components"]["furn_001"]["name"] == "圆桌"
+    assert loaded["import_sessions"]["import_001"]["status"] == "imported"
     assert loaded["metadata"]["source_room_ceilings"][0]["ceiling_mm"] == 2500
 
 
-def test_plan_height_marks_create_elevations_file_without_ceiling_or_mep(tmp_path: Path):
+def test_plan_height_marks_go_to_elevations(tmp_path: Path):
     model = create_empty_template("elev")
     model["walls"] = _walls()
     merge_sheet_layout_into_design_model(
@@ -94,15 +108,13 @@ def test_plan_height_marks_create_elevations_file_without_ceiling_or_mep(tmp_pat
     )
     saved, errors = save_design_model(str(tmp_path / "design_model.json"), model)
     assert saved is True, errors
-    assert (tmp_path / "design_architecture.json").exists()
-    assert (tmp_path / "design_elevations.json").exists()
-    assert not (tmp_path / "design_ceiling.json").exists()
-    assert not (tmp_path / "design_mep.json").exists()
+    stored = json.loads((tmp_path / "design_model.json").read_text(encoding="utf-8"))
+    assert "elevations" not in stored
     elevations = json.loads((tmp_path / "design_elevations.json").read_text(encoding="utf-8"))
     assert elevations["elevations"]["marks"]["door_height_marks"][0]["mm"] == 1890
 
 
-def test_ceiling_and_mep_files_appear_only_when_those_domains_have_content(tmp_path: Path):
+def test_ceiling_and_mep_split_when_they_have_content(tmp_path: Path):
     model = create_empty_template("later")
     model["walls"] = _walls()
     model["lighting"] = {"light_001": {"type": "recessed_light", "position": [2000, 1500, 2500]}}
@@ -118,44 +130,60 @@ def test_ceiling_and_mep_files_appear_only_when_those_domains_have_content(tmp_p
     assert "sock_001" in loaded["mep"]
 
 
-def test_saving_raw_index_keeps_existing_domain_files(tmp_path: Path):
+def test_saving_a_legacy_index_keeps_discipline_files(tmp_path: Path):
     model = create_empty_template("index-save")
     model["walls"] = _walls()
     model["components"] = {
         "furn_001": {"type": "table", "name": "圆桌", "position": [2000, 1500, 0]}
     }
     path = tmp_path / "design_model.json"
-    saved, errors = save_design_model(str(path), model)
-    assert saved is True, errors
-    index = json.loads(path.read_text(encoding="utf-8"))
+    index = {
+        "kind": "design_model_index",
+        "version": "1.0",
+        "project_name": "index-save",
+        "domains": {
+            "architecture": {"file": "design_architecture.json"},
+            "furniture": {"file": "design_furniture.json"},
+        },
+        "metadata": {},
+    }
+    (tmp_path / "design_architecture.json").write_text(
+        json.dumps({"walls": model["walls"], "spaces": {}, "openings": {}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "design_furniture.json").write_text(
+        json.dumps({"components": model["components"]}),
+        encoding="utf-8",
+    )
+    path.write_text(json.dumps(index), encoding="utf-8")
     saved, errors = save_design_model(str(path), index)
     assert saved is True, errors
-    assert (tmp_path / "design_architecture.json").exists()
-    assert (tmp_path / "design_furniture.json").exists()
-    loaded, load_errors = load_design_model(str(path))
-    assert load_errors == []
-    assert loaded is not None
-    assert len(loaded["walls"]) == 4
-    assert loaded["components"]["furn_001"]["name"] == "圆桌"
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["kind"] == "design_model_index"
+    architecture = json.loads((tmp_path / "design_architecture.json").read_text(encoding="utf-8"))
+    furniture = json.loads((tmp_path / "design_furniture.json").read_text(encoding="utf-8"))
+    assert len(architecture["walls"]) == 4
+    assert furniture["components"]["furn_001"]["name"] == "圆桌"
 
 
-def test_saving_index_with_missing_domain_file_does_not_delete_the_others(tmp_path: Path):
-    model = create_empty_template("missing-domain")
-    model["walls"] = _walls()
-    model["components"] = {
-        "furn_001": {"type": "table", "name": "圆桌", "position": [2000, 1500, 0]}
-    }
+def test_legacy_index_with_missing_domain_file_is_refused(tmp_path: Path):
     path = tmp_path / "design_model.json"
-    saved, errors = save_design_model(str(path), model)
-    assert saved is True, errors
-    (tmp_path / "design_architecture.json").unlink()
-    index = json.loads(path.read_text(encoding="utf-8"))
+    (tmp_path / "design_furniture.json").write_text(
+        json.dumps({"components": {"furn_001": {"type": "table", "name": "圆桌"}}}),
+        encoding="utf-8",
+    )
+    index = {
+        "kind": "design_model_index",
+        "domains": {
+            "architecture": {"file": "design_architecture.json"},
+            "furniture": {"file": "design_furniture.json"},
+        },
+    }
+    path.write_text(json.dumps(index), encoding="utf-8")
     saved, errors = save_design_model(str(path), index)
     assert saved is False
     assert any("design_architecture.json" in error for error in errors)
     assert (tmp_path / "design_furniture.json").exists()
-    furniture = json.loads((tmp_path / "design_furniture.json").read_text(encoding="utf-8"))
-    assert furniture["components"]["furn_001"]["name"] == "圆桌"
 
 
 def test_legacy_single_file_still_loads(tmp_path: Path):

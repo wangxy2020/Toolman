@@ -1,5 +1,8 @@
 import { isActiveTaskStatus, isTerminalTaskStatus, type TaskStatus } from './types.js'
 import {
+  looksLikeLongTaskContinueIntent,
+} from './long-task-contract.js'
+import {
   buildSketchUpLongTaskGoal,
   looksLikeSketchUpIncrementalEdit,
   looksLikeSketchUpOrganizeOnly,
@@ -48,9 +51,7 @@ export type LongTaskAttachResult = {
 }
 
 export function looksLikeContinueIntent(text: string): boolean {
-  return /继续|未完成步骤|下一步|恢复任务|接着做|再试|重试|按解析.*建模|确认分区.*建模|按.*报告.*建模/i.test(
-    text.trim(),
-  )
+  return looksLikeLongTaskContinueIntent(text)
 }
 
 function detectSketchUp(

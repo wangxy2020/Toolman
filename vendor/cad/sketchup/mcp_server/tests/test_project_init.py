@@ -29,7 +29,7 @@ def test_init_project_empty_template_creates_workspace_files(tmp_path):
     assert (project_path / ".claude" / "skills" / "bathroom-planning" / "SKILL.md").exists()
     assert (project_path / "snapshots").is_dir()
     assert (project_path / "snapshots" / "manifest.json").exists()
-    assert (project_path / "imports").is_dir()
+    assert (project_path / ".toolman" / "su" / "imports").is_dir()
 
     design_model = read_saved_design_model(project_path / "design_model.json")
     assets_lock = json.loads((project_path / "assets.lock.json").read_text())
@@ -70,7 +70,7 @@ def test_init_project_bathroom_template_creates_seed_bathroom(tmp_path):
     assert (project_path / "assets" / "components").is_dir()
     assert (project_path / "component_library.json").exists()
     assert (project_path / "snapshots" / "manifest.json").exists()
-    assert (project_path / "imports").is_dir()
+    assert (project_path / ".toolman" / "su" / "imports").is_dir()
     assert (project_path / "AGENTS.md").exists()
     assert (project_path / "CLAUDE.md").exists()
     assert (project_path / ".agents" / "skills" / "designer-workflow" / "SKILL.md").exists()

@@ -1,4 +1,8 @@
 import {
+  writeFloorplanConfirmation as writeFloorplanConfirmationFile,
+} from './floorplan-artifacts'
+
+import {
   isBranchOnlyEditMetadata,
   isSketchUpTrunkComplete,
   looksLikeContinueIntent,
@@ -9,6 +13,7 @@ import {
 
 import {
   looksLikeSketchUpConfirmUtterance,
+  looksLikeSketchUpFloorplanModelGoal,
   looksLikeSketchUpGoal,
 } from './planner/plan-repair-goals'
 
@@ -24,6 +29,7 @@ import {
   resolveTaskPlannerModelId,
 } from './resolve-models'
 import { getAgentTask, updateAgentTaskRecord } from './store'
+import { resolveTaskToolWorkingDirectory } from './task-workspace.service'
 import { clearTaskEventLog } from './task-event-log'
 import { prepareFailedTaskForRetry } from './task-queue/task-resume.service'
 import { syncWorkflowCriteriaOntoTask } from './workflow-task-criteria'
@@ -39,12 +45,37 @@ function syncTaskModelsFromAssistant(taskId: string, assistantId: string | undef
   })
 }
 
+function writeFloorplanConfirmation(task: AgentTask): void {
+  let root = ''
+  try {
+    root = resolveTaskToolWorkingDirectory(task)
+  } catch {
+    root = task.workspaceRoot?.trim() || ''
+  }
+  if (!root) return
+  writeFloorplanConfirmationFile(root)
+}
+
 function clearRunFailureMetadata(metadata: Record<string, unknown> | undefined) {
   const next = { ...(metadata ?? {}) }
   delete next.lastReflection
   delete next.executorFailureReason
   delete next.stageGateFailureReason
   delete next.orchestratorFailureReason
+  return next
+}
+
+/** A wiped history is a new run: modeling counters from the previous run must not block it. */
+function clearRunModelingMetadata(metadata: Record<string, unknown> | undefined) {
+  const next = clearRunFailureMetadata(metadata)
+  delete next.modelPipelineAttempts
+  delete next.floorplanGeometryReady
+  delete next.floorplanWorkMemory
+  delete next.floorplanVisionReviewed
+  delete next.floorplanModelVisionReviewed
+  delete next.lastGapKey
+  delete next.completionGate
+  delete next.agentNarration
   return next
 }
 
@@ -108,6 +139,7 @@ export function prepareTaskForChatSend(taskId: string, userText: string) {
   // evidence and force planning the confirmed modeling stage instead of treating
   // "确定" as a brand new one word task.
   if (isSketchUpConfirmation && !isActiveRun) {
+    writeFloorplanConfirmation(task)
     const next = updateAgentTaskRecord(task.id, {
       status: 'pending',
       goal,
@@ -121,6 +153,8 @@ export function prepareTaskForChatSend(taskId: string, userText: string) {
           reason: '用户确认解析结果，继续落模',
           at: Date.now(),
         },
+        awaitingFloorplanConfirm: false,
+        floorplanConfirmed: true,
         branchOnlyEdit: undefined,
         branchMacroApplied: false,
         branchMacroSummary: undefined,
@@ -138,7 +172,7 @@ export function prepareTaskForChatSend(taskId: string, userText: string) {
     return prepareFailedTaskForRetry(task)
   }
 
-  // Small SketchUp tweaks: keep P1–P8 trunk, only plan branch steps.
+  // Small SketchUp tweaks: keep completed history; append branch macros for agent-loop drain.
   if (
     isTerminalTaskStatus(task.status) &&
     task.history.length > 0 &&
@@ -175,8 +209,9 @@ export function prepareTaskForChatSend(taskId: string, userText: string) {
     (goal && goal !== task.goal && !isActiveRun)
 
   if (shouldResetForNewGoal) {
-    const macro = tryMatchSketchUpBranchEditMacro(goal)
-    const slot = !macro ? tryHeuristicSketchUpSlotFill(goal) : null
+    const floorplanModel = looksLikeSketchUpFloorplanModelGoal(goal)
+    const macro = floorplanModel ? null : tryMatchSketchUpBranchEditMacro(goal)
+    const slot = !macro && !floorplanModel ? tryHeuristicSketchUpSlotFill(goal) : null
     const slotOk = slot?.ok === true ? slot : null
     const appliedSteps = macro?.steps ?? (slotOk ? compileSketchUpSlotFill(slotOk.fill) : null)
     const appliedSummary = macro?.summary ?? (slotOk ? `槽位：${slotOk.fill.templateId}` : undefined)
@@ -189,13 +224,16 @@ export function prepareTaskForChatSend(taskId: string, userText: string) {
       retryCount: 0,
       currentStepId: null,
       metadata: {
-        ...clearRunFailureMetadata(task.metadata),
+        ...clearRunModelingMetadata(task.metadata),
+        awaitingFloorplanConfirm: false,
+        floorplanConfirmed: looksLikeSketchUpFloorplanModelGoal(goal),
         branchOnlyEdit: undefined,
         branchMacroApplied: Boolean(appliedSteps?.length),
         branchMacroSummary: appliedSummary,
         branchMacroIntent: macro?.intent ?? slotOk?.fill.templateId,
       },
     })
+    if (looksLikeSketchUpFloorplanModelGoal(goal)) writeFloorplanConfirmation(task)
     clearTaskEventLog(task)
     if (appliedSteps?.length) {
       task = appendBranchSuggestionSteps(task, appliedSteps)

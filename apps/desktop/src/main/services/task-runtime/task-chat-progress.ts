@@ -3,6 +3,7 @@ import type { ContentBlock, TaskEvent } from '@toolman/shared'
 import { getMessageRepository } from '../../db/repos'
 import { emitStreamEvent } from '../agent-generation/emit'
 import { localizeTaskFailureReason } from './chat-task-send-helpers'
+import { getAgentTask } from './store'
 import { formatTaskEventThinkingLine } from './task-progress-presenter'
 
 export { formatTaskEventThinkingLine }
@@ -95,11 +96,20 @@ export function createTaskChatProgressPublisher(options: {
     ]
   }
 
+  const cumulativeTokenUsage = () => {
+    if (!options.taskId) return null
+    const total = getAgentTask(options.taskId)?.budget.used.total ?? 0
+    if (!Number.isFinite(total) || total <= 0) return null
+    // Agent-loop only accumulates a running total; prompt/completion split is unavailable.
+    return { prompt: 0, completion: 0, total: Math.round(total) }
+  }
+
   const publishNow = () => {
     pendingPublish = false
     const thinkingText = formatTaskProgressThinkingText(lines)
     const visibleText = formatTaskProgressVisibleText(lines)
     const contentBlocks = buildContentBlocks()
+    const tokenUsage = cumulativeTokenUsage()
     const toolIdsToEmit = emitAllToolsOnce
       ? [...tools.keys()]
       : [...dirtyToolIds]
@@ -110,6 +120,7 @@ export function createTaskChatProgressPublisher(options: {
       status: 'streaming',
       content: visibleText,
       contentBlocks,
+      ...(tokenUsage ? { tokenUsage } : {}),
     })
 
     const timestamp = Date.now()
@@ -225,6 +236,9 @@ export function createTaskChatProgressPublisher(options: {
         result: tool.result,
         status: tool.status,
       }))
+    },
+    getTokenUsage() {
+      return cumulativeTokenUsage()
     },
   }
 }

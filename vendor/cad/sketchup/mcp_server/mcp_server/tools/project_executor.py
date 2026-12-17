@@ -42,9 +42,13 @@ from mcp_server.tools.sheet_layout import is_preview_only_instance
 from mcp_server.tools.wall_solid_geometry import apply_oblique_end_cuts, valid_end_cuts
 from mcp_server.tools.wall_layout_normalize import (
     align_orthogonal_wall_butts_stable,
+    close_orthogonal_l_corners,
     collapse_and_cull_walls,
     dedupe_parallel_wall_solids,
+    absorb_short_opening_piers,
+    drop_degenerate_walls,
     drop_thickness_spanning_stubs,
+    extend_hosts_to_fit_openings,
     fit_import_spaces_to_walls,
     normalize_imported_wall_layout,
     prefer_richer_import_openings,
@@ -73,6 +77,10 @@ DEFAULT_CLEAN_LAYERS = [
     "Furniture",
     "Lighting",
     "Materials",
+    # Floors/Ceilings are recipe-built; leave them out of clean and they stack
+    # with identical names on every pipeline re-run.
+    "Floors",
+    "Ceilings",
 ]
 POST_CLEAN_AUDIT_LAYER = "Layer0"
 POST_CLEAN_AUDIT_LIMIT = 1000
@@ -153,6 +161,101 @@ def _wall_path_length(path: list[Any], wall_id: str) -> float:
     return length
 
 
+DEFAULT_WINDOW_SILL_MM = 900.0
+DEFAULT_WINDOW_HEIGHT_MM = 1500.0
+DEFAULT_DOOR_HEIGHT_MM = 2100.0
+_OPENING_HEAD_CLEARANCE_MM = 40.0
+_MIN_OPENING_HEIGHT_MM = 300.0
+
+
+def resolve_opening_verticals(
+    opening: dict[str, Any],
+    wall: dict[str, Any] | None,
+) -> tuple[float, float, list[str]]:
+    """Return (height, sill, assumed_fields) for a hosted opening.
+
+    Parse often leaves window height and sill unconfirmed. Those openings still
+    have to be cut, so missing values use a residential default and are marked
+    for confirmation. A short wall lowers the sill so the opening still fits.
+    """
+    kind = str(opening.get("type") or "opening")
+    try:
+        wall_height = float(wall.get("height")) if isinstance(wall, dict) and isinstance(wall.get("height"), (int, float)) else 2700.0
+    except (TypeError, ValueError):
+        wall_height = 2700.0
+    if wall_height <= 0:
+        wall_height = 2700.0
+    assumed: list[str] = []
+    raw_height = opening.get("height")
+    raw_sill = opening.get("sill_height")
+    height = float(raw_height) if isinstance(raw_height, (int, float)) and float(raw_height) > 0 else None
+    sill = float(raw_sill) if isinstance(raw_sill, (int, float)) else None
+    floor_opening = kind in {"door", "passage"} or (
+        kind == "opening" and (sill is None or sill <= 0)
+    )
+    if floor_opening:
+        if sill is None:
+            sill = 0.0
+        if height is None:
+            height = min(DEFAULT_DOOR_HEIGHT_MM, max(_MIN_OPENING_HEIGHT_MM, wall_height - _OPENING_HEAD_CLEARANCE_MM))
+            assumed.append("height")
+    else:
+        if sill is None:
+            sill = DEFAULT_WINDOW_SILL_MM
+            assumed.append("sill_height")
+        if height is None:
+            height = DEFAULT_WINDOW_HEIGHT_MM
+            assumed.append("height")
+    # An explicit opening may reach the wall top. The 40 mm head clearance is
+    # only for a height the parser left blank.
+    available = wall_height
+    if sill + height > available:
+        # Keep a usable opening. A low wall lowers the sill before the height
+        # collapses to the minimum slot.
+        height = min(height, max(_MIN_OPENING_HEIGHT_MM, available))
+        sill = max(0.0, min(sill, available - height))
+        if sill + height > available:
+            height = max(_MIN_OPENING_HEIGHT_MM, available - sill)
+        if "sill_height" not in assumed:
+            assumed.append("sill_height")
+        if "height" not in assumed:
+            assumed.append("height")
+    return round(height, 1), round(sill, 1), assumed
+
+
+def fill_pending_opening_verticals(
+    openings: dict[str, Any],
+    walls: dict[str, Any],
+) -> dict[str, Any]:
+    """Write assumed sill and height onto openings that parse left unconfirmed."""
+    if not isinstance(openings, dict):
+        return openings
+    filled: dict[str, Any] = {}
+    for opening_id, opening in openings.items():
+        if not isinstance(opening, dict):
+            filled[opening_id] = opening
+            continue
+        host = walls.get(str(opening.get("host_wall") or "")) if isinstance(walls, dict) else None
+        height, sill, assumed = resolve_opening_verticals(opening, host if isinstance(host, dict) else None)
+        if not assumed and isinstance(opening.get("height"), (int, float)) and isinstance(opening.get("sill_height"), (int, float)):
+            filled[opening_id] = opening
+            continue
+        updated = dict(opening)
+        updated["height"] = height
+        updated["sill_height"] = sill
+        if assumed:
+            source = dict(updated["source"]) if isinstance(updated.get("source"), dict) else {}
+            assumptions = list(source.get("assumptions") or [])
+            note = "窗台和窗高图纸未确认，落模使用推定尺寸" if str(updated.get("type") or "") == "window" else "洞口高度图纸未确认，落模使用推定尺寸"
+            if note not in assumptions:
+                assumptions.append(note)
+            source["assumptions"] = assumptions
+            updated["source"] = source
+            updated["verticals_assumed"] = assumed
+        filled[opening_id] = updated
+    return filled
+
+
 def _opening_intervals_for_wall(
     wall_id: str,
     wall: dict[str, Any],
@@ -170,8 +273,12 @@ def _opening_intervals_for_wall(
     intervals: list[dict[str, Any]] = []
     for opening_id in sorted(openings):
         opening = openings[opening_id]
-        if opening.get("host_wall") != wall_id:
+        if not isinstance(opening, dict) or opening.get("host_wall") != wall_id:
             continue
+        height, sill, _assumed = resolve_opening_verticals(opening, wall)
+        if height <= 0:
+            continue
+        opening = {**opening, "height": height, "sill_height": sill}
         try:
             offset = float(opening.get("offset", 0))
             width = float(opening.get("width", 0))
@@ -211,13 +318,25 @@ def _openings_for_wall_span(
             continue
 
         opening = interval["opening"]
+        opening_type = str(opening.get("type") or "opening")
+        raw_sill = opening.get("sill_height")
+        if isinstance(raw_sill, (int, float)):
+            sill_height = float(raw_sill)
+        elif opening_type in {"door", "passage"}:
+            sill_height = 0.0
+        else:
+            sill_height = DEFAULT_WINDOW_SILL_MM
+        raw_height = opening.get("height")
+        opening_height = float(raw_height) if isinstance(raw_height, (int, float)) and float(raw_height) > 0 else (
+            DEFAULT_DOOR_HEIGHT_MM if opening_type in {"door", "passage"} else DEFAULT_WINDOW_HEIGHT_MM
+        )
         hosted_opening: dict[str, Any] = {
             "opening_id": interval["opening_id"],
-            "type": opening.get("type", "opening"),
+            "type": opening_type,
             "offset": opening_start - span_start,
             "width": opening_end - opening_start,
-            "height": float(opening.get("height", 0)),
-            "sill_height": float(opening.get("sill_height", 0)),
+            "height": opening_height,
+            "sill_height": sill_height,
             "layer": opening.get("layer"),
         }
         if opening.get("name"):
@@ -228,6 +347,8 @@ def _openings_for_wall_span(
             hosted_opening["swing_direction"] = opening["swing_direction"]
         if opening.get("open_side"):
             hosted_opening["open_side"] = opening["open_side"]
+        if opening_type == "door" and isinstance(opening.get("leaf_thickness_mm"), (int, float)):
+            hosted_opening["leaf_thickness_mm"] = float(opening["leaf_thickness_mm"])
         if opening.get("open_to_space"):
             hosted_opening["open_to_space"] = opening["open_to_space"]
         span_openings.append(hosted_opening)
@@ -286,6 +407,63 @@ def resolve_project_skp_path(
     return str((Path(project_path).expanduser().resolve() / path).resolve())
 
 
+def resolve_library_component(
+    instance: dict[str, Any],
+    library: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Resolve a library entry by component_ref, then by an exact instance name."""
+    component_ref = instance.get("component_ref")
+    if component_ref:
+        return get_component_by_id(str(component_ref), library_data=library)
+    name = str(instance.get("name") or "").strip()
+    if not name:
+        return None
+    name_lower = name.lower()
+    for component in library.get("components", []):
+        if not isinstance(component, dict):
+            continue
+        terms = placement_tools.component_search_terms(component)
+        if any(name_lower == str(term).lower() for term in terms):
+            return component
+    return None
+
+
+def bridge_operation_for_procedural_component(
+    instance_id: str,
+    instance: dict[str, Any],
+    *,
+    default_layer: str = "Furniture",
+) -> dict[str, Any]:
+    """Place a sized box when the instance has no library model."""
+    dimensions = instance.get("dimensions")
+    if not isinstance(dimensions, dict):
+        raise ValueError(f"{instance_id}.dimensions are missing")
+    normalized = {
+        "width": float(dimensions["width"]),
+        "depth": float(dimensions["depth"]),
+        "height": float(dimensions["height"]),
+    }
+    if min(normalized.values()) <= 0:
+        raise ValueError(f"{instance_id}.dimensions must be positive")
+    return {
+        "operation_id": f"place_{instance_id}",
+        "operation_type": "place_component",
+        "payload": {
+            "component_id": instance_id,
+            "instance_id": instance_id,
+            "name": instance.get("name") or instance_id,
+            "skp_path": "",
+            "procedural_fallback": "box_component",
+            "dimensions": normalized,
+            "layer": instance.get("layer", default_layer),
+            "position": _xyz(instance.get("position"), f"{instance_id}.position"),
+            "rotation": float(instance.get("rotation", 0)),
+            "scale": float(instance.get("scale", 1)),
+        },
+        "rollback_on_failure": True,
+    }
+
+
 def bridge_operation_for_component_instance(
     instance_id: str,
     instance: dict[str, Any],
@@ -307,7 +485,7 @@ def bridge_operation_for_component_instance(
             "instance_id": instance_id,
             "name": instance.get("name") or component.get("name") or instance_id,
             "skp_path": resolve_project_skp_path(raw_skp_path, project_path),
-            "procedural_fallback": assets.get("procedural_fallback"),
+            "procedural_fallback": assets.get("procedural_fallback") or "box_component",
             "dimensions": dimensions,
             "layer": instance.get("layer", default_layer),
             "position": _xyz(instance.get("position"), f"{instance_id}.position"),
@@ -324,7 +502,7 @@ def bridge_operation_for_lighting_instance(
     component: dict[str, Any] | None,
     project_path: str | Path | None = None,
     *,
-    ceiling_height: float = 2400.0,
+    ceiling_height: float,
 ) -> dict[str, Any]:
     """Build a bridge operation for a design model lighting instance."""
     if component is not None:
@@ -342,17 +520,27 @@ def bridge_operation_for_lighting_instance(
 
     position = _xyz(instance.get("position"), f"{instance_id}.position")
     lighting_type = str(instance.get("type") or "other")
+    dimensions = placement_tools.lighting_fallback_dimensions(
+        lighting_type,
+        instance.get("dimensions") if isinstance(instance.get("dimensions"), dict) else None,
+    )
+    anchor = "ceiling" if lighting_type in placement_tools.CEILING_LIGHTING_TYPES else "floor"
     return {
         "operation_id": f"place_{instance_id}",
         "operation_type": "place_lighting",
         "payload": {
             "instance_id": instance_id,
+            "name": instance.get("name") or instance_id,
+            "layer": instance.get("layer", "Lighting"),
             "lighting_type": lighting_type,
             "position": position,
             "ceiling_height": ceiling_height,
             "mount_height": position[2],
             "rotation": float(instance.get("rotation", 0)),
             "scale": float(instance.get("scale", 1)),
+            "procedural_fallback": "box_light",
+            "dimensions": dimensions,
+            "anchor": anchor,
         },
         "rollback_on_failure": True,
     }
@@ -429,7 +617,7 @@ def bridge_operations_for_wall(
     path = wall.get("path")
     if not isinstance(path, list) or len(path) < 2:
         raise ValueError(f"{wall_id}.path must include at least two points.")
-    height = float(wall.get("height", 0))
+    height = float(wall["height"]) if isinstance(wall.get("height"), (int, float)) else 0.0
     thickness = float(wall.get("thickness", 0))
     if height <= 0 or thickness <= 0:
         raise ValueError(f"{wall_id}.height and thickness must be positive.")
@@ -535,9 +723,8 @@ def _opening_box_for_wall(
     end = _xyz(path[1], f"{opening_id}.host_wall.path[1]")
     offset = float(opening.get("offset", 0))
     width = float(opening.get("width", 0))
-    height = float(opening.get("height", 0))
     thickness = max(float(wall.get("thickness", DEFAULT_WALL_THICKNESS)), 1.0)
-    sill_height = float(opening.get("sill_height", 0))
+    height, sill_height, _assumed = resolve_opening_verticals(opening, wall)
     if width <= 0 or height <= 0:
         raise ValueError(f"{opening_id}.width and height must be positive.")
 
@@ -655,7 +842,8 @@ def build_project_execution_plan(
 
     metadata = design_model.get("metadata", {})
     wall_thickness = float(metadata.get("wall_thickness", DEFAULT_WALL_THICKNESS))
-    ceiling_height = float(metadata.get("ceiling_height", 2400))
+    raw_ceiling = metadata.get("ceiling_height")
+    ceiling_height = float(raw_ceiling) if isinstance(raw_ceiling, (int, float)) and raw_ceiling > 0 else None
     operations: list[dict[str, Any]] = []
     skipped_instances: list[dict[str, str]] = []
     walls = design_model.get("walls", {})
@@ -664,7 +852,9 @@ def build_project_execution_plan(
     geometry_qa: dict[str, Any] | None = None
     if isinstance(walls, dict) and hydrate_from_source_interpretation:
         raw_wall_count = len(walls)
-        si_path = root / "scripts" / "su_phases" / "source_interpretation.json"
+        from mcp_server.resources.project_files import work_file
+
+        si_path = work_file(root, "source_interpretation.json")
         si_document: dict[str, Any] = {}
         if si_path.is_file():
             try:
@@ -718,6 +908,9 @@ def build_project_execution_plan(
             unaligned_walls = walls
             walls = align_orthogonal_wall_butts_stable(walls)
             openings = shift_openings_for_moved_wall_starts(unaligned_walls, walls, openings)
+            before_corners = walls
+            walls = close_orthogonal_l_corners(walls)
+            openings = shift_openings_for_moved_wall_starts(before_corners, walls, openings)
         else:
             walls = prefer_richer_import_walls(root, walls)
             openings = prefer_richer_import_openings(root, openings, walls)
@@ -727,6 +920,16 @@ def build_project_execution_plan(
             walls = align_orthogonal_wall_butts_stable(walls)
             walls, openings = drop_thickness_spanning_stubs(walls, openings)
             walls, openings = dedupe_parallel_wall_solids(walls, openings)
+            before_corners = walls
+            walls = close_orthogonal_l_corners(walls)
+            openings = shift_openings_for_moved_wall_starts(before_corners, walls, openings)
+        # prepared_matches already carries the import-time corner close.
+        # Closing those joints again pulls collinear pieces through the
+        # crossing wall and fails geometry QA before any wall is created.
+        walls, openings = extend_hosts_to_fit_openings(walls, openings if isinstance(openings, dict) else {})
+        openings = absorb_short_opening_piers(walls, openings if isinstance(openings, dict) else {})
+        walls, openings = drop_degenerate_walls(walls, openings if isinstance(openings, dict) else {})
+        openings = fill_pending_opening_verticals(openings if isinstance(openings, dict) else {}, walls)
         walls, _end_cut_report = apply_oblique_end_cuts(walls)
         # Wall ids change across collapse/cull — reattach SI openings by geometry.
         prior_si_walls: dict[str, Any] = {}
@@ -771,6 +974,11 @@ def build_project_execution_plan(
         # Persist the geometry that will actually be replayed. Previously the
         # richer/normalized walls lived only in memory, so design_model.json
         # stayed a 4-wall coarse shell while SketchUp showed 100+ walls.
+        walls, openings = restore_locked_import_entities(
+            design_model,
+            walls,
+            openings if isinstance(openings, dict) else {},
+        )
         design_model["walls"] = walls
         design_model["openings"] = openings if isinstance(openings, dict) else {}
         spaces = design_model.get("spaces", {})
@@ -1015,8 +1223,8 @@ def build_project_execution_plan(
             if is_preview_only_instance(instance):
                 continue
             component_ref = instance.get("component_ref")
-            component = get_component_by_id(component_ref, library_data=library)
-            if component is None:
+            component = resolve_library_component(instance, library)
+            if component is None and component_ref:
                 skipped_instances.append(
                     {
                         "kind": "component",
@@ -1026,14 +1234,19 @@ def build_project_execution_plan(
                 )
                 continue
             try:
-                operations.append(
-                    bridge_operation_for_component_instance(
-                        instance_id,
-                        instance,
-                        component,
-                        project_path=root,
+                if component is None:
+                    operations.append(
+                        bridge_operation_for_procedural_component(instance_id, instance)
                     )
-                )
+                else:
+                    operations.append(
+                        bridge_operation_for_component_instance(
+                            instance_id,
+                            instance,
+                            component,
+                            project_path=root,
+                        )
+                    )
             except Exception as error:
                 skipped_instances.append(
                     {
@@ -1047,11 +1260,7 @@ def build_project_execution_plan(
         for instance_id in sorted(design_model.get("lighting", {})):
             instance = design_model["lighting"][instance_id]
             component_ref = instance.get("component_ref")
-            component = (
-                get_component_by_id(component_ref, library_data=library)
-                if component_ref
-                else None
-            )
+            component = resolve_library_component(instance, library) if component_ref or instance.get("name") else None
             if component_ref and component is None:
                 skipped_instances.append(
                     {
@@ -1062,6 +1271,8 @@ def build_project_execution_plan(
                 )
                 continue
             try:
+                if ceiling_height is None:
+                    raise ValueError(f"{instance_id}.ceiling_height is missing")
                 operations.append(
                     bridge_operation_for_lighting_instance(
                         instance_id,
@@ -1334,6 +1545,24 @@ def _slim_cleanup_for_client(cleanup: dict[str, Any] | None) -> dict[str, Any] |
     }
 
 
+def _slim_stale_execution_feedback(feedback: Any) -> dict[str, Any] | None:
+    """Counts only — cleared entity id lists are huge and unused by the agent."""
+    if not isinstance(feedback, dict):
+        return None
+    if feedback.get("status") == "failed":
+        return {"status": "failed", "error": str(feedback.get("error") or "")[:300]}
+    cleared = feedback.get("cleared_entities")
+    counts: dict[str, int] = {}
+    if isinstance(cleared, dict):
+        for key, value in cleared.items():
+            if isinstance(value, list):
+                counts[str(key)] = len(value)
+    return {
+        "cleared_counts": counts,
+        "removed_bridge_operations": len(feedback.get("removed_bridge_operations") or []),
+    }
+
+
 def public_plan_result(plan: dict[str, Any]) -> dict[str, Any]:
     """Agent/MCP-facing plan payload — counts only, no full walls/ops dump."""
     ops = plan.get("bridge_operations") or []
@@ -1356,6 +1585,43 @@ def public_plan_result(plan: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _entity_locked_for_replay(entity: Any) -> bool:
+    if not isinstance(entity, dict):
+        return False
+    if entity.get("locked") is True:
+        return True
+    source = entity.get("source") if isinstance(entity.get("source"), dict) else {}
+    origin = str(entity.get("origin") or source.get("origin") or "")
+    if origin in {"designer_correction", "human", "manual"}:
+        return True
+    return str(entity.get("last_modified_by") or "") in {"designer", "user", "human"}
+
+
+def restore_locked_import_entities(
+    design_model: dict[str, Any],
+    walls: dict[str, Any],
+    openings: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Replay locked walls and openings from the current model, not a later rewrite."""
+    locked_walls = {
+        wall_id: wall
+        for wall_id, wall in (design_model.get("walls") or {}).items()
+        if _entity_locked_for_replay(wall)
+    }
+    locked_openings = {
+        opening_id: opening
+        for opening_id, opening in (design_model.get("openings") or {}).items()
+        if _entity_locked_for_replay(opening)
+    }
+    if locked_walls:
+        walls = dict(walls)
+        walls.update(locked_walls)
+    if locked_openings:
+        openings = dict(openings)
+        openings.update(locked_openings)
+    return walls, openings
+
+
 def public_execution_result(plan: dict[str, Any]) -> dict[str, Any]:
     """Agent/MCP-facing execute payload — never echo full design_model or ops."""
     return {
@@ -1375,6 +1641,9 @@ def public_execution_result(plan: dict[str, Any]) -> dict[str, Any]:
         "pre_execution_cleanup": _slim_cleanup_for_client(
             plan.get("pre_execution_cleanup")
         ),
+        "stale_execution_feedback": _slim_stale_execution_feedback(
+            plan.get("stale_execution_feedback")
+        ),
         "execution_sync": plan.get("execution_sync"),
         "generation_rollback": _slim_cleanup_for_client(
             plan.get("generation_rollback")
@@ -1390,6 +1659,8 @@ def public_execution_result(plan: dict[str, Any]) -> dict[str, Any]:
         "execution_stages": (
             (plan.get("design_model") or {}).get("metadata", {}).get("execution_stages")
         ),
+        "modeling_preconditions": plan.get("modeling_preconditions"),
+        "sketchup_verified": False,
     }
 
 
@@ -1463,6 +1734,58 @@ def execute_project_cleanup(
     )
 
 
+def apply_drawing_wall_heights(project_path: str | Path) -> float | None:
+    """Write the drawing's agreed room height onto walls that still have no height."""
+    from mcp_server.tools.import_pipeline import resolve_import_wall_height
+    from mcp_server.resources.project_files import work_file
+
+    root = Path(project_path).expanduser().resolve()
+    interpretation_path = work_file(root, "source_interpretation.json")
+    interpretation: dict[str, Any] = {}
+    if interpretation_path.is_file():
+        try:
+            loaded = json.loads(interpretation_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                interpretation = loaded
+        except (OSError, json.JSONDecodeError):
+            interpretation = {}
+    height = resolve_import_wall_height(None, interpretation)
+    design_model_path = find_design_model_path(root)
+    model, errors = load_design_model(str(design_model_path))
+    if height is None and not errors and isinstance(model, dict):
+        metadata = model.get("metadata") if isinstance(model.get("metadata"), dict) else {}
+        ceiling = metadata.get("ceiling_height")
+        if isinstance(ceiling, (int, float)) and ceiling > 0:
+            height = float(ceiling)
+    if height is None:
+        return None
+    if interpretation and interpretation_path.is_file():
+        changed = False
+        if not isinstance(interpretation.get("height_mm"), (int, float)):
+            interpretation["height_mm"] = height
+            interpretation["height_source"] = "drawing_dimension"
+            changed = True
+        for wall in interpretation.get("walls") or []:
+            if isinstance(wall, dict) and not isinstance(wall.get("height"), (int, float)):
+                wall["height"] = height
+                wall["height_source"] = "drawing_dimension"
+                changed = True
+        if changed:
+            interpretation_path.write_text(json.dumps(interpretation, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if errors or not isinstance(model, dict):
+        return height
+    walls = model.get("walls")
+    if isinstance(walls, dict):
+        dirty = False
+        for wall in walls.values():
+            if isinstance(wall, dict) and not isinstance(wall.get("height"), (int, float)):
+                wall["height"] = height
+                dirty = True
+        if dirty:
+            save_design_model(str(design_model_path), model)
+    return height
+
+
 def execute_project_execution_plan(
     project_path: str | Path,
     *,
@@ -1482,6 +1805,26 @@ def execute_project_execution_plan(
     execute_fn: Callable[..., dict[str, Any]] = execute_bridge_operations,
 ) -> dict[str, Any]:
     """Execute the current project truth and sync successful bridge feedback."""
+    from mcp_server.tools.modeling_preconditions import validate_modeling_preconditions
+
+    apply_drawing_wall_heights(project_path)
+    preconditions = validate_modeling_preconditions(project_path, require_confirmation=True)
+    from mcp_server.resources.project_files import work_file
+
+    project_root = Path(project_path).expanduser().resolve()
+    interpretation_path = work_file(project_root, "source_interpretation.json")
+    quality_path = work_file(project_root, "building_model_quality.json")
+    gated = interpretation_path.is_file() or quality_path.is_file()
+    if gated and not preconditions.get("execute_allowed"):
+        # "not_executed" is listed in mcp_tool_status.FAILURE_STATUSES (desktop soft-failure).
+        return {
+            "status": "not_executed",
+            "reason": "modeling preconditions failed",
+            "modeling_preconditions": preconditions,
+            "sketchup_verified": False,
+        }
+
+    plan_preconditions = preconditions
     plan = build_project_execution_plan(
         project_path,
         include_spaces=include_spaces,
@@ -1492,6 +1835,7 @@ def execute_project_execution_plan(
         include_scene_info=include_scene_info,
         hydrate_from_source_interpretation=hydrate_from_source_interpretation,
     )
+    plan["modeling_preconditions"] = plan_preconditions
     generation_id = plan.get("generation_id")
     geometry_qa = plan.get("geometry_qa")
     # Write richer/normalized walls to disk before bridge replay so
@@ -1549,7 +1893,13 @@ def execute_project_execution_plan(
         )
         return public_execution_result(plan)
 
-    if plan["skipped_instances"] and not allow_partial:
+    dimension_skips = [
+        item
+        for item in plan.get("skipped_instances") or []
+        if "height" in str(item.get("reason") or "")
+    ]
+    partial_ok = bool(preconditions.get("partial_only")) and dimension_skips and len(dimension_skips) == len(plan.get("skipped_instances") or [])
+    if plan["skipped_instances"] and not allow_partial and not partial_ok:
         plan["status"] = "not_executed"
         plan["reason"] = (
             "Project execution plan has skipped instances. Pass "
@@ -1582,6 +1932,21 @@ def execute_project_execution_plan(
                 "Pre-execution cleanup failed; project truth was not replayed."
             )
             return public_execution_result(plan)
+        # Scene furniture/floors were deleted; drop stale entity_id marks so
+        # place_parsed_furniture does not report already_placed for missing IDs.
+        # Also clear organization metadata — otherwise organize returns already_organized
+        # from a prior run and new floors/walls never get regrouped.
+        try:
+            from mcp_server.tools.import_pipeline import clear_execution_feedback
+
+            plan["stale_execution_feedback"] = clear_execution_feedback(plan["design_model"])
+            meta = plan["design_model"].setdefault("metadata", {})
+            if isinstance(meta, dict):
+                meta.pop("organization", None)
+                meta.pop("organization_sync", None)
+            save_design_model(plan["design_model_path"], plan["design_model"])
+        except Exception as exc:
+            plan["stale_execution_feedback"] = {"status": "failed", "error": str(exc)}
 
     execution_report = execute_fn(
         plan["bridge_operations"],

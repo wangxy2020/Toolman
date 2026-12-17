@@ -13,6 +13,8 @@ import { GroupSidebar } from '../group/GroupSidebar'
 import { ProjectSidebar } from '../project-manager/ProjectSidebar'
 import { TranslationSidebar } from '../translation/TranslationSidebar'
 import { AssistantLibSidebar } from '../assistant-lib/AssistantLibSidebar'
+import { syncChatSessionRenameToWorkflow } from '../workflow/automation-session-binding'
+import { useWorkflows } from '../workflow/useWorkflows'
 import { WorkflowSidebar } from '../workflow/WorkflowSidebar'
 import {
   DEFAULT_KNOWLEDGE_FOLDER_ID,
@@ -67,6 +69,7 @@ export function ChatPageSidebars(props: ChatPageSidebarsProps) {
     handleAddDocumentToKnowledge,
     handleOpenDocument,
   } = useChatPageSidebars(props)
+  const { items: workflowItems, rename: renameWorkflow } = useWorkflows()
 
   if (!showContentSidebar) return null
 
@@ -145,7 +148,20 @@ export function ChatPageSidebars(props: ChatPageSidebarsProps) {
           })()
         }}
         onCreateSession={(assistantId) => void chat.createSession(assistantId)}
-        onRenameSession={(id, title) => void chat.renameSession(id, title)}
+        onRenameSession={(id, title) => {
+          void (async () => {
+            const previousTitle = chat.sessions.find((session) => session.id === id)?.title ?? ''
+            const updated = await chat.renameSession(id, title)
+            if (!updated) return
+            await syncChatSessionRenameToWorkflow({
+              sessionId: id,
+              previousTitle,
+              nextTitle: title,
+              items: workflowItems,
+              renameWorkflow,
+            })
+          })()
+        }}
         onDeleteSession={(id) => void chat.deleteSession(id)}
         onRenameAssistant={(id, name) => {
           void (async () => {

@@ -49,6 +49,32 @@ def test_parallel_separate_walls_are_not_blockers():
     assert not any(f.get("relation") == "parallel_separate" for f in report["findings"])
 
 
+def test_opening_fit_corner_overlap_is_resolved_but_a_bare_corner_still_blocks():
+    walls = {
+        "through": _wall([[0, 0, 0], [4000, 0, 0]], thickness=100),
+        "branch": _wall(
+            [[4000, 3000, 0], [4000, 0, 0]],
+            thickness=100,
+            opening_fit_ends=["end"],
+        ),
+    }
+    for wid, wall in walls.items():
+        enrich_wall_standard_fields(wid, wall, generation_id="gen1")
+    held = assess_wall_geometry(walls)
+    assert held["passed"] is True
+    assert held["resolved_junction_pairs"] >= 1
+
+    bare = {
+        "through": _wall([[0, 0, 0], [4000, 0, 0]], thickness=100),
+        "branch": _wall([[4000, 3000, 0], [4000, 0, 0]], thickness=100),
+    }
+    for wid, wall in bare.items():
+        enrich_wall_standard_fields(wid, wall, generation_id="gen1")
+    blocked = assess_wall_geometry(bare)
+    assert blocked["passed"] is False
+    assert any(item.get("relation") == "junction_untrimmed" for item in blocked["blockers"])
+
+
 def test_l_junction_untrimmed_is_b_then_pass_after_butt():
     walls = {
         "w1": _wall([[0, 0, 0], [4000, 0, 0]]),
@@ -184,6 +210,14 @@ def test_height_anomaly_blocks():
     report = assess_wall_geometry(walls)
     assert report["passed"] is False
     assert report["coord_anomaly"] >= 1
+
+
+def test_unknown_wall_height_is_not_treated_as_zero():
+    walls = {"w1": _wall([[0, 0, 0], [4000, 0, 0]], height=None)}
+    enrich_wall_standard_fields("w1", walls["w1"], generation_id="gen1")
+    report = assess_wall_geometry(walls)
+    assert report["passed"] is True
+    assert all(item.get("relation") != "height_anomaly" for item in report.get("blockers") or [])
 
 
 def test_geometry_hash_stable_and_sensitive():

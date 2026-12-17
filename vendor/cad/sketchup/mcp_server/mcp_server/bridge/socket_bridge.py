@@ -25,6 +25,7 @@ class BridgeConfig:
     socket_path: str = "/tmp/su_bridge.sock"
     connect_timeout: float = 5.0
     recv_timeout: float = 30.0
+    long_recv_timeout: float = 180.0
     max_retries: int = 3
     retry_delay: float = 0.5
     ping_interval: float = 30.0
@@ -70,7 +71,7 @@ class SocketBridge:
         self._socket: socket.socket | None = None
         self._state = ConnectionState.DISCONNECTED
         self._last_pong_time: float | None = None
-        self._recv_buffer = ""
+        self._recv_buffer = b""
         self._io_lock = threading.Lock()
         if config is None:
             self._shared_ready = True  # type: ignore[attr-defined]
@@ -98,7 +99,7 @@ class SocketBridge:
                 self._socket.settimeout(self._config.recv_timeout)
                 self._state = ConnectionState.CONNECTED
                 self._last_pong_time = None
-                self._recv_buffer = ""
+                self._recv_buffer = b""
                 return
             except (socket.error, OSError) as error:
                 last_error = error
@@ -129,30 +130,52 @@ class SocketBridge:
             except Exception:
                 pass
             self._socket = None
-        self._recv_buffer = ""
+        self._recv_buffer = b""
 
     def _recv_json_line(self) -> dict[str, Any]:
         assert self._socket is not None
-        while "\n" not in self._recv_buffer:
+        # Keep raw bytes until a full line arrives. Decoding each recv chunk
+        # breaks when a 64KiB read splits a multi-byte UTF-8 character, which
+        # made organize queries of Chinese entity names look like a lost receipt.
+        while b"\n" not in self._recv_buffer:
             chunk = self._socket.recv(65536)
             if not chunk:
                 raise ConnectionError("Empty response from server")
-            self._recv_buffer += chunk.decode("utf-8")
+            self._recv_buffer += chunk
 
-        line, self._recv_buffer = self._recv_buffer.split("\n", 1)
-        line = line.strip()
-        if not line:
+        line, self._recv_buffer = self._recv_buffer.split(b"\n", 1)
+        text = line.decode("utf-8").strip()
+        if not text:
             raise ConnectionError("Empty JSON line from server")
-        return json.loads(line)
+        return json.loads(text)
 
     def _send_once(self, data: dict[str, Any]) -> dict[str, Any]:
         if not self.is_connected:
             raise ConnectionError(f"Not connected (state: {self._state.value})")
         assert self._socket is not None
-        self._socket.settimeout(self._config.recv_timeout)
+        self._socket.settimeout(self._timeout_for(data))
         message = json.dumps(data) + "\n"
         self._socket.sendall(message.encode("utf-8"))
         return self._recv_json_line()
+
+    def _timeout_for(self, data: dict[str, Any]) -> float:
+        method = str(data.get("method") or "")
+        params = data.get("params") if isinstance(data.get("params"), dict) else {}
+        operation = str(params.get("operation_type") or "")
+        long_methods = {"execute_operations", "query_entities", "get_scene_info", "organize_project_entities"}
+        long_ops = {
+            "execute_operations",
+            "query_entities",
+            "get_scene_info",
+            "organize_project_entities",
+            "execute_project_model",
+            "verify_scene_against_design_model",
+        }
+        if method in long_methods or operation in long_ops or method == "execute_operations":
+            return self._config.long_recv_timeout
+        if method == "execute_operation" and operation in {"query_entities"}:
+            return self._config.long_recv_timeout
+        return self._config.recv_timeout
 
     def send(self, data: dict[str, Any]) -> dict[str, Any]:
         """Send JSON-RPC request and receive one newline-delimited response."""
@@ -229,7 +252,7 @@ class SyncSocketBridge(SocketBridge):
     def send_and_wait(self, data: dict[str, Any], timeout: float | None = None) -> dict[str, Any]:
         self.connect()
         assert self._socket is not None
-        self._socket.settimeout(timeout or self._config.recv_timeout)
+        self._socket.settimeout(timeout or self._timeout_for(data))
         request_id = data.get("id", f"req_{time.monotonic()}")
         data["id"] = request_id
         message = json.dumps(data) + "\n"

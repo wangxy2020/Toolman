@@ -19,6 +19,7 @@ class TestBridgeConfig:
         assert config.socket_path == "/tmp/su_bridge.sock"
         assert config.connect_timeout == 5.0
         assert config.recv_timeout == 30.0
+        assert config.long_recv_timeout == 180.0
         assert config.max_retries == 3
 
     def test_custom_config(self):
@@ -94,6 +95,21 @@ class TestSocketBridge:
             )
 
         assert calls == 1
+
+    def test_reads_utf8_split_across_recv_chunks(self):
+        bridge = SocketBridge(BridgeConfig(socket_path="/tmp/test.sock"))
+        bridge._state = ConnectionState.CONNECTED
+        payload = {"jsonrpc": "2.0", "result": {"name": "地面_主卧"}, "id": "1"}
+        raw = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        split_at = raw.index("地".encode("utf-8")) + 1
+        chunks = [raw[:split_at], raw[split_at:]]
+
+        class FakeSocket:
+            def recv(self, _size):
+                return chunks.pop(0) if chunks else b""
+
+        bridge._socket = FakeSocket()
+        assert bridge._recv_json_line()["result"]["name"] == "地面_主卧"
 
 
 class TestSyncSocketBridge:

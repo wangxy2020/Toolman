@@ -83,8 +83,8 @@ def test_place_parsed_furniture_uses_saved_size_and_leaves_walls(tmp_path: Path)
     assert loaded["components"]["furn_001"]["entity_id"] == "9001"
     assert loaded["components"]["furn_001"]["execution_policy"] == "execute"
     assert loaded["components"]["furn_002"].get("entity_id") is None
-    furniture = json.loads((tmp_path / "design_furniture.json").read_text(encoding="utf-8"))
-    assert furniture["components"]["furn_001"]["name"] == "圆桌"
+    stored = json.loads((tmp_path / "design_furniture.json").read_text(encoding="utf-8"))
+    assert stored["components"]["furn_001"]["name"] == "圆桌"
 
 
 def test_place_parsed_furniture_does_not_duplicate_placed_items(tmp_path: Path):
@@ -113,6 +113,38 @@ def test_place_parsed_furniture_does_not_duplicate_placed_items(tmp_path: Path):
     assert result["status"] == "success"
     assert result["already_placed_count"] == 1
     assert result["placed_count"] == 1
+
+
+def test_place_parsed_furniture_replaces_after_clear_execution_feedback(tmp_path: Path):
+    from mcp_server.tools.import_pipeline import clear_execution_feedback
+
+    path = _project(tmp_path)
+    model, _ = load_design_model(str(path))
+    assert model is not None
+    model["components"]["furn_001"]["entity_id"] = "9001"
+    model["components"]["furn_001"]["execution"] = {"status": "success", "entity_ids": ["9001"]}
+    model["components"]["furn_002"]["source"]["placement_status"] = "candidate"
+    clear_execution_feedback(model)
+    save_design_model(str(path), model)
+
+    def fake_execute(operations, stop_on_error=True):
+        assert [op["operation_id"] for op in operations] == ["place_furn_001", "place_furn_002"]
+        return {
+            "status": "success",
+            "results": [
+                {
+                    "operation_id": op["operation_id"],
+                    "ok": True,
+                    "result": {"entity_id": f"new-{op['operation_id']}"},
+                }
+                for op in operations
+            ],
+        }
+
+    result = place_parsed_furniture(str(tmp_path), execute_fn=fake_execute)
+    assert result["status"] == "success"
+    assert result["already_placed_count"] == 0
+    assert result["placed_count"] == 2
 
 
 def test_place_parsed_furniture_uses_the_latest_import_only(tmp_path: Path):

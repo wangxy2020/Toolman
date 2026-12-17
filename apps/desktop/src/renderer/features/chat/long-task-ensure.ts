@@ -103,8 +103,9 @@ export async function getSessionLongTask(
     const activeId = parseSessionActiveTaskId(metadata ?? null)
     if (activeId) {
       const bound = await getTaskById(activeId)
-      // Terminal failed/cancelled must not keep hijacking new SketchUp modeling turns.
       if (bound && !isTerminalTaskStatus(bound.status)) return bound
+      // Completed parse waiting for confirmation is still this session's task.
+      if (bound?.status === 'completed' && bound.metadata?.awaitingFloorplanConfirm === true) return bound
     }
   }
 
@@ -116,8 +117,9 @@ export async function getSessionLongTask(
   if (!listed.ok) return null
   const items = (listed.data as { items?: AgentTask[] }).items ?? []
   return (
-    items.find((task) => isActiveTaskStatus(task.status) || task.status === 'paused') ??
-    items.find((task) => task.status === 'pending') ??
+    items.find((task) => task.sessionId === sessionId && (isActiveTaskStatus(task.status) || task.status === 'paused')) ??
+    items.find((task) => task.sessionId === sessionId && task.status === 'pending') ??
+    items.find((task) => task.sessionId === sessionId && task.status === 'completed' && task.metadata?.awaitingFloorplanConfirm === true) ??
     null
   )
 }

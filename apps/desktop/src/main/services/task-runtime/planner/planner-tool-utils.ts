@@ -106,6 +106,7 @@ export const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
     'delete_entity',
     'set_layer',
     'create_group',
+    'boolean_operation',
     'measure_clearance',
     // Import repair / evidence (trunk)
     'validate_import_source_constraints',
@@ -313,8 +314,6 @@ function addRemoteServerPlannerTools(
   }
 }
 
-const SKETCHUP_HINT_ALLOW = new Set(REMOTE_SERVER_PLANNER_TOOLS['sketchup-mcp-server'] ?? [])
-
 export type PlannerToolHintPhase = 'branch' | 'trunk' | string
 
 /**
@@ -351,14 +350,8 @@ function filterSketchUpNamesToPhase(toolNames: string[], phase: PlannerToolHintP
 
 /** Cap MCP tool dump in planner/reflection prompts (full catalog burns huge tokens). */
 export function compactPlannerToolNamesForHint(toolNames: string[]): string[] {
-  const sketchup = toolNames.filter((name) => name.includes('sketchup-mcp-server'))
-  if (sketchup.length <= 28) return toolNames
-  const keptSketchUp = sketchup.filter((name) => {
-    const short = name.includes('__') ? (name.split('__').pop() ?? name) : name
-    return SKETCHUP_HINT_ALLOW.has(short)
-  })
-  const others = toolNames.filter((name) => !name.includes('sketchup-mcp-server'))
-  return [...others, ...keptSketchUp]
+  // SketchUp tasks expose every MCP tool; no catalog compaction.
+  return toolNames
 }
 
 /** Short hint list for the planner model. Not for deciding whether a step may run. */
@@ -668,7 +661,7 @@ export function buildPlannerAvailableToolsHint(
       : [
           'SketchUp：由模型自行选择工具与顺序（不要套固定 P1–P8）。',
           '路由：立方体/盒子→create_box；单墙→create_wall；门/窗→create_door/create_window；家具→search_components+place_component；灯→place_lighting；仅无图纸的「整房/矩形房间」才用 build_and_execute_rectangular_space。',
-          '按图建模：先写 floorplan_parse_report.md。用户确认前禁止 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。',
+          '按图建模：先写 floorplan_parse_report.md，然后在同一长任务里继续落模。用户只要求解析时，确认前禁止 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。',
           '常用：get_bridge_info / create_box / create_wall / create_line / push_pull / place_component / import_source_pipeline / organize_project_entities / get_scene_info。地面沿墙内轮廓用 create_line 画闭合线，再用 push_pull 拉伸厚度。',
           'place_component 必须含 component_name；禁止空 {}；禁止把 skill 名 sketchup/su 当 toolName；禁止用房间壳冒充立方体/单墙/家具。',
         ].join(' ')

@@ -87,13 +87,13 @@ DESIGN_MODEL_SCHEMA: Dict[str, Any] = {
                             "properties": {
                                 "min": {
                                     "type": "array",
-                                    "items": {"type": "number"},
+                                    "items": {"type": ["number", "null"]},
                                     "minItems": 3,
                                     "maxItems": 3,
                                 },
                                 "max": {
                                     "type": "array",
-                                    "items": {"type": "number"},
+                                    "items": {"type": ["number", "null"]},
                                     "minItems": 3,
                                     "maxItems": 3,
                                 },
@@ -102,7 +102,7 @@ DESIGN_MODEL_SCHEMA: Dict[str, Any] = {
                         },
                         "center": {
                             "type": "array",
-                            "items": {"type": "number"},
+                            "items": {"type": ["number", "null"]},
                             "minItems": 3,
                             "maxItems": 3,
                         },
@@ -375,7 +375,7 @@ DESIGN_MODEL_SCHEMA: Dict[str, Any] = {
                             },
                             "minItems": 2,
                         },
-                        "height": {"type": "number", "minimum": 0},
+                        "height": {"type": ["number", "null"], "minimum": 0},
                         "thickness": {"type": "number", "minimum": 0},
                         "alignment": {
                             "type": "string",
@@ -472,8 +472,8 @@ DESIGN_MODEL_SCHEMA: Dict[str, Any] = {
                             "description": "Distance from host wall start in mm",
                         },
                         "width": {"type": "number", "minimum": 0},
-                        "height": {"type": "number", "minimum": 0},
-                        "sill_height": {"type": "number", "minimum": 0},
+                        "height": {"type": ["number", "null"], "minimum": 0},
+                        "sill_height": {"type": ["number", "null"], "minimum": 0},
                         "swing_direction": {
                             "type": "string",
                             "enum": ["left", "right"],
@@ -497,6 +497,11 @@ DESIGN_MODEL_SCHEMA: Dict[str, Any] = {
                             "description": (
                                 "Which side of the host wall normal the door leaf opens toward."
                             ),
+                        },
+                        "leaf_thickness_mm": {
+                            "type": "number",
+                            "minimum": 0,
+                            "description": "Door leaf thickness in mm, measured from the drawing when available.",
                         },
                         "representation": {
                             "type": "string",

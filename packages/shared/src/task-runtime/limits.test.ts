@@ -8,16 +8,19 @@ describe('task runtime limits', () => {
     expect(TASK_MAX_RETRY_COUNT).toBe(3)
   })
 
-  it('detects budget exhaustion', () => {
-    const budget = createDefaultTaskTokenBudget('network')
+  it('detects budget exhaustion only when a task token limit is set', () => {
+    const unlimited = createDefaultTaskTokenBudget('network')
+    unlimited.used.total = 9_000_000
+    expect(unlimited.maxTotalTokens).toBeUndefined()
+    expect(isTaskBudgetExhausted(unlimited)).toBe(false)
+
+    const budget = createDefaultTaskTokenBudget('local', { maxTotalTokens: 250_000 })
     expect(isTaskBudgetExhausted(budget)).toBe(false)
 
-    budget.used.total = budget.maxTotalTokens
+    budget.used.total = budget.maxTotalTokens!
     expect(isTaskBudgetExhausted(budget)).toBe(true)
-
-    const local = createDefaultTaskTokenBudget('local')
-    local.used.total = local.maxTotalTokens
-    expect(isTaskBudgetExhausted(local)).toBe(false)
+    budget.used.total = budget.maxTotalTokens! - 1
+    expect(isTaskBudgetExhausted(budget)).toBe(false)
   })
 
   it('defines a retry delay so the executor does not busy-loop', () => {

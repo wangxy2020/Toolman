@@ -118,6 +118,17 @@ vi.mock('./artifact.service', () => ({
   listTaskArtifacts: vi.fn(() => ({ items: [] })),
 }))
 
+vi.mock('./agent-loop/task-agent-loop', () => ({
+  runTaskAgentLoop: vi.fn(async (taskId: string) => {
+    const { updateAgentTaskRecord } = await import('./store')
+    return updateAgentTaskRecord(taskId, {
+      status: 'completed',
+      metadata: { awaitingFloorplanConfirm: true, completionGate: { ok: true, gaps: [] } },
+    })
+  }),
+  TaskAgentLoopError: class TaskAgentLoopError extends Error {},
+}))
+
 vi.mock('./task-event.service', () => ({
   emitTaskStarted: vi.fn(),
   emitTaskFinished: vi.fn(),
@@ -228,5 +239,23 @@ describe('task lifecycle integration', () => {
     expect(harness.toolCallCount).toBeGreaterThanOrEqual(4)
     expect(vi.mocked(runTaskTool).mock.calls.length).toBeGreaterThanOrEqual(4)
     expect(chatComplete).toHaveBeenCalled()
+  })
+
+  it('routes a SketchUp parse task to the tool-calling agent loop', async () => {
+    const { createAgentTaskRecord } = await import('./store')
+    const loop = await import('./agent-loop/task-agent-loop')
+    const { runTaskOrchestrator } = await import('./orchestrator/orchestrator.service')
+    const task = createAgentTaskRecord({
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      assistantId: DEFAULT_ASSISTANT_ID,
+      title: '解析图纸',
+      goal: '解析这张平面图并写识别报告',
+      plannerModelId: '00000000-0000-0000-0000-000000000004:gemma4:latest',
+    })
+    const result = await runTaskOrchestrator({ taskId: task.id, workerId: 'integration-worker' })
+    expect(loop.runTaskAgentLoop).toHaveBeenCalled()
+    expect(result.status).toBe('completed')
+    expect(result.metadata?.awaitingFloorplanConfirm).toBe(true)
+    expect(chatComplete).not.toHaveBeenCalled()
   })
 })

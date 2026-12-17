@@ -77,7 +77,7 @@ def wall_centerline_segments(
                     "end": b,
                     "length": length,
                     "thickness": float(wall.get("thickness", 120) or 120),
-                    "height": float(wall.get("height", 2800) or 2800),
+                    "height": float(wall["height"]) if isinstance(wall.get("height"), (int, float)) else None,
                 }
             )
     return segments
@@ -327,7 +327,7 @@ def rebuild_floorplan_topology(
             "center": [
                 (minx + maxx) / 2.0,
                 (miny + maxy) / 2.0,
-                height / 2.0,
+                None if height is None else height / 2.0,
             ],
             "footprint": footprint,
             "wall_ids": wall_ids,
@@ -413,17 +413,14 @@ def _infer_space_type(existing: dict[str, Any] | None, space_id: str) -> str:
     return "other"
 
 
-def _median_wall_height(walls: dict[str, Any], wall_ids: list[str]) -> float:
+def _median_wall_height(walls: dict[str, Any], wall_ids: list[str]) -> float | None:
     heights: list[float] = []
     for wall_id in wall_ids:
         wall = walls.get(wall_id)
-        if isinstance(wall, dict):
-            try:
-                heights.append(float(wall.get("height", 2800) or 2800))
-            except (TypeError, ValueError):
-                continue
+        if isinstance(wall, dict) and isinstance(wall.get("height"), (int, float)):
+            heights.append(float(wall["height"]))
     if not heights:
-        return 2800.0
+        return None
     heights.sort()
     return heights[len(heights) // 2]
 

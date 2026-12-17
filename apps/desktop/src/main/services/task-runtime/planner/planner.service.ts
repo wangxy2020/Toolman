@@ -1,6 +1,3 @@
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-
 import { createModelGateway, ProviderError } from '@toolman/model-gateway'
 
 import {
@@ -14,7 +11,6 @@ import {
 
 import { getProviderConfig, parseModelId } from '../../provider.service'
 import { logStructured } from '../../structured-log.service'
-import { tryMatchSketchUpBranchEditMacro } from '../branch-edit-macros'
 import { resolveTaskPlannerModelCandidates } from '../resolve-models'
 import {
   getAgentTask,
@@ -25,27 +21,10 @@ import {
 } from '../store'
 import { isTerminalTaskStatus } from '../state-machine'
 import { emitTaskFinished } from '../task-event.service'
-import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 import { runTaskExecutor } from '../executor/executor.service'
 import { buildPlannerSystemPrompt, buildPlannerUserPrompt } from './planner-prompt'
 import { countExecutablePlanSteps, taskPlanToStepRecords } from './plan-to-steps'
 import { ensureExecutableTaskPlan } from './plan-repair'
-import {
-  looksLikeExplicitModelConfirm,
-  looksLikeSketchUpConfirmUtterance,
-  looksLikeSketchUpContinueExecuteGoal,
-  looksLikeParsedFurniturePlacementGoal,
-  looksLikeWallContourFloorGoal,
-  looksLikeSketchUpFloorplanParseOnlyGoal,
-  looksLikeSketchUpInteriorFitOutGoal,
-} from './plan-repair-goals'
-import {
-  buildCanonicalFloorplanParsePlan,
-  buildConfirmedFloorplanExecutePlan,
-  buildParsedFurniturePlacementPlan,
-  buildWallContourFloorPlan,
-  repairSketchUpCadPlan,
-} from './plan-repair-sketchup'
 
 const gateway = createModelGateway()
 
@@ -107,130 +86,9 @@ async function callPlannerModelWithId(
   }
 
   const branchOnly = isBranchOnlyEditMetadata(task.metadata)
-  const macroApplied = task.metadata?.branchMacroApplied === true
-  const goal = task.goal?.trim() || task.title
 
-  // Safety net: even if prepare did not stamp branchMacroApplied (new trunk goal),
-  // still prefer deterministic macros over weak local LLM inventing room tools.
-  if (!macroApplied) {
-    const liveMacro = tryMatchSketchUpBranchEditMacro(goal)
-    if (liveMacro?.steps.length) {
-      const plan: TaskPlan = {
-        goal,
-        summary: liveMacro.summary,
-        steps: liveMacro.steps,
-      }
-      logStructured(
-        'task-runtime',
-        'info',
-        `task planning skipped (live macro ${liveMacro.intent}): ${task.id} steps=${plan.steps.length}`,
-      )
-      return { plan, task }
-    }
-  }
-
-  // Deterministic branch macro already appended pending tool steps — skip LLM.
-  if (macroApplied) {
-    const pending = task.history.filter(
-      (step) =>
-        step.kind === 'tool' &&
-        step.status === 'pending' &&
-        typeof step.input?.toolName === 'string' &&
-        step.input.toolName.trim(),
-    )
-    if (pending.length > 0) {
-      const plan: TaskPlan = {
-        goal,
-        summary:
-          typeof task.metadata?.branchMacroSummary === 'string'
-            ? task.metadata.branchMacroSummary
-            : '分支宏步骤（跳过规划）',
-        steps: pending.map((step) => ({
-          kind: 'tool' as const,
-          title: step.title,
-          description: step.description,
-          tool: {
-            toolName: String(step.input?.toolName ?? ''),
-            argsJson:
-              typeof step.input?.argsJson === 'string' ? step.input.argsJson : '{}',
-          },
-        })),
-      }
-      logStructured(
-        'task-runtime',
-        'info',
-        `task planning skipped (branch macro): ${task.id} steps=${plan.steps.length}`,
-      )
-      return { plan, task }
-    }
-  }
-
-  // "确认" / 「继续落模」 after a report must model. The pasted report contains
-  // 图纸/解析 and would otherwise be classified as another recognition pass.
-  const confirmText = `${task.title ?? ''}\n${goal}`
-  const readyToExecute = (() => {
-    try {
-      const root = resolveTaskToolWorkingDirectory(task)
-      return Boolean(root && existsSync(join(root, 'design_model.json')))
-    } catch {
-      return false
-    }
-  })()
-  // Furniture placement from an earlier parse must win over 「落模」.
-  // 「进行家具的落模」 is a placement request, and must not replay walls.
-  if (
-    !branchOnly &&
-    readyToExecute &&
-    looksLikeParsedFurniturePlacementGoal(confirmText)
-  ) {
-    const plan = buildParsedFurniturePlacementPlan(goal, task)
-    logStructured(
-      'task-runtime',
-      'info',
-      `task planning skipped (parsed furniture): ${task.id} steps=${plan.steps.length}`,
-    )
-    return { plan, task }
-  }
-  // Floor from the existing wall outlines. Do not relaunch SketchUp or rebuild walls.
-  if (!branchOnly && looksLikeWallContourFloorGoal(confirmText)) {
-    const plan = buildWallContourFloorPlan(goal, task)
-    logStructured(
-      'task-runtime',
-      'info',
-      `task planning skipped (wall contour floor): ${task.id} steps=${plan.steps.length}`,
-    )
-    return { plan, task }
-  }
-  if (
-    !branchOnly &&
-    readyToExecute &&
-    !looksLikeSketchUpInteriorFitOutGoal(confirmText) &&
-    (looksLikeSketchUpConfirmUtterance(goal || task.title) ||
-      looksLikeExplicitModelConfirm(confirmText) ||
-      looksLikeSketchUpContinueExecuteGoal(confirmText))
-  ) {
-    const plan = repairSketchUpCadPlan(buildConfirmedFloorplanExecutePlan(goal), task)
-    logStructured(
-      'task-runtime',
-      'info',
-      `task planning skipped (floorplan confirm): ${task.id} steps=${plan.steps.length}`,
-    )
-    return { plan, task }
-  }
-
-  // Local planners emit the recognition script as JSON and break on regex escapes.
-  // Parse-only goals run the canonical parser directly.
-  if (!branchOnly && looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
-    const plan = buildCanonicalFloorplanParsePlan(goal, task)
-    logStructured(
-      'task-runtime',
-      'info',
-      `task planning skipped (floorplan parse): ${task.id} steps=${plan.steps.length}`,
-    )
-    return { plan, task }
-  }
-
-  // SketchUp and all other domains: LLM decides steps (no fixed P1–P8 template).
+  // SketchUp long tasks run in the tool-calling agent loop; the planner keeps no
+  // fixed SketchUp shortcuts and the model decides every step.
   const { providerId, model } = parseModelId(modelId)
   const providerConfig = getProviderConfig(providerId)
   if (!providerConfig) {

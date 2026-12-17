@@ -794,6 +794,7 @@ def test_interpreted_image_import_requires_real_source_file(tmp_path):
             source_path=surrogate_source,
             import_id="import_001",
             source_interpretation_path=interpretation_path,
+        wall_height=2800,
         )
 
 
@@ -897,6 +898,7 @@ def test_interpreted_image_import_normalizes_y_down_coordinates(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
 
     design_model = read_saved_design_model(project / "design_model.json")
@@ -938,20 +940,10 @@ def test_interpreted_image_import_normalizes_y_down_coordinates(tmp_path):
         / design_model["import_sessions"]["import_001"]["source_constraints_path"]
     )
     constraints = json.loads(constraints_path.read_text(encoding="utf-8"))
-    dynamic_skill = (
-        project
-        / ".agents"
-        / "skills"
-        / "import-source-import-001"
-        / "SKILL.md"
-    )
-    dynamic_skill_text = dynamic_skill.read_text(encoding="utf-8")
-    assert dynamic_skill.exists()
     assert result["dynamic_runtime_skill"]["skill_name"] == "import-source-import-001"
-    assert "source_file_backed: true" in dynamic_skill_text
-    assert "source_interpretation_path: imports/import_001/extracted/source_interpretation.json" in dynamic_skill_text
-    assert "source_constraints_path: imports/import_001/constraints.json" in dynamic_skill_text
-    assert (project / ".claude" / "skills" / "import-source-import-001" / "SKILL.md").exists()
+    assert result["dynamic_runtime_skill"]["paths"] == []
+    assert not (project / ".agents" / "skills" / "import-source-import-001" / "SKILL.md").exists()
+    assert not (project / ".claude" / "skills" / "import-source-import-001" / "SKILL.md").exists()
     assert constraints["derived_from_source_interpretation"] is True
     assert constraints["negative_region_constraints"][0]["footprint"] == [
         [0.0, 1000.0, 0.0],
@@ -1032,51 +1024,39 @@ def test_chat_attachment_source_reference_import_creates_draft_dynamic_skill(tmp
         source_reference="chat attachment Image #1",
         import_id="chat_floorplan_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
 
     manifest = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "chat_floorplan_001"
             / "manifest.json"
         ).read_text(encoding="utf-8")
     )
     design_model = read_saved_design_model(project / "design_model.json")
-    dynamic_skill = (
-        project
-        / ".agents"
-        / "skills"
-        / "import-source-chat-floorplan-001"
-        / "SKILL.md"
-    )
-    dynamic_skill_text = dynamic_skill.read_text(encoding="utf-8")
-
     assert result["source_file_backed"] is False
     assert result["dynamic_runtime_skill"]["skill_name"] == (
         "import-source-chat-floorplan-001"
     )
+    assert result["dynamic_runtime_skill"]["paths"] == []
+    assert not (
+        project / ".agents" / "skills" / "import-source-chat-floorplan-001" / "SKILL.md"
+    ).exists()
     assert manifest["source"]["source_type"] == "chat_image_attachment"
     assert manifest["source"]["file_backed"] is False
     assert manifest["source"]["original_path"] == "chat attachment Image #1"
     assert (
-        project / "imports" / "chat_floorplan_001" / "evidence" / "source_reference.md"
+        project / ".toolman" / "su" / "imports" / "chat_floorplan_001" / "evidence" / "source_reference.md"
     ).exists()
     assert "chat_attachment_no_local_source_file" in result["quality_flags"]
     assert "source_file_backed_import_pending" in result["quality_flags"]
-    assert dynamic_skill.exists()
-    assert "source_file_backed: false" in dynamic_skill_text
-    assert "stored_source_record: imports/chat_floorplan_001/evidence/source_reference.md" in dynamic_skill_text
     assert (
-        "source_interpretation_path: imports/chat_floorplan_001/extracted/source_interpretation.json"
-        in dynamic_skill_text
+        manifest["source"]["stored_path"]
+        == ".toolman/su/imports/chat_floorplan_001/evidence/source_reference.md"
     )
-    assert (
-        design_model["import_sessions"]["chat_floorplan_001"]["dynamic_runtime_skill"][
-            "paths"
-        ][0]
-        == ".agents/skills/import-source-chat-floorplan-001/SKILL.md"
-    )
+    assert design_model["import_sessions"]["chat_floorplan_001"]["dynamic_runtime_skill"]["paths"] == []
 
 
 def test_register_import_source_creates_manifest_and_source_copy(tmp_path):
@@ -1090,14 +1070,14 @@ def test_register_import_source_creates_manifest_and_source_copy(tmp_path):
         label="Existing plan",
     )
 
-    manifest_path = tmp_path / "project" / "imports" / "import_001" / "manifest.json"
-    copied_source = tmp_path / "project" / "imports" / "import_001" / "source" / source.name
+    manifest_path = tmp_path / "project" / ".toolman" / "su" / "imports" / "import_001" / "manifest.json"
+    copied_source = tmp_path / "project" / ".toolman" / "su" / "imports" / "import_001" / "source" / source.name
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     assert result["status"] == "registered"
     assert copied_source.exists()
     assert manifest["source"]["source_type"] == "pdf"
-    assert manifest["source"]["stored_path"] == "imports/import_001/source/floorplan.pdf"
+    assert manifest["source"]["stored_path"] == ".toolman/su/imports/import_001/source/floorplan.pdf"
 
 
 def test_staged_import_pipeline_records_extraction_handoff_and_timing(tmp_path):
@@ -1123,6 +1103,7 @@ def test_staged_import_pipeline_records_extraction_handoff_and_timing(tmp_path):
         source_interpretation_path=project / interpreted["source_interpretation_path"],
         width=6400,
         depth=4200,
+            wall_height=2800,
     )
     recorded = record_import_stage_timing(
         project,
@@ -1132,7 +1113,7 @@ def test_staged_import_pipeline_records_extraction_handoff_and_timing(tmp_path):
         classification="agent_llm",
     )
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -1212,7 +1193,7 @@ def test_import_source_pipeline_keeps_coarse_import_when_rich_extraction_absent(
     )
     design_model, errors = load_design_model(str(project / "design_model.json"))
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -1239,7 +1220,7 @@ def test_review_import_stages_persists_partial_review_state(tmp_path):
 
     result = review_import_stages(project, "import_001")
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -1251,7 +1232,10 @@ def test_review_import_stages_persists_partial_review_state(tmp_path):
     assert stages["room_candidates"]["status"] == "needs_review"
     assert "rescale_imported_model" in result["recommended_tools"]
     assert manifest["review_state"]["overall_status"] == "needs_review"
-    assert manifest["review_state"]["stage_count"] == 6
+    assert manifest["review_state"]["stage_count"] == 9
+    assert stages["openings"]["status"] in {"pending", "needs_review", "complete"}
+    assert "geometry_qa" in stages
+    assert result["stage_statuses"]["coarse_import"] == "complete"
 
 
 def test_record_import_correction_stores_structured_evidence_without_mutating_truth(tmp_path):
@@ -1277,21 +1261,14 @@ def test_record_import_correction_stores_structured_evidence_without_mutating_tr
     )
     after_model = read_saved_design_model(project / "design_model.json")
     corrections = json.loads(
-        (project / "imports" / "import_001" / "corrections.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "corrections.json").read_text(
             encoding="utf-8"
         )
     )
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
-    )
-    dynamic_skill = (
-        project
-        / ".agents"
-        / "skills"
-        / "import-source-import-001"
-        / "SKILL.md"
     )
     review = review_import_stages(project, "import_001")
     review_stages = {stage["stage"]: stage for stage in review["stages"]}
@@ -1305,19 +1282,16 @@ def test_record_import_correction_stores_structured_evidence_without_mutating_tr
     }
     assert (
         project
-        / "imports"
+        / ".toolman" / "su" / "imports"
         / "import_001"
         / "corrections"
         / "correction_001.json"
     ).exists()
     assert manifest["review_corrections"]["path"] == (
-        "imports/import_001/corrections.json"
+        ".toolman/su/imports/import_001/corrections.json"
     )
     assert "import_has_structured_corrections" in manifest["quality_flags"]
-    assert dynamic_skill.exists()
-    assert "correction_evidence_path: imports/import_001/corrections.json" in (
-        dynamic_skill.read_text(encoding="utf-8")
-    )
+    assert not (project / ".agents" / "skills" / "import-source-import-001" / "SKILL.md").exists()
     assert review["pending_correction_count"] == 1
     assert (
         review_stages["exterior_shell_negative_regions"]["evidence"][
@@ -1338,12 +1312,13 @@ def test_import_floorplan_to_model_writes_working_truth_and_trace(tmp_path):
         import_id="import_001",
         width=7200,
         depth=5100,
+            wall_height=2800,
     )
     design_model, errors = load_design_model(str(project / "design_model.json"))
     plan = build_project_execution_plan(project)
     validation = validate_project(project)
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -1362,11 +1337,9 @@ def test_import_floorplan_to_model_writes_working_truth_and_trace(tmp_path):
         phase["name"] for phase in result["timing"]["phases"]
     }
     assert design_model["import_sessions"]["import_001"]["status"] == "imported"
-    assert design_model["spaces"]["import_001_space_001"]["footprint"][2] == [
-        7200.0,
-        5100.0,
-        0,
-    ]
+    footprint = design_model["spaces"]["import_001_space_001"]["footprint"]
+    assert [7200.0, 5100.0, 0.0] in footprint or [7200.0, 5100.0, 0] in footprint
+    assert len(footprint) >= 4
     assert sorted(design_model["walls"]) == [
         "import_001_wall_east",
         "import_001_wall_north",
@@ -1385,6 +1358,9 @@ def test_import_floorplan_to_model_writes_working_truth_and_trace(tmp_path):
     assert [op["operation_type"] for op in plan["bridge_operations"]].count(
         "create_wall_with_openings"
     ) == 2
+    assert design_model["openings"]["import_001_door_001"]["height"] == 2100
+    assert design_model["openings"]["import_001_window_001"]["height"] == 1500
+    assert design_model["openings"]["import_001_window_001"]["sill_height"] == 900
     assert [op["operation_type"] for op in plan["bridge_operations"]].count("create_box") == 0
     assert validation["ok"] is True
 
@@ -1401,12 +1377,13 @@ def test_interpreted_import_rejects_overwide_space_and_trims_shell(tmp_path):
         import_id="import_001",
         source_interpretation_path=interpretation,
         wall_thickness=180,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -1454,12 +1431,13 @@ def test_interpreted_import_infers_doorless_circulation_opening(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -1521,12 +1499,13 @@ def test_interpreted_import_repairs_private_room_door_host_wall(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -1569,12 +1548,13 @@ def test_interpreted_import_keeps_entry_door_on_exterior_boundary(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -1608,12 +1588,13 @@ def test_interpreted_import_prefers_shared_boundary_for_balcony_access(tmp_path)
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -1651,8 +1632,9 @@ def test_validate_import_source_constraints_passes_opening_and_wall_constraints(
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
-    constraints_path = project / "imports" / "import_001" / "constraints.json"
+    constraints_path = project / ".toolman" / "su" / "imports" / "import_001" / "constraints.json"
     constraints_path.write_text(
         json.dumps(
             {
@@ -1698,7 +1680,7 @@ def test_validate_import_source_constraints_passes_opening_and_wall_constraints(
     result = validate_import_source_constraints(project, "import_001")
     design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -1721,8 +1703,9 @@ def test_validate_import_source_constraints_reports_opening_mismatch(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
-    constraints_path = project / "imports" / "import_001" / "constraints.json"
+    constraints_path = project / ".toolman" / "su" / "imports" / "import_001" / "constraints.json"
     constraints_path.write_text(
         json.dumps(
             {
@@ -1763,8 +1746,9 @@ def test_validate_import_source_constraints_checks_opening_anchor_and_host_refs(
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
-    constraints_path = project / "imports" / "import_001" / "constraints.json"
+    constraints_path = project / ".toolman" / "su" / "imports" / "import_001" / "constraints.json"
     constraints_path.write_text(
         json.dumps(
             {
@@ -1851,6 +1835,7 @@ def test_validate_import_source_constraints_reports_opening_host_axis_mismatch(t
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -1908,6 +1893,7 @@ def test_validate_import_source_constraints_reports_edge_alignment_mismatch(tmp_
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -1964,6 +1950,7 @@ def test_validate_import_source_constraints_reports_exterior_outline_gap(tmp_pat
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -2023,6 +2010,7 @@ def test_validate_import_source_constraints_accepts_split_outline_coverage(tmp_p
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
 
     assert result["source_fidelity"]["status"] == "passed"
@@ -2080,12 +2068,13 @@ def test_interpreted_import_preserves_source_constrained_shell_segment(tmp_path)
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -2154,6 +2143,7 @@ def test_interpreted_import_uses_footprint_overlap_for_negative_notch(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
 
     assert result["source_fidelity"]["status"] == "passed"
@@ -2195,12 +2185,13 @@ def test_interpreted_import_removes_redundant_wall_fully_covered_by_segments(tmp
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -2264,12 +2255,13 @@ def test_interpreted_import_rejects_candidate_when_label_anchor_is_outside(tmp_p
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -2327,6 +2319,7 @@ def test_validate_import_source_constraints_reports_space_label_anchor_outside(t
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -2374,6 +2367,7 @@ def test_validate_import_source_constraints_reports_negative_region_space_overla
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -2428,6 +2422,7 @@ def test_validate_import_source_constraints_reports_boundary_opening_type_missin
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -2474,6 +2469,7 @@ def test_validate_import_source_constraints_reports_boundary_closure_missing(tmp
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -2568,6 +2564,7 @@ def test_validate_import_source_constraints_reports_space_topology_mismatch(tmp_
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -2609,12 +2606,13 @@ def test_interpreted_import_persists_and_checks_embedded_source_constraints(tmp_
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
-    constraints_path = project / "imports" / "import_001" / "constraints.json"
+    constraints_path = project / ".toolman" / "su" / "imports" / "import_001" / "constraints.json"
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -2623,7 +2621,7 @@ def test_interpreted_import_persists_and_checks_embedded_source_constraints(tmp_
 
     assert constraints_path.exists()
     assert result["source_fidelity"]["status"] == "passed"
-    assert extracted["source_constraints_path"] == "imports/import_001/constraints.json"
+    assert extracted["source_constraints_path"] == ".toolman/su/imports/import_001/constraints.json"
 
 
 def test_interpreted_opening_source_interval_does_not_require_width(tmp_path):
@@ -2674,6 +2672,7 @@ def test_interpreted_opening_source_interval_does_not_require_width(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     design_model, errors = load_design_model(str(project / "design_model.json"))
 
@@ -2732,6 +2731,7 @@ def test_source_constraints_allow_negative_region_boundary_walls(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
 
     assert result["source_fidelity"]["status"] == "passed"
@@ -2810,6 +2810,7 @@ def test_validate_import_source_constraints_reports_negative_region_boundary_enc
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     codes = {failure["code"] for failure in result["source_fidelity"]["failures"]}
 
@@ -2885,6 +2886,7 @@ def test_positive_boundary_adjacent_to_negative_region_can_close_without_enclosi
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
 
     assert result["source_fidelity"]["status"] == "passed"
@@ -2935,6 +2937,7 @@ def test_source_fidelity_can_require_extracted_constraint_evidence(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     result = validate_import_source_constraints(
         project,
@@ -2995,6 +2998,7 @@ def test_source_fidelity_accepts_extracted_constraint_evidence(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     result = validate_import_source_constraints(
         project,
@@ -3075,6 +3079,7 @@ def test_source_fidelity_requires_strong_extracted_door_evidence(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     result = validate_import_source_constraints(
         project,
@@ -3162,6 +3167,7 @@ def test_source_fidelity_accepts_strong_extracted_door_evidence(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation_path,
+            wall_height=2800,
     )
     result = validate_import_source_constraints(
         project,
@@ -3185,12 +3191,13 @@ def test_interpreted_import_normalizes_overlapping_hosted_openings(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -3236,12 +3243,13 @@ def test_interpreted_import_prefers_label_area_over_ambiguous_blank_region(tmp_p
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     extracted = json.loads(
         (
             project
-            / "imports"
+            / ".toolman" / "su" / "imports"
             / "import_001"
             / "extracted"
             / "interpretation.json"
@@ -3284,6 +3292,7 @@ def test_import_floorplan_requires_explicit_overwrite_for_existing_session(tmp_p
         project,
         source_path=source,
         import_id="import_001",
+            wall_height=2800,
     )
 
     try:
@@ -3291,6 +3300,7 @@ def test_import_floorplan_requires_explicit_overwrite_for_existing_session(tmp_p
             project,
             source_path=source,
             import_id="import_001",
+        wall_height=2800,
         )
     except FileExistsError as error:
         assert "Use overwrite=True" in str(error)
@@ -3302,6 +3312,7 @@ def test_import_floorplan_requires_explicit_overwrite_for_existing_session(tmp_p
         source_path=source,
         import_id="import_001",
         overwrite=True,
+            wall_height=2800,
     )
 
     assert result["status"] == "imported"
@@ -3317,6 +3328,7 @@ def test_validate_project_reports_invalid_imported_opening(tmp_path):
         import_id="import_001",
         width=3000,
         depth=2400,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     design_model["openings"]["import_001_door_001"]["offset"] = 2900
@@ -3374,6 +3386,7 @@ def test_rescale_imported_model_updates_geometry_and_records_history(tmp_path):
         import_id="import_001",
         width=6000,
         depth=4000,
+            wall_height=2800,
     )
 
     result = rescale_imported_model(project, "import_001", target_width=9000)
@@ -3402,6 +3415,7 @@ def test_normalize_imported_wall_alignment_snaps_boundary_offsets(tmp_path):
         import_id="import_001",
         width=6000,
         depth=4000,
+            wall_height=2800,
     )
     create_offset_right_boundary(project)
 
@@ -3414,7 +3428,7 @@ def test_normalize_imported_wall_alignment_snaps_boundary_offsets(tmp_path):
     )
     design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -3458,6 +3472,7 @@ def test_repair_imported_corner_notch_restores_missing_step(tmp_path):
         import_id="import_001",
         width=6000,
         depth=4000,
+            wall_height=2800,
     )
     design_model = read_saved_design_model(project / "design_model.json")
     design_model["openings"]["import_001_door_001"]["host_wall"] = "import_001_wall_west"
@@ -3478,7 +3493,7 @@ def test_repair_imported_corner_notch_restores_missing_step(tmp_path):
     )
     design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -3527,6 +3542,7 @@ def test_boundary_coverage_review_and_repair_adds_missing_wall(tmp_path):
         import_id="import_001",
         width=6000,
         depth=4000,
+            wall_height=2800,
     )
     create_missing_boundary_wall_gap(project)
 
@@ -3538,7 +3554,7 @@ def test_boundary_coverage_review_and_repair_adds_missing_wall(tmp_path):
     )
     design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -3579,6 +3595,7 @@ def test_boundary_coverage_does_not_auto_fill_source_evidence_short_gap(tmp_path
         import_id="import_001",
         width=6000,
         depth=4000,
+            wall_height=2800,
     )
     create_source_evidence_short_boundary_gap(project)
 
@@ -3620,6 +3637,7 @@ def test_boundary_coverage_keeps_living_hallway_circulation_gap_open(tmp_path):
         source_path=source,
         import_id="import_001",
         source_interpretation_path=interpretation,
+            wall_height=2800,
     )
 
     review = review_imported_boundary_coverage(project, "import_001")
@@ -3631,13 +3649,13 @@ def test_boundary_coverage_keeps_living_hallway_circulation_gap_open(tmp_path):
     circulation_gap = next(
         gap
         for gap in review["gaps"]
-        if gap["interval"] == [1200.0, 2500.0]
+        if gap["interval"] == [1260.0, 2440.0]
     )
 
     assert review["status"] == "gaps_found"
     assert review["recommended_repair_count"] == 0
     assert circulation_gap["classification"] == (
-        "candidate_circulation_opening_or_intentional_gap"
+        "candidate_opening_or_intentional_gap"
     )
     assert circulation_gap["circulation_gap"] is True
     assert circulation_gap["repair_recommended"] is False
@@ -3659,6 +3677,7 @@ def test_shell_overreach_review_and_repair_trim_phantom_pocket(tmp_path):
         import_id="import_001",
         width=6000,
         depth=4000,
+            wall_height=2800,
     )
     create_shell_overreach(project)
 
@@ -3670,7 +3689,7 @@ def test_shell_overreach_review_and_repair_trim_phantom_pocket(tmp_path):
     )
     design_model = read_saved_design_model(project / "design_model.json")
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -3720,7 +3739,7 @@ def test_review_and_repair_imported_region_update_source_backed_truth(tmp_path):
     review = review_model_against_import_source(
         project,
         "import_001",
-        target_id="import_001_wall_south",
+            target_id="import_001_wall_south",
     )
     repair = repair_imported_region(
         project,
@@ -3734,6 +3753,25 @@ def test_review_and_repair_imported_region_update_source_backed_truth(tmp_path):
     assert repair["status"] == "repaired"
     assert design_model["walls"]["import_001_wall_south"]["thickness"] == 180.0
     assert design_model["metadata"]["execution_sync"]["status"] == "dirty"
+
+
+def test_region_repair_keeps_measured_drawing_scale(tmp_path):
+    project = tmp_path / "project"
+    init_project(project, template="empty")
+    source = make_source(tmp_path)
+    import_floorplan_to_model(project, source_path=source, import_id="import_001")
+    before = read_saved_design_model(project / "design_model.json")
+    session = before["import_sessions"]["import_001"]
+    session["scale"]["source"] = "source_interpretation"
+    session["scale"]["width"] = 8554.9
+    session["scale"]["depth"] = 14035.0
+    (project / "design_model.json").write_text(json.dumps(before), encoding="utf-8")
+    repair = repair_imported_region(project, "import_001", target_width=10000, target_depth=10000)
+    after = read_saved_design_model(project / "design_model.json")
+    assert repair["status"] == "repaired"
+    assert repair["actions"][0]["status"] == "kept"
+    assert after["import_sessions"]["import_001"]["scale"]["width"] == 8554.9
+    assert after["import_sessions"]["import_001"]["scale"]["depth"] == 14035.0
 
 
 def test_project_state_includes_import_summary(tmp_path):

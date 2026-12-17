@@ -44,12 +44,73 @@ from mcp_server.tools.sheet_layout import (
 )
 from mcp_server.tools.wall_layout_normalize import (
     align_orthogonal_wall_butts_stable,
+    close_orthogonal_l_corners,
     shift_openings_for_moved_wall_starts,
     dedupe_parallel_wall_solids,
+    absorb_short_opening_piers,
+    drop_degenerate_walls,
     drop_thickness_spanning_stubs,
+    extend_hosts_to_fit_openings,
     remove_collinear_contained_wall_segments,
 )
 from mcp_server.tools.wall_solid_geometry import apply_oblique_end_cuts
+
+
+from mcp_server.tools.import_timing import (  # noqa: F401
+    IMPORT_CORRECTION_PROVENANCE_ORIGINS,
+    IMPORT_CORRECTION_SCHEMA_VERSION,
+    IMPORT_REVIEW_SCHEMA_VERSION,
+    IMPORT_REVIEW_STAGES,
+    IMPORT_TIMING_PHASES,
+    IMPORT_TOTAL_BUDGET_MS,
+    ImportTimingTrace,
+    PIPELINE_TIMING_SCHEMA_VERSION,
+    RAW_EXTRACTION_SCHEMA_VERSION,
+    SOURCE_INTERPRETATION_SCHEMA_VERSION,
+    append_pipeline_timing,
+    compact_import_timing,
+    format_import_timing_summary,
+    import_timing_diagnostics,
+    utc_now,
+)
+from mcp_server.tools.import_geom2d import (  # noqa: F401
+    INTERPRETATION_SOURCE_TYPES,
+    POINT_FIELD_KEYS,
+    POINT_SEQUENCE_KEYS,
+    RASTER_INTERPRETATION_SOURCE_TYPES,
+    SOURCE_REFERENCE_TYPES,
+    Y_DOWN_COORDINATE_TOKENS,
+    Y_UP_COORDINATE_TOKENS,
+    bounds_overlap_area_mm2,
+    clip_polygon_to_half_plane,
+    collect_plan_points,
+    coordinate_system_is_y_down,
+    coordinate_system_text,
+    footprint_from_payload,
+    interpretation_plan_depth,
+    interval_is_offset_mode,
+    load_source_interpretation,
+    normalize_3d_point,
+    normalize_interval_values,
+    normalize_label_anchor,
+    normalize_source_interpretation_coordinates,
+    numeric_point,
+    point_in_polygon_2d,
+    point_on_segment_2d,
+    polygon_area_mm2,
+    polygon_bounds,
+    polygon_overlap_with_bounds_area_mm2,
+    require_known_source_for_interpretation,
+    source_interpretation_quality_flags,
+    source_interval_mode,
+    transform_y_down_bounds,
+    transform_y_down_opening_intervals,
+    transform_y_down_point,
+    transform_y_down_point_sequence,
+    transform_y_down_value,
+    wall_axis,
+    wall_variable_axis,
+)
 
 
 def ensure_design_model_file(project_root: Path, project_name: str | None = None) -> Path:
@@ -147,378 +208,6 @@ SOURCE_INTERPRETATION_DIRECT_CONSTRAINT_KEYS = (
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".heic"}
 CAD_EXTENSIONS = {".dwg", ".dxf"}
-SOURCE_REFERENCE_TYPES = {"chat_image_attachment"}
-INTERPRETATION_SOURCE_TYPES = {
-    "image",
-    "pdf",
-    "dwg",
-    "dxf",
-    "sketchup",
-    *SOURCE_REFERENCE_TYPES,
-}
-RASTER_INTERPRETATION_SOURCE_TYPES = {"image", "pdf", "chat_image_attachment"}
-Y_DOWN_COORDINATE_TOKENS = ("y south", "y_down", "y-down", "y down", "image y")
-Y_UP_COORDINATE_TOKENS = ("y north", "y_up", "y-up", "y up", "model y")
-POINT_FIELD_KEYS = {
-    "anchor",
-    "center",
-    "end",
-    "label_anchor",
-    "label_point",
-    "max",
-    "min",
-    "position",
-    "source_anchor",
-    "source_label_anchor",
-    "source_point",
-    "start",
-    "text_anchor",
-}
-POINT_SEQUENCE_KEYS = {
-    "footprint",
-    "outline",
-    "path",
-    "polygon",
-    "polyline",
-    "segment",
-}
-IMPORT_TIMING_PHASES: dict[str, dict[str, Any]] = {
-    "project_state_read": {
-        "label": "Project state read",
-        "classification": "deterministic_cli",
-        "budget_ms": 500.0,
-    },
-    "source_registration": {
-        "label": "Source registration",
-        "classification": "deterministic_cli",
-        "budget_ms": 750.0,
-    },
-    "source_preprocessing_or_extraction": {
-        "label": "Source preprocessing or extraction",
-        "classification": "model_vision_or_external_extractor",
-        "budget_ms": None,
-    },
-    "source_preprocessing": {
-        "label": "Source preprocessing",
-        "classification": "deterministic_extractor",
-        "budget_ms": 1000.0,
-    },
-    "source_extraction": {
-        "label": "Source extraction",
-        "classification": "deterministic_extractor",
-        "budget_ms": 2000.0,
-    },
-    "source_interpretation_generation": {
-        "label": "Source interpretation generation",
-        "classification": "deterministic_cli",
-        "budget_ms": 1000.0,
-    },
-    "import_pipeline": {
-        "label": "Import source pipeline",
-        "classification": "deterministic_cli",
-        "budget_ms": None,
-    },
-    "agent_semantic_interpretation": {
-        "label": "Agent semantic interpretation",
-        "classification": "agent_llm",
-        "budget_ms": None,
-    },
-    "source_interpretation_loading_normalization": {
-        "label": "Source interpretation loading and normalization",
-        "classification": "deterministic_cli",
-        "budget_ms": 1000.0,
-    },
-    "model_generation": {
-        "label": "Model generation",
-        "classification": "deterministic_cli",
-        "budget_ms": 1500.0,
-    },
-    "source_constraint_validation": {
-        "label": "Source constraint validation",
-        "classification": "deterministic_cli",
-        "budget_ms": 1000.0,
-    },
-    "plan_execution": {
-        "label": "Plan execution",
-        "classification": "deterministic_cli",
-        "budget_ms": None,
-    },
-    "live_sketchup_execution": {
-        "label": "Live SketchUp execution",
-        "classification": "live_sketchup",
-        "budget_ms": None,
-    },
-    "snapshot_report_generation": {
-        "label": "Snapshot/report generation",
-        "classification": "deterministic_cli",
-        "budget_ms": None,
-    },
-    "manifest_report_persistence": {
-        "label": "Manifest/report persistence",
-        "classification": "deterministic_cli",
-        "budget_ms": 750.0,
-    },
-}
-IMPORT_TOTAL_BUDGET_MS = 5000.0
-PIPELINE_TIMING_SCHEMA_VERSION = "1.0"
-RAW_EXTRACTION_SCHEMA_VERSION = "1.0"
-SOURCE_INTERPRETATION_SCHEMA_VERSION = "1.0"
-IMPORT_REVIEW_SCHEMA_VERSION = "1.0"
-IMPORT_CORRECTION_SCHEMA_VERSION = "1.0"
-IMPORT_REVIEW_STAGES = {
-    "coarse_import",
-    "scale_orientation",
-    "room_candidates",
-    "exterior_shell_negative_regions",
-    "openings",
-    "source_fidelity",
-}
-IMPORT_CORRECTION_PROVENANCE_ORIGINS = {
-    "designer_correction",
-    "manual_validation",
-    "agent_review",
-    "maintainer_debug",
-}
-
-
-def utc_now() -> str:
-    """Return an ISO8601 UTC timestamp."""
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-
-
-class ImportTimingTrace:
-    """Collect structured phase timings for one floor-plan import."""
-
-    def __init__(self, *, trace_type: str = "import_floorplan") -> None:
-        self.trace_type = trace_type
-        self.started_at = utc_now()
-        self._started_perf = time.perf_counter()
-        self._phases: list[dict[str, Any]] = []
-
-    @contextmanager
-    def phase(self, name: str) -> Iterator[dict[str, Any]]:
-        """Measure one import phase."""
-        spec = IMPORT_TIMING_PHASES.get(name, {})
-        phase: dict[str, Any] = {
-            "name": name,
-            "label": spec.get("label", name.replace("_", " ")),
-            "classification": spec.get("classification", "deterministic_cli"),
-            "status": "success",
-            "started_at": utc_now(),
-        }
-        budget_ms = spec.get("budget_ms")
-        if budget_ms is not None:
-            phase["budget_ms"] = float(budget_ms)
-        started_perf = time.perf_counter()
-        try:
-            yield phase
-        except Exception as exc:
-            phase["status"] = "failed"
-            phase["error"] = exc.__class__.__name__
-            raise
-        finally:
-            duration_ms = round((time.perf_counter() - started_perf) * 1000, 3)
-            phase["ended_at"] = utc_now()
-            phase["duration_ms"] = duration_ms
-            if "budget_ms" in phase:
-                phase["within_budget"] = duration_ms <= float(phase["budget_ms"])
-            self._phases.append(phase)
-
-    def skip_phase(self, name: str, reason: str) -> None:
-        """Record a phase that is intentionally outside this command."""
-        spec = IMPORT_TIMING_PHASES.get(name, {})
-        phase: dict[str, Any] = {
-            "name": name,
-            "label": spec.get("label", name.replace("_", " ")),
-            "classification": spec.get("classification", "deterministic_cli"),
-            "status": "skipped",
-            "skip_reason": reason,
-            "started_at": utc_now(),
-            "ended_at": utc_now(),
-            "duration_ms": 0.0,
-        }
-        budget_ms = spec.get("budget_ms")
-        if budget_ms is not None:
-            phase["budget_ms"] = float(budget_ms)
-            phase["within_budget"] = True
-        self._phases.append(phase)
-
-    def finish(self) -> dict[str, Any]:
-        """Return a JSON-serializable timing trace."""
-        ended_at = utc_now()
-        total_ms = round((time.perf_counter() - self._started_perf) * 1000, 3)
-        over_budget_phases = [
-            phase["name"]
-            for phase in self._phases
-            if phase.get("within_budget") is False
-        ]
-        measured_phases = [
-            phase for phase in self._phases if phase.get("status") != "skipped"
-        ]
-        slowest_phase = (
-            max(measured_phases, key=lambda phase: float(phase.get("duration_ms", 0.0)))
-            if measured_phases
-            else None
-        )
-        classification_totals_ms: dict[str, float] = {}
-        for phase in measured_phases:
-            classification = str(phase.get("classification", "unknown"))
-            classification_totals_ms[classification] = round(
-                classification_totals_ms.get(classification, 0.0)
-                + float(phase.get("duration_ms", 0.0)),
-                3,
-            )
-
-        within_total_budget = total_ms <= IMPORT_TOTAL_BUDGET_MS
-        trace = {
-            "schema_version": "1.0",
-            "trace_type": self.trace_type,
-            "scope": "deterministic_product_pipeline",
-            "started_at": self.started_at,
-            "ended_at": ended_at,
-            "total_ms": total_ms,
-            "classification_totals_ms": classification_totals_ms,
-            "phases": self._phases,
-            "slowest_phase": (
-                {
-                    "name": slowest_phase["name"],
-                    "duration_ms": slowest_phase["duration_ms"],
-                    "classification": slowest_phase.get("classification"),
-                }
-                if slowest_phase is not None
-                else None
-            ),
-            "budget": {
-                "total_budget_ms": IMPORT_TOTAL_BUDGET_MS,
-                "within_budget": within_total_budget and not over_budget_phases,
-                "total_within_budget": within_total_budget,
-                "over_budget_phases": over_budget_phases,
-            },
-        }
-        trace["diagnostics"] = import_timing_diagnostics(trace)
-        return trace
-
-
-def import_timing_diagnostics(timing: dict[str, Any]) -> dict[str, Any]:
-    """Build concise diagnostic hints from a timing trace."""
-    phases = timing.get("phases", [])
-    extraction_phase = next(
-        (
-            phase
-            for phase in phases
-            if phase.get("name") == "source_preprocessing_or_extraction"
-        ),
-        None,
-    )
-    over_budget = timing.get("budget", {}).get("over_budget_phases", [])
-    if over_budget:
-        slow_stage_hint = "Inspect over-budget deterministic product phases first."
-    elif extraction_phase and extraction_phase.get("status") == "skipped":
-        slow_stage_hint = (
-            "If the user experienced a slow import, latency likely happened before "
-            "this command in agent-side vision/OCR/CAD extraction."
-        )
-    else:
-        slow_stage_hint = "Deterministic import phases stayed inside the baseline budget."
-
-    return {
-        "mcp_tool_overhead_timed": False,
-        "model_vision_extraction_timed": (
-            extraction_phase is not None and extraction_phase.get("status") != "skipped"
-        ),
-        "live_sketchup_execution_timed": any(
-            phase.get("name") == "live_sketchup_execution"
-            and phase.get("status") != "skipped"
-            for phase in phases
-        ),
-        "slow_stage_hint": slow_stage_hint,
-    }
-
-
-def compact_import_timing(timing: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Return a compact timing summary safe for list responses."""
-    if not isinstance(timing, dict):
-        return None
-    return {
-        "total_ms": timing.get("total_ms"),
-        "within_budget": timing.get("budget", {}).get("within_budget"),
-        "slowest_phase": timing.get("slowest_phase"),
-        "diagnostics": timing.get("diagnostics", {}),
-    }
-
-
-def format_import_timing_summary(timing: dict[str, Any]) -> str:
-    """Return a concise human-readable timing summary."""
-    lines = [
-        (
-            f"Import timing: {timing.get('total_ms', 0)} ms "
-            f"(budget {timing.get('budget', {}).get('total_budget_ms', 0)} ms, "
-            f"within_budget={timing.get('budget', {}).get('within_budget')})"
-        )
-    ]
-    for phase in timing.get("phases", []):
-        budget = (
-            f", budget={phase['budget_ms']} ms, within_budget={phase.get('within_budget')}"
-            if "budget_ms" in phase
-            else ""
-        )
-        reason = (
-            f", skipped={phase.get('skip_reason')}"
-            if phase.get("status") == "skipped"
-            else ""
-        )
-        lines.append(
-            "- "
-            f"{phase.get('name')}: {phase.get('duration_ms')} ms "
-            f"[{phase.get('classification')}, {phase.get('status')}{budget}{reason}]"
-        )
-    diagnostics = timing.get("diagnostics", {})
-    if diagnostics.get("slow_stage_hint"):
-        lines.append(f"Hint: {diagnostics['slow_stage_hint']}")
-    return "\n".join(lines)
-
-
-def append_pipeline_timing(
-    manifest: dict[str, Any],
-    timing_trace: dict[str, Any],
-) -> dict[str, Any]:
-    """Append one stage timing trace to an import-level pipeline trace."""
-    pipeline = manifest.setdefault(
-        "pipeline_timing",
-        {
-            "schema_version": PIPELINE_TIMING_SCHEMA_VERSION,
-            "stage_traces": [],
-        },
-    )
-    pipeline.setdefault("schema_version", PIPELINE_TIMING_SCHEMA_VERSION)
-    pipeline.setdefault("stage_traces", []).append(timing_trace)
-    stage_traces = [
-        trace
-        for trace in pipeline.get("stage_traces", [])
-        if isinstance(trace, dict)
-    ]
-    classification_totals_ms: dict[str, float] = {}
-    for trace in stage_traces:
-        for classification, duration in trace.get(
-            "classification_totals_ms",
-            {},
-        ).items():
-            classification_totals_ms[str(classification)] = round(
-                classification_totals_ms.get(str(classification), 0.0)
-                + float(duration),
-                3,
-            )
-    pipeline["stage_count"] = len(stage_traces)
-    pipeline["total_ms"] = round(
-        sum(float(trace.get("total_ms", 0.0)) for trace in stage_traces),
-        3,
-    )
-    pipeline["classification_totals_ms"] = classification_totals_ms
-    pipeline["latest_trace_type"] = timing_trace.get("trace_type")
-    pipeline["updated_at"] = utc_now()
-    return pipeline
-
-
 def stored_source_path(project_path: str | Path, manifest: dict[str, Any]) -> Path:
     """Return the local stored source path from an import manifest."""
     root = Path(project_path).expanduser().resolve()
@@ -625,12 +314,17 @@ def import_safe_id(value: str) -> str:
 
 def next_import_id(project_path: str | Path) -> str:
     """Return the next deterministic import ID for a project."""
-    root = imports_path(project_path)
-    existing = {
-        child.name
-        for child in root.iterdir()
-        if child.is_dir() and child.name.startswith("import_")
-    } if root.exists() else set()
+    from mcp_server.resources.project_files import legacy_imports_path
+
+    existing: set[str] = set()
+    for root in (imports_path(project_path), legacy_imports_path(project_path)):
+        if not root.exists():
+            continue
+        existing.update(
+            child.name
+            for child in root.iterdir()
+            if child.is_dir() and child.name.startswith("import_")
+        )
     index = 1
     while True:
         import_id = f"import_{index:03d}"
@@ -731,7 +425,10 @@ def register_import_source(
         directory.mkdir(parents=True, exist_ok=True)
 
     destination = source_dir / source.name
-    if source != destination:
+    inside_project = root == source or root in source.parents
+    if inside_project and source != destination:
+        destination = source
+    elif source != destination:
         shutil.copyfile(source, destination)
 
     source_info = {
@@ -980,17 +677,12 @@ source. `design_model.json` remains canonical truth.
   recognition requires source-extracted evidence with provenance such as
   `vision_extracted`, `ocr_extracted`, `cad_extracted`, or `tool_extracted`.
 """
-    relative_paths: list[str] = []
-    for base in (Path(".agents") / "skills", Path(".claude") / "skills"):
-        skill_file = root / base / skill_name / "SKILL.md"
-        skill_file.parent.mkdir(parents=True, exist_ok=True)
-        skill_file.write_text(content, encoding="utf-8")
-        relative_paths.append(project_relative_path(root, skill_file))
     return {
         "skill_name": skill_name,
-        "paths": relative_paths,
+        "paths": [],
         "lifecycle": lifecycle,
         "source_file_backed": file_backed,
+        "written": False,
     }
 
 
@@ -1086,7 +778,7 @@ def wall_payloads(
     *,
     width: float,
     depth: float,
-    wall_height: float,
+    wall_height: float | None,
     wall_thickness: float,
     confidence: float,
     assumptions: list[str],
@@ -1102,7 +794,7 @@ def wall_payloads(
     return {
         wall_id: {
             "path": path,
-            "height": float(wall_height),
+            "height": float(wall_height) if isinstance(wall_height, (int, float)) else None,
             "thickness": float(wall_thickness),
             "alignment": "inner",
             "layer": "Walls",
@@ -1135,7 +827,7 @@ def opening_payloads(
             "host_wall": ids["wall_ids"][0],
             "offset": max(0.0, width * 0.5 - door_width / 2),
             "width": door_width,
-            "height": 2100.0,
+            "height": None,
             "swing_direction": "left",
             "representation": "hosted",
             "layer": "Doors",
@@ -1151,8 +843,8 @@ def opening_payloads(
             "host_wall": ids["wall_ids"][2],
             "offset": max(0.0, width * 0.5 - window_width / 2),
             "width": window_width,
-            "height": 1200.0,
-            "sill_height": 900.0,
+            "height": None,
+            "sill_height": None,
             "representation": "hosted",
             "layer": "Windows",
             "source": {
@@ -1684,7 +1376,7 @@ def import_source_pipeline(
     width: float | None = None,
     depth: float | None = None,
     mode: str = "coarse",
-    wall_height: float = DEFAULT_WALL_HEIGHT,
+    wall_height: float | None = None,
     wall_thickness: float = DEFAULT_WALL_THICKNESS,
     overwrite: bool = False,
 ) -> dict[str, Any]:
@@ -1795,19 +1487,20 @@ def space_payload(
     *,
     width: float,
     depth: float,
-    wall_height: float,
+    wall_height: float | None,
     confidence: float,
     assumptions: list[str],
 ) -> dict[str, Any]:
     """Return one imported space payload."""
+    top = float(wall_height) if isinstance(wall_height, (int, float)) else None
     bounds = {
         "min": [0, 0, 0],
-        "max": [float(width), float(depth), float(wall_height)],
+        "max": [float(width), float(depth), top],
     }
     return {
         "type": "other",
         "bounds": bounds,
-        "center": [float(width) / 2, float(depth) / 2, float(wall_height) / 2],
+        "center": [float(width) / 2, float(depth) / 2, None if top is None else top / 2],
         "footprint": [
             [0, 0, 0],
             [float(width), 0, 0],
@@ -1822,522 +1515,6 @@ def space_payload(
         },
     }
 
-
-def polygon_area_mm2(points: list[list[float]]) -> float:
-    """Return the absolute XY area for one footprint polygon."""
-    if len(points) < 3:
-        return 0.0
-    area = 0.0
-    for index, start in enumerate(points):
-        end = points[(index + 1) % len(points)]
-        area += start[0] * end[1] - end[0] * start[1]
-    return abs(area) / 2.0
-
-
-def polygon_bounds(points: list[list[float]]) -> tuple[float, float, float, float]:
-    """Return footprint bounds as min_x, max_x, min_y, max_y."""
-    if not points:
-        raise ValueError("footprint must contain at least one point.")
-    xs = [point[0] for point in points]
-    ys = [point[1] for point in points]
-    return min(xs), max(xs), min(ys), max(ys)
-
-
-def bounds_overlap_area_mm2(
-    first: tuple[float, float, float, float],
-    second: tuple[float, float, float, float],
-) -> float:
-    """Return axis-aligned bounds overlap area in square millimeters."""
-    min_x = max(first[0], second[0])
-    max_x = min(first[1], second[1])
-    min_y = max(first[2], second[2])
-    max_y = min(first[3], second[3])
-    if max_x <= min_x or max_y <= min_y:
-        return 0.0
-    return (max_x - min_x) * (max_y - min_y)
-
-
-def clip_polygon_to_half_plane(
-    points: list[list[float]],
-    *,
-    boundary: str,
-    value: float,
-) -> list[list[float]]:
-    """Clip an XY polygon to one axis-aligned half-plane."""
-    if not points:
-        return []
-
-    def inside(point: list[float]) -> bool:
-        if boundary == "left":
-            return point[0] >= value
-        if boundary == "right":
-            return point[0] <= value
-        if boundary == "bottom":
-            return point[1] >= value
-        if boundary == "top":
-            return point[1] <= value
-        raise ValueError(f"unknown clip boundary: {boundary}")
-
-    def intersection(start: list[float], end: list[float]) -> list[float]:
-        dx = end[0] - start[0]
-        dy = end[1] - start[1]
-        if boundary in {"left", "right"}:
-            ratio = 0.0 if dx == 0 else (value - start[0]) / dx
-            return [value, start[1] + ratio * dy, 0.0]
-        ratio = 0.0 if dy == 0 else (value - start[1]) / dy
-        return [start[0] + ratio * dx, value, 0.0]
-
-    clipped: list[list[float]] = []
-    previous = points[-1]
-    previous_inside = inside(previous)
-    for current in points:
-        current_inside = inside(current)
-        if current_inside:
-            if not previous_inside:
-                clipped.append(intersection(previous, current))
-            clipped.append([float(current[0]), float(current[1]), 0.0])
-        elif previous_inside:
-            clipped.append(intersection(previous, current))
-        previous = current
-        previous_inside = current_inside
-    return clipped
-
-
-def polygon_overlap_with_bounds_area_mm2(
-    footprint: list[list[float]],
-    bounds: tuple[float, float, float, float],
-) -> float:
-    """Return actual polygon overlap area with axis-aligned bounds."""
-    min_x, max_x, min_y, max_y = bounds
-    clipped = [[float(point[0]), float(point[1]), 0.0] for point in footprint]
-    for boundary, value in (
-        ("left", min_x),
-        ("right", max_x),
-        ("bottom", min_y),
-        ("top", max_y),
-    ):
-        clipped = clip_polygon_to_half_plane(
-            clipped,
-            boundary=boundary,
-            value=value,
-        )
-        if not clipped:
-            return 0.0
-    return polygon_area_mm2(clipped)
-
-
-def point_on_segment_2d(
-    point: list[float],
-    start: list[float],
-    end: list[float],
-    *,
-    tolerance: float = DEFAULT_COORDINATE_MATCH_TOLERANCE,
-) -> bool:
-    """Return whether a point lies on an XY segment within tolerance."""
-    px, py = float(point[0]), float(point[1])
-    sx, sy = float(start[0]), float(start[1])
-    ex, ey = float(end[0]), float(end[1])
-    cross = (px - sx) * (ey - sy) - (py - sy) * (ex - sx)
-    if abs(cross) > tolerance * max(abs(ex - sx), abs(ey - sy), 1.0):
-        return False
-    return (
-        min(sx, ex) - tolerance <= px <= max(sx, ex) + tolerance
-        and min(sy, ey) - tolerance <= py <= max(sy, ey) + tolerance
-    )
-
-
-def point_in_polygon_2d(
-    point: list[float],
-    polygon: list[list[float]],
-    *,
-    tolerance: float = DEFAULT_COORDINATE_MATCH_TOLERANCE,
-) -> bool:
-    """Return whether an XY point is inside or on a polygon boundary."""
-    if len(polygon) < 3:
-        return False
-    px, py = float(point[0]), float(point[1])
-    inside = False
-    previous = polygon[-1]
-    for current in polygon:
-        if point_on_segment_2d(
-            point,
-            previous,
-            current,
-            tolerance=tolerance,
-        ):
-            return True
-        y1 = float(previous[1])
-        y2 = float(current[1])
-        x1 = float(previous[0])
-        x2 = float(current[0])
-        if (y1 > py) != (y2 > py):
-            intersection_x = x1 + (py - y1) * (x2 - x1) / (y2 - y1)
-            if intersection_x >= px - tolerance:
-                inside = not inside
-        previous = current
-    return inside
-
-
-def normalize_label_anchor(value: Any) -> list[float] | None:
-    """Return a source label anchor point from a candidate or constraint."""
-    raw = (
-        value.get("label_anchor")
-        or value.get("label_point")
-        or value.get("text_anchor")
-        or value.get("source_label_anchor")
-        if isinstance(value, dict)
-        else None
-    )
-    if isinstance(raw, dict):
-        raw = raw.get("point") or raw.get("position")
-    if not isinstance(raw, list) or len(raw) < 2:
-        return None
-    if len(raw) == 2:
-        raw = [raw[0], raw[1], 0]
-    return normalize_3d_point(raw, label="source label anchor")
-
-
-def footprint_from_payload(value: Any, *, label: str) -> list[list[float]]:
-    """Return a normalized 3D footprint from a source interpretation payload."""
-    if not isinstance(value, list) or len(value) < 3:
-        raise ValueError(f"{label} must contain at least three points.")
-    return [
-        normalize_3d_point(point, label=f"{label}[{index}]")
-        for index, point in enumerate(value)
-    ]
-
-
-def source_interpretation_quality_flags(source_type: str) -> list[str]:
-    """Return base quality flags for interpretation-driven import."""
-    flags = ["source_interpretation_used"]
-    if source_type in RASTER_INTERPRETATION_SOURCE_TYPES:
-        flags.append("raster_or_document_interpretation")
-    if source_type in {"dwg", "dxf"}:
-        flags.append("cad_layers_not_semantically_verified")
-    if source_type == "chat_image_attachment":
-        flags.extend(
-            [
-                "chat_attachment_no_local_source_file",
-                "source_file_backed_import_pending",
-            ]
-        )
-    if source_type == "unknown":
-        flags.append("unknown_source_type")
-    return flags
-
-
-def load_source_interpretation(path: str | Path) -> dict[str, Any]:
-    """Load the optional structured extraction used before truth generation."""
-    source_path = Path(path).expanduser().resolve()
-    if not source_path.exists() or not source_path.is_file():
-        raise FileNotFoundError(f"source interpretation not found: {source_path}")
-    try:
-        data = json.loads(source_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        raise ValueError(f"source interpretation is not valid JSON: {error}") from error
-    if not isinstance(data, dict):
-        raise ValueError("source interpretation must be a JSON object.")
-    return data
-
-
-def require_known_source_for_interpretation(
-    source_type: str,
-    manifest: dict[str, Any],
-) -> None:
-    """Reject source interpretations without a recognized source provenance."""
-    if source_type in INTERPRETATION_SOURCE_TYPES:
-        return
-    source = manifest.get("source", {}) if isinstance(manifest, dict) else {}
-    filename = source.get("filename") or source.get("stored_path") or "unknown source"
-    raise ValueError(
-        "source_interpretation_path requires a registered source file or an "
-        f"official source_reference with a recognized source type, got {source_type!r} "
-        f"for {filename!r}. Do not use text notes or ad hoc placeholders as "
-        "image import sources; use source_path for a local file or source_reference "
-        "for a chat/CLI attachment that has no local path."
-    )
-
-
-def coordinate_system_text(interpretation: dict[str, Any]) -> str:
-    """Return the source interpretation coordinate-system description."""
-    scale = interpretation.get("scale", {})
-    value = None
-    if isinstance(scale, dict):
-        value = (
-            scale.get("coordinate_system")
-            or scale.get("source_coordinate_system")
-            or scale.get("orientation")
-        )
-    value = value or interpretation.get("coordinate_system")
-    return str(value or "").strip().lower()
-
-
-def coordinate_system_is_y_down(interpretation: dict[str, Any]) -> bool:
-    """Return whether the interpretation uses image/PDF-style Y-down space."""
-    text = coordinate_system_text(interpretation)
-    if not text:
-        return False
-    if any(token in text for token in Y_UP_COORDINATE_TOKENS):
-        return False
-    return any(token in text for token in Y_DOWN_COORDINATE_TOKENS)
-
-
-def numeric_point(value: Any) -> list[float] | None:
-    """Return a numeric 3D point from a source value when possible."""
-    if not isinstance(value, list) or len(value) < 2:
-        return None
-    try:
-        x = float(value[0])
-        y = float(value[1])
-        z = float(value[2]) if len(value) >= 3 else 0.0
-    except (TypeError, ValueError):
-        return None
-    return [x, y, z]
-
-
-def collect_plan_points(value: Any, *, key: str | None = None) -> list[list[float]]:
-    """Collect source plan points from known geometry fields."""
-    points: list[list[float]] = []
-    if isinstance(value, dict):
-        for child_key, child_value in value.items():
-            points.extend(collect_plan_points(child_value, key=str(child_key)))
-        return points
-    if not isinstance(value, list):
-        return points
-
-    if key in POINT_FIELD_KEYS:
-        point = numeric_point(value)
-        if point is not None:
-            return [point]
-    if key in POINT_SEQUENCE_KEYS:
-        for item in value:
-            point = numeric_point(item)
-            if point is not None:
-                points.append(point)
-            elif isinstance(item, (dict, list)):
-                points.extend(collect_plan_points(item))
-        return points
-    for item in value:
-        if isinstance(item, dict):
-            points.extend(collect_plan_points(item))
-    return points
-
-
-def interpretation_plan_depth(interpretation: dict[str, Any]) -> tuple[float, str]:
-    """Return the plan depth used for Y-down to Y-up conversion."""
-    scale = interpretation.get("scale", {})
-    if isinstance(scale, dict):
-        for key in ("depth", "height", "source_depth", "plan_depth"):
-            value = scale.get(key)
-            if value is not None:
-                depth = float(value)
-                if depth > 0:
-                    return depth, f"scale.{key}"
-    points = collect_plan_points(interpretation)
-    if points:
-        max_y = max(point[1] for point in points)
-        if max_y > 0:
-            return max_y, "inferred_from_source_geometry"
-    raise ValueError(
-        "Cannot transform image/PDF Y-down source coordinates without a positive "
-        "plan depth in source_interpretation.scale.depth or source geometry."
-    )
-
-
-def transform_y_down_point(point: list[Any], depth: float) -> list[float]:
-    """Transform one image-space Y-down point into model-space Y-up coordinates."""
-    normalized = numeric_point(point)
-    if normalized is None:
-        raise ValueError(f"invalid source point for coordinate transform: {point!r}")
-    return [normalized[0], depth - normalized[1], normalized[2]]
-
-
-def transform_y_down_bounds(bounds: Any, depth: float) -> Any:
-    """Transform a source bounds payload from Y-down to Y-up coordinates."""
-    if isinstance(bounds, dict):
-        min_point = bounds.get("min")
-        max_point = bounds.get("max")
-        if min_point is None or max_point is None:
-            return {
-                key: transform_y_down_value(key, value, depth)
-                for key, value in bounds.items()
-            }
-        transformed = [
-            transform_y_down_point(min_point, depth),
-            transform_y_down_point(max_point, depth),
-        ]
-        min_x = min(point[0] for point in transformed)
-        max_x = max(point[0] for point in transformed)
-        min_y = min(point[1] for point in transformed)
-        max_y = max(point[1] for point in transformed)
-        min_z = min(point[2] for point in transformed)
-        max_z = max(point[2] for point in transformed)
-        result = dict(bounds)
-        result["min"] = [min_x, min_y, min_z]
-        result["max"] = [max_x, max_y, max_z]
-        return result
-    if isinstance(bounds, list) and len(bounds) == 4:
-        try:
-            min_x = min(float(bounds[0]), float(bounds[2]))
-            max_x = max(float(bounds[0]), float(bounds[2]))
-            first_y = depth - float(bounds[1])
-            second_y = depth - float(bounds[3])
-            return [min_x, min(first_y, second_y), max_x, max(first_y, second_y)]
-        except (TypeError, ValueError):
-            return bounds
-    return bounds
-
-
-def transform_y_down_point_sequence(values: Any, depth: float) -> Any:
-    """Transform a sequence containing source points or segment objects."""
-    if not isinstance(values, list):
-        return values
-    transformed: list[Any] = []
-    for item in values:
-        point = numeric_point(item)
-        if point is not None:
-            transformed.append(transform_y_down_point(item, depth))
-        elif isinstance(item, dict):
-            transformed.append(
-                {
-                    key: transform_y_down_value(key, value, depth)
-                    for key, value in item.items()
-                }
-            )
-        elif isinstance(item, list):
-            transformed.append(transform_y_down_point_sequence(item, depth))
-        else:
-            transformed.append(item)
-    return transformed
-
-
-def transform_y_down_value(key: str, value: Any, depth: float) -> Any:
-    """Transform known coordinate-bearing fields from Y-down to Y-up."""
-    if key == "bounds":
-        return transform_y_down_bounds(value, depth)
-    if key in POINT_FIELD_KEYS:
-        if isinstance(value, dict):
-            return {
-                child_key: transform_y_down_value(child_key, child_value, depth)
-                for child_key, child_value in value.items()
-            }
-        point = numeric_point(value)
-        return transform_y_down_point(value, depth) if point is not None else value
-    if key in POINT_SEQUENCE_KEYS or key == "segments":
-        return transform_y_down_point_sequence(value, depth)
-    if isinstance(value, dict):
-        return {
-            child_key: transform_y_down_value(child_key, child_value, depth)
-            for child_key, child_value in value.items()
-        }
-    if isinstance(value, list):
-        return [
-            transform_y_down_value("", item, depth) if isinstance(item, dict) else item
-            for item in value
-        ]
-    return value
-
-
-def source_interval_mode(value: dict[str, Any]) -> str:
-    """Return the declared interval semantics for source opening evidence."""
-    for key in ("interval_mode", "source_interval_mode", "host_interval_mode"):
-        if value.get(key):
-            return str(value[key]).strip().lower()
-    return "wall_coordinate"
-
-
-def interval_is_offset_mode(value: dict[str, Any]) -> bool:
-    """Return whether an opening interval already represents wall offset."""
-    return source_interval_mode(value) in {
-        "offset",
-        "wall_offset",
-        "distance_from_start",
-        "distance",
-    }
-
-
-def normalize_interval_values(interval: Any) -> list[float] | None:
-    """Return a sorted numeric two-value interval."""
-    if not isinstance(interval, (list, tuple)) or len(interval) != 2:
-        return None
-    try:
-        first = float(interval[0])
-        second = float(interval[1])
-    except (TypeError, ValueError):
-        return None
-    if first == second:
-        return None
-    return [min(first, second), max(first, second)]
-
-
-def transform_y_down_opening_intervals(
-    interpretation: dict[str, Any],
-    *,
-    depth: float,
-) -> None:
-    """Transform vertical-wall source intervals after Y-down point conversion."""
-    walls_by_id = {
-        str(wall.get("wall_id") or wall.get("id")): wall
-        for wall in interpretation.get("walls", interpretation.get("wall_candidates", []))
-        if isinstance(wall, dict) and (wall.get("wall_id") or wall.get("id"))
-    }
-    for opening in interpretation.get("openings", []):
-        if not isinstance(opening, dict) or interval_is_offset_mode(opening):
-            continue
-        host_wall = walls_by_id.get(str(opening.get("host_wall", "")))
-        if not isinstance(host_wall, dict):
-            continue
-        host_axis = wall_axis(host_wall.get("path", []))
-        if host_axis is None or wall_variable_axis(host_axis) != "y":
-            continue
-        for key in ("source_interval", "interval", "host_interval"):
-            interval = normalize_interval_values(opening.get(key))
-            if interval is None:
-                continue
-            transformed = [depth - interval[1], depth - interval[0]]
-            opening[key] = [min(transformed), max(transformed)]
-        opening["source_interval_mode"] = "wall_coordinate"
-        opening["source_interval_coordinate_system"] = "model_y_up"
-
-
-def normalize_source_interpretation_coordinates(
-    interpretation: dict[str, Any],
-    *,
-    source_type: str,
-) -> tuple[dict[str, Any], dict[str, Any] | None, list[str]]:
-    """Normalize source interpretation coordinates before truth generation."""
-    if not coordinate_system_is_y_down(interpretation):
-        return interpretation, None, []
-    if source_type not in RASTER_INTERPRETATION_SOURCE_TYPES:
-        return interpretation, None, []
-
-    depth, depth_source = interpretation_plan_depth(interpretation)
-    transformed = copy.deepcopy(interpretation)
-    for key, value in list(transformed.items()):
-        transformed[key] = transform_y_down_value(key, value, depth)
-    transform_y_down_opening_intervals(transformed, depth=depth)
-
-    scale = transformed.setdefault("scale", {})
-    if isinstance(scale, dict):
-        original_coordinate_system = coordinate_system_text(interpretation)
-        scale["source_coordinate_system"] = original_coordinate_system
-        scale["coordinate_system"] = "x east, y north, origin at transformed source south edge"
-        scale["coordinate_transform"] = {
-            "type": "image_y_down_to_model_y_up",
-            "source_depth": depth,
-            "source_depth_from": depth_source,
-        }
-    assumptions = transformed.setdefault("assumptions", [])
-    if isinstance(assumptions, list):
-        assumptions.append(
-            "Image/PDF Y-down source coordinates were transformed into model Y-up coordinates before truth generation."
-        )
-    transform_info = {
-        "type": "image_y_down_to_model_y_up",
-        "source_depth": depth,
-        "source_depth_from": depth_source,
-    }
-    return transformed, transform_info, ["source_y_down_coordinates_transformed"]
 
 
 def import_constraints_path(project_path: str | Path, import_id: str) -> Path:
@@ -2419,11 +1596,11 @@ def load_import_constraints(
     """Load optional source-fidelity constraints for one import."""
     root = Path(project_path).expanduser().resolve()
     chosen_id = import_safe_id(import_id)
-    path = (
-        Path(constraints_path).expanduser().resolve()
-        if constraints_path is not None
-        else import_constraints_path(root, chosen_id)
-    )
+    if constraints_path is None:
+        path = import_constraints_path(root, chosen_id)
+    else:
+        candidate = Path(constraints_path).expanduser()
+        path = (candidate if candidate.is_absolute() else root / candidate).resolve()
     if not path.exists():
         return None, path
     try:
@@ -2672,6 +1849,96 @@ def derive_source_constraints_from_interpretation(
         for key in SOURCE_CONSTRAINT_LIST_KEYS
     )
     return constraints if has_constraints else None
+
+
+def _shift_plan_point(point: Any, dx: float, dy: float) -> Any:
+    if not isinstance(point, list) or len(point) < 2:
+        return point
+    try:
+        shifted = list(point)
+        shifted[0] = float(point[0]) - dx
+        shifted[1] = float(point[1]) - dy
+        return shifted
+    except (TypeError, ValueError):
+        return point
+
+
+def shift_spaces_by_layout_origin(
+    spaces: dict[str, Any],
+    origin_x: float,
+    origin_y: float,
+) -> dict[str, Any]:
+    """Move interpreted spaces into the same frame as rebased import walls."""
+    if abs(origin_x) < 1e-6 and abs(origin_y) < 1e-6:
+        return spaces
+    shifted: dict[str, Any] = {}
+    for space_id, space in spaces.items():
+        if not isinstance(space, dict):
+            shifted[space_id] = space
+            continue
+        updated = dict(space)
+        bounds = space.get("bounds")
+        if isinstance(bounds, dict):
+            updated["bounds"] = {
+                **bounds,
+                "min": _shift_plan_point(bounds.get("min"), origin_x, origin_y),
+                "max": _shift_plan_point(bounds.get("max"), origin_x, origin_y),
+            }
+        footprint = space.get("footprint")
+        if isinstance(footprint, list):
+            updated["footprint"] = [_shift_plan_point(point, origin_x, origin_y) for point in footprint]
+        if isinstance(space.get("center"), list):
+            updated["center"] = _shift_plan_point(space.get("center"), origin_x, origin_y)
+        for anchor_key in ("label_anchor", "source_label_anchor", "source_anchor"):
+            if isinstance(space.get(anchor_key), list):
+                updated[anchor_key] = _shift_plan_point(space.get(anchor_key), origin_x, origin_y)
+        shifted[space_id] = updated
+    return shifted
+
+
+def _shift_constraint_geometry(value: Any, dx: float, dy: float) -> Any:
+    if isinstance(value, dict):
+        shifted: dict[str, Any] = {}
+        for key, item in value.items():
+            if key in {"min", "max", "center", "label_anchor", "source_label_anchor", "source_anchor"} and isinstance(item, list):
+                shifted[key] = _shift_plan_point(item, dx, dy)
+            elif key in {"path", "footprint", "polygon", "points", "exterior_outline", "outline"} and isinstance(item, list):
+                shifted[key] = [
+                    _shift_plan_point(point, dx, dy) if isinstance(point, list) else point
+                    for point in item
+                ]
+            else:
+                shifted[key] = _shift_constraint_geometry(item, dx, dy)
+        return shifted
+    if isinstance(value, list):
+        return [_shift_constraint_geometry(item, dx, dy) for item in value]
+    return value
+
+
+def shift_source_constraints_to_layout(
+    interpretation: dict[str, Any],
+    origin_x: float,
+    origin_y: float,
+) -> dict[str, Any]:
+    """Keep source constraints in the same frame as the written import model."""
+    if abs(origin_x) < 1e-6 and abs(origin_y) < 1e-6:
+        return interpretation
+    shifted = dict(interpretation)
+    constraints = interpretation.get("constraints")
+    if isinstance(constraints, dict):
+        shifted["constraints"] = _shift_constraint_geometry(constraints, origin_x, origin_y)
+    for key in ("walls", "openings", "space_candidates", "negative_regions", "wall_candidates"):
+        value = interpretation.get(key)
+        if isinstance(value, list):
+            shifted[key] = _shift_constraint_geometry(value, origin_x, origin_y)
+    for key in ("exterior_outline", "outline"):
+        value = interpretation.get(key)
+        if isinstance(value, list):
+            shifted[key] = [
+                _shift_plan_point(point, origin_x, origin_y) if isinstance(point, list) else point
+                for point in value
+            ]
+    return shifted
 
 
 def write_interpretation_constraints_if_present(
@@ -2973,22 +2240,23 @@ def space_payload_from_candidate(
     import_id: str,
     review: dict[str, Any],
     *,
-    wall_height: float,
+    wall_height: float | None,
     assumptions: list[str],
 ) -> dict[str, Any]:
     """Return one design_model space payload from an accepted candidate."""
     min_x, max_x, min_y, max_y = review["bounds"]
     candidate = review["candidate"]
+    top = float(wall_height) if isinstance(wall_height, (int, float)) else None
     payload = {
         "type": str(candidate.get("type", review.get("type", "other"))),
         "bounds": {
             "min": [min_x, min_y, 0],
-            "max": [max_x, max_y, float(wall_height)],
+            "max": [max_x, max_y, top],
         },
         "center": [
             (min_x + max_x) / 2,
             (min_y + max_y) / 2,
-            float(wall_height) / 2,
+            None if top is None else top / 2,
         ],
         "footprint": review["footprint"],
         "source": {
@@ -3013,7 +2281,7 @@ def wall_payload_from_interpretation(
     import_id: str,
     wall: dict[str, Any],
     *,
-    wall_height: float,
+    wall_height: float | None,
     wall_thickness: float,
     assumptions: list[str],
     index: int,
@@ -3032,7 +2300,7 @@ def wall_payload_from_interpretation(
     model_layer = raw_layer if raw_layer in {"Walls", "Other"} else "Walls"
     payload = {
         "path": normalized_path,
-        "height": float(wall.get("height", wall_height)),
+        "height": float(wall["height"]) if isinstance(wall.get("height"), (int, float)) else (float(wall_height) if isinstance(wall_height, (int, float)) else None),
         "thickness": float(wall.get("thickness", wall_thickness)),
         "alignment": wall.get("alignment", "center"),
         "layer": model_layer,
@@ -3115,8 +2383,8 @@ def opening_payload_from_interpretation(
         "host_wall": opening["host_wall"],
         "offset": offset,
         "width": width,
-        "height": float(opening["height"]),
-        "sill_height": float(opening.get("sill_height", 0)),
+        "height": float(opening["height"]) if isinstance(opening.get("height"), (int, float)) else None,
+        "sill_height": float(opening["sill_height"]) if isinstance(opening.get("sill_height"), (int, float)) else None,
         "representation": "hosted",
         "layer": opening.get("layer") or ("Windows" if opening.get("type") == "window" else "Doors"),
         "source": {
@@ -3136,6 +2404,8 @@ def opening_payload_from_interpretation(
         payload["access_from_space"] = opening["access_from_space"]
     if opening.get("open_side"):
         payload["open_side"] = opening["open_side"]
+    if opening.get("type") == "door" and isinstance(opening.get("leaf_thickness_mm"), (int, float)):
+        payload["leaf_thickness_mm"] = float(opening["leaf_thickness_mm"])
     source_evidence = {}
     for key in (
         "source_anchor",
@@ -3144,6 +2414,10 @@ def opening_payload_from_interpretation(
         "source_interval_coordinate_system",
         "is_entry",
         "is_exterior",
+        "measured_width",
+        "gap_width",
+        "mark_width",
+        "width_source",
     ):
         if key in opening:
             source_evidence[key] = opening[key]
@@ -3290,11 +2564,6 @@ def normalize_generation_opening_conflicts(
         "removed_openings": removed_openings,
         "min_opening_width": min_opening_width,
     }
-
-
-def wall_variable_axis(axis: str) -> str:
-    """Return the changing coordinate axis for an axis-aligned wall."""
-    return "y" if axis == "x" else "x"
 
 
 def interval_offset_from_wall_start(
@@ -3449,7 +2718,9 @@ def infer_generation_circulation_openings(
 
         line_coordinate = segment_line_coordinate(path, axis)
         wall_interval = segment_interval(path, axis)
-        wall_height = float(wall.get("height", DEFAULT_WALL_HEIGHT))
+        if not isinstance(wall.get("height"), (int, float)):
+            continue
+        wall_height = float(wall["height"])
         existing_intervals = [
             opening_interval_on_wall(opening, wall, axis)
             for opening in openings.values()
@@ -4197,7 +3468,7 @@ def build_interpreted_import_payloads(
     interpretation: dict[str, Any],
     *,
     source_type: str,
-    wall_height: float,
+    wall_height: float | None,
     wall_thickness: float,
     area_tolerance_ratio: float,
     negative_space_overlap_tolerance_m2: float,
@@ -4294,8 +3565,18 @@ def build_interpreted_import_payloads(
         and isinstance(modeling_coverage, dict)
         and modeling_coverage.get("walls") == "segment_paths"
     )
+    layout_rebase = {"origin_x": 0.0, "origin_y": 0.0}
     if not parser_selected_plan:
-        walls, _ignored_openings = normalize_imported_wall_layout(walls, {})
+        walls, _ignored_openings = normalize_imported_wall_layout(
+            walls,
+            {},
+            rebase_out=layout_rebase,
+        )
+        spaces = shift_spaces_by_layout_origin(
+            spaces,
+            layout_rebase["origin_x"],
+            layout_rebase["origin_y"],
+        )
     spaces = fit_import_spaces_to_walls(spaces, walls)
     openings: dict[str, dict[str, Any]] = {}
     for index, opening in enumerate(interpretation.get("openings", [])):
@@ -4414,6 +3695,7 @@ def build_interpreted_import_payloads(
             "assumptions": assumptions,
             "quality_flags": dedupe_quality_flags(flags),
             "generated_model": generated_model,
+            "layout_rebase": layout_rebase,
         },
     }
 
@@ -4436,9 +3718,43 @@ def remove_previous_import_entities(
         for entity_id, entity in list(collection.items()):
             source = entity.get("source", {}) if isinstance(entity, dict) else {}
             if isinstance(source, dict) and source.get("import_id") == import_id:
+                if _entity_is_locked(entity):
+                    continue
                 removed[collection_name].append(entity_id)
                 del collection[entity_id]
     return removed
+
+
+def superseded_import_ids(root: Path, manifest: dict[str, Any], import_id: str) -> list[str]:
+    """Earlier imports of the same source file (same original path or same content)."""
+    source = manifest.get("source") if isinstance(manifest.get("source"), dict) else {}
+    path = str(source.get("original_path") or "").strip()
+    digest = str(source.get("sha256") or "").strip()
+    if not path and not digest:
+        return []
+    superseded: list[str] = []
+    from mcp_server.resources.project_files import legacy_imports_path
+
+    manifest_files = []
+    for imports_dir in (imports_path(root), legacy_imports_path(root)):
+        if imports_dir.is_dir():
+            manifest_files.extend(sorted(imports_dir.glob("*/manifest.json")))
+    if not manifest_files:
+        return []
+    for manifest_file in manifest_files:
+        other_id = manifest_file.parent.name
+        if other_id == import_id:
+            continue
+        try:
+            other = json.loads(manifest_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        other_source = other.get("source") if isinstance(other, dict) and isinstance(other.get("source"), dict) else {}
+        same_path = bool(path) and str(other_source.get("original_path") or "").strip() == path
+        same_digest = bool(digest) and str(other_source.get("sha256") or "").strip() == digest
+        if same_path or same_digest:
+            superseded.append(other_id)
+    return superseded
 
 
 def mark_execution_dirty(
@@ -4519,6 +3835,54 @@ def clear_execution_feedback(design_model: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def agreed_room_ceiling_mm(source_interpretation: dict[str, Any] | None) -> float | None:
+    """Use the drawing's room clear heights when every labeled room agrees."""
+    if not isinstance(source_interpretation, dict):
+        return None
+    rooms = source_interpretation.get("rooms")
+    if not isinstance(rooms, list):
+        return None
+    heights = [
+        float(room["ceiling_mm"])
+        for room in rooms
+        if isinstance(room, dict) and isinstance(room.get("ceiling_mm"), (int, float)) and float(room["ceiling_mm"]) > 0
+    ]
+    if not heights or len(set(heights)) != 1:
+        return None
+    return heights[0]
+
+
+def resolve_import_wall_height(
+    wall_height: float | None,
+    source_interpretation: dict[str, Any] | None,
+) -> float | None:
+    """Use an explicit height, or the drawing's agreed room clear height."""
+    if isinstance(wall_height, (int, float)) and wall_height > 0:
+        return float(wall_height)
+    if isinstance(source_interpretation, dict):
+        source = str(source_interpretation.get("height_source") or "")
+        value = source_interpretation.get("height_mm")
+        if isinstance(value, (int, float)) and value > 0 and source in {
+            "drawing_dimension",
+            "CAD_geometry",
+            "manual_input",
+            "project_configuration",
+        }:
+            return float(value)
+        configured = source_interpretation.get("project_wall_height")
+        if (
+            isinstance(configured, dict)
+            and configured.get("confirmed") is True
+            and isinstance(configured.get("value"), (int, float))
+            and float(configured["value"]) > 0
+        ):
+            return float(configured["value"])
+        agreed = agreed_room_ceiling_mm(source_interpretation)
+        if agreed is not None:
+            return agreed
+    return None
+
+
 def import_floorplan_to_model(
     project_path: str | Path,
     *,
@@ -4532,7 +3896,7 @@ def import_floorplan_to_model(
     source_interpretation_path: str | Path | None = None,
     area_tolerance_ratio: float = DEFAULT_LABEL_AREA_TOLERANCE_RATIO,
     negative_space_overlap_tolerance_m2: float = DEFAULT_NEGATIVE_SPACE_OVERLAP_TOLERANCE_M2,
-    wall_height: float = DEFAULT_WALL_HEIGHT,
+    wall_height: float | None = None,
     wall_thickness: float = DEFAULT_WALL_THICKNESS,
     overwrite: bool = False,
     sheet_role: str = "architectural",
@@ -4580,7 +3944,9 @@ def import_floorplan_to_model(
         raise ValueError("width must be positive when provided.")
     if depth is not None and depth <= 0:
         raise ValueError("depth must be positive when provided.")
-    if wall_height <= 0 or wall_thickness <= 0:
+    if wall_height is not None and wall_height <= 0:
+        raise ValueError("wall_height and wall_thickness must be positive.")
+    if wall_thickness <= 0:
         raise ValueError("wall_height and wall_thickness must be positive.")
     if area_tolerance_ratio < 0:
         raise ValueError("area_tolerance_ratio must be non-negative.")
@@ -4610,6 +3976,9 @@ def import_floorplan_to_model(
             }
         else:
             removed = remove_previous_import_entities(design_model, chosen_id)
+            for old_id in superseded_import_ids(root, manifest, chosen_id):
+                for collection_name, entity_ids in remove_previous_import_entities(design_model, old_id).items():
+                    removed[collection_name].extend(entity_ids)
         phase["details"] = {
             "source_type": source_type,
             "file_backed_source": file_backed_source,
@@ -4651,6 +4020,21 @@ def import_floorplan_to_model(
             "No source_interpretation_path was provided.",
         )
 
+    wall_height = resolve_import_wall_height(wall_height, source_interpretation)
+    from mcp_server.tools.modeling_preconditions import validate_modeling_preconditions
+
+    preconditions = validate_modeling_preconditions(
+        root,
+        source_interpretation,
+        require_confirmation=False,
+    )
+    preconditions["wall_height"] = {
+        "value": wall_height,
+        "source": "caller_argument" if wall_height is not None and source_interpretation is None else (preconditions.get("wall_height") or {}).get("source"),
+        "confirmed": wall_height is not None,
+    }
+
+    layout_rebase: dict[str, Any] = {}
     with timing.phase("model_generation") as phase:
         if source_interpretation is not None:
             payloads = build_interpreted_import_payloads(
@@ -4667,6 +4051,7 @@ def import_floorplan_to_model(
             openings = payloads["openings"]
             generated_model = payloads["generated_model"]
             assumptions = payloads["assumptions"]
+            layout_rebase = payloads.get("interpretation", {}).get("layout_rebase") or {}
             flags = dedupe_quality_flags(
                 [*payloads["quality_flags"], *coordinate_quality_flags]
             )
@@ -4785,10 +4170,17 @@ def import_floorplan_to_model(
     constraints_path_from_interpretation = None
     constraints_derived_from_interpretation = False
     if source_interpretation_path is not None:
+        constraint_source = dict(source_interpretation or {})
+        rebase = layout_rebase if isinstance(layout_rebase, dict) else {}
+        constraint_source = shift_source_constraints_to_layout(
+            constraint_source,
+            float(rebase.get("origin_x") or 0.0),
+            float(rebase.get("origin_y") or 0.0),
+        )
         constraints_path_from_interpretation = write_interpretation_constraints_if_present(
             root,
             chosen_id,
-            source_interpretation or {},
+            constraint_source,
         )
         constraints_derived_from_interpretation = (
             constraints_path_from_interpretation is not None
@@ -4813,6 +4205,7 @@ def import_floorplan_to_model(
         and modeling_coverage.get("walls") == "segment_paths"
     )
     removed_redundant_segments: dict[str, str] = {}
+    source_wall_cleanup: dict[str, str] = {}
     after_contained_dedupe_count = source_wall_candidate_count
     after_stub_and_cap_cleanup_count = source_wall_candidate_count
     after_solid_dedupe_count = source_wall_candidate_count
@@ -4830,21 +4223,55 @@ def import_floorplan_to_model(
             protected_wall_ids=protected_hosts,
         )
         after_contained_dedupe_count = len(canonical_walls)
+        before_stub_ids = set(canonical_walls)
         canonical_walls, openings = drop_thickness_spanning_stubs(
             canonical_walls,
             openings,
         )
         after_stub_and_cap_cleanup_count = len(canonical_walls)
+        stub_removed = {
+            wall_id: "thickness_stub_or_cap"
+            for wall_id in sorted(before_stub_ids - set(canonical_walls))
+        }
+        before_solid_ids = set(canonical_walls)
+        openings_before_solid = {
+            opening_id: str(opening.get("host_wall") or "")
+            for opening_id, opening in openings.items()
+            if isinstance(opening, dict)
+        }
         canonical_walls, openings = dedupe_parallel_wall_solids(
             canonical_walls,
             openings,
         )
         after_solid_dedupe_count = len(canonical_walls)
+        solid_removed: dict[str, str] = {}
+        for wall_id in sorted(before_solid_ids - set(canonical_walls)):
+            survivor = ""
+            for opening_id, opening in openings.items():
+                if not isinstance(opening, dict):
+                    continue
+                if openings_before_solid.get(opening_id) == wall_id:
+                    survivor = str(opening.get("host_wall") or "")
+                    break
+            solid_removed[wall_id] = survivor or "parallel_solid"
+        source_wall_cleanup = {**stub_removed, **solid_removed}
         # QA the same butt-aligned walls that design_model and execute will use.
         # Aligning after a pre-align topology pass made import look closed while
         # execute rebuilt 0 faces from the written centerlines.
         walls = align_orthogonal_wall_butts_stable(canonical_walls)
         openings = shift_openings_for_moved_wall_starts(canonical_walls, walls, openings)
+        before_corners = walls
+        walls = close_orthogonal_l_corners(walls)
+        openings = shift_openings_for_moved_wall_starts(before_corners, walls, openings)
+        walls, openings = extend_hosts_to_fit_openings(walls, openings)
+        openings = absorb_short_opening_piers(walls, openings)
+        before_degenerate = set(walls)
+        walls, openings = drop_degenerate_walls(walls, openings)
+        for wall_id in sorted(before_degenerate - set(walls)):
+            source_wall_cleanup[wall_id] = "degenerate_wall"
+    from mcp_server.tools.project_executor import fill_pending_opening_verticals
+
+    openings = fill_pending_opening_verticals(openings if isinstance(openings, dict) else {}, walls)
     walls, _end_cut_report = apply_oblique_end_cuts(walls)
     topology_walls = walls
     opening_conflicts = (
@@ -4861,9 +4288,21 @@ def import_floorplan_to_model(
         # Later drawings add their own domain. Confirmed walls stay put.
         topology_walls = design_model.get("walls") or topology_walls
     else:
+        locked_walls = {
+            wall_id: wall
+            for wall_id, wall in (design_model.get("walls") or {}).items()
+            if _entity_is_locked(wall)
+        }
+        locked_openings = {
+            opening_id: opening
+            for opening_id, opening in (design_model.get("openings") or {}).items()
+            if _entity_is_locked(opening)
+        }
         design_model.setdefault("spaces", {}).update(spaces)
         design_model.setdefault("walls", {}).update(walls)
+        design_model["walls"].update(locked_walls)
         design_model.setdefault("openings", {}).update(openings)
+        design_model["openings"].update(locked_openings)
     if source_interpretation is not None:
         merge_sheet_layout_into_design_model(
             design_model,
@@ -5052,6 +4491,11 @@ def import_floorplan_to_model(
         "topology_gate": "validated_required" if file_backed_source else "advisory",
         "updated_at": utc_now(),
     }
+    if source_wall_cleanup:
+        design_model["metadata"]["source_wall_cleanup"] = {
+            "removed": source_wall_cleanup,
+            "updated_at": utc_now(),
+        }
     design_model["metadata"]["geometry_qa"] = {
         "status": import_geometry_qa.get("status"),
         "passed": import_geometry_qa.get("passed"),
@@ -5272,6 +4716,8 @@ def import_floorplan_to_model(
         "design_model_preview_error": design_model_preview_error,
         "summary": summary,
         "timing": timing_trace,
+        "modeling_preconditions": preconditions,
+        "sketchup_verified": False,
     }
 
 
@@ -5279,10 +4725,22 @@ def list_import_sessions(project_path: str | Path) -> list[dict[str, Any]]:
     """Return compact summaries for project import manifests."""
     root = Path(project_path).expanduser().resolve()
     result: list[dict[str, Any]] = []
-    imports_root = imports_path(root)
-    if not imports_root.exists():
+    from mcp_server.resources.project_files import legacy_imports_path
+
+    imports_roots = [imports_path(root), legacy_imports_path(root)]
+    seen_ids: set[str] = set()
+    manifest_files = []
+    for imports_root in imports_roots:
+        if not imports_root.exists():
+            continue
+        for manifest_file in sorted(imports_root.glob("*/manifest.json")):
+            if manifest_file.parent.name in seen_ids:
+                continue
+            seen_ids.add(manifest_file.parent.name)
+            manifest_files.append(manifest_file)
+    if not manifest_files:
         return result
-    for manifest_file in sorted(imports_root.glob("*/manifest.json")):
+    for manifest_file in manifest_files:
         manifest, errors = load_import_manifest(manifest_file)
         if manifest is None:
             result.append(
@@ -5347,32 +4805,38 @@ def imported_ids_in_model(design_model: dict[str, Any], import_id: str) -> dict[
             source = entity.get("source", {}) if isinstance(entity, dict) else {}
             if isinstance(source, dict) and source.get("import_id") == import_id:
                 result[collection_name].append(entity_id)
+    imported_walls = set(result["walls"])
+    if imported_walls:
+        for space_id, space in design_model.get("spaces", {}).items():
+            if space_id in result["spaces"] or not isinstance(space, dict):
+                continue
+            wall_ids = space.get("wall_ids")
+            if isinstance(wall_ids, list) and imported_walls.intersection(str(item) for item in wall_ids):
+                result["spaces"].append(space_id)
     return result
 
 
-def scale_point_xy(point: list[Any], scale_x: float, scale_y: float) -> list[float]:
-    """Scale a 3D point in plan while preserving height."""
-    return [float(point[0]) * scale_x, float(point[1]) * scale_y, float(point[2])]
+def scale_point_xy(point: list[Any], scale_x: float, scale_y: float) -> list[Any]:
+    """Scale a 3D point in plan while preserving height, including unknown height."""
+    z = point[2]
+    return [float(point[0]) * scale_x, float(point[1]) * scale_y, None if z is None else float(z)]
+
+
+def _entity_is_locked(entity: Any) -> bool:
+    if not isinstance(entity, dict):
+        return False
+    if entity.get("locked") is True:
+        return True
+    source = entity.get("source") if isinstance(entity.get("source"), dict) else {}
+    origin = str(entity.get("origin") or source.get("origin") or "")
+    if origin in {"designer_correction", "human", "manual"}:
+        return True
+    return str(entity.get("last_modified_by") or "") in {"designer", "user", "human"}
 
 
 def point_axis_value(point: list[Any], axis: str) -> float:
     """Return a point coordinate for the requested plan axis."""
     return float(point[0] if axis == "x" else point[1])
-
-
-def wall_axis(path: list[Any], tolerance: float = 1e-6) -> str | None:
-    """Return x for vertical walls, y for horizontal walls, else None."""
-    if not isinstance(path, list) or len(path) < 2:
-        return None
-    start = path[0]
-    end = path[-1]
-    dx = abs(float(start[0]) - float(end[0]))
-    dy = abs(float(start[1]) - float(end[1]))
-    if dx <= tolerance and dy > tolerance:
-        return "x"
-    if dy <= tolerance and dx > tolerance:
-        return "y"
-    return None
 
 
 def wall_length(path: list[Any]) -> float:
@@ -5384,13 +4848,6 @@ def wall_length(path: list[Any]) -> float:
     dx = float(end[0]) - float(start[0])
     dy = float(end[1]) - float(start[1])
     return (dx * dx + dy * dy) ** 0.5
-
-
-def normalize_3d_point(point: list[Any], *, label: str) -> list[float]:
-    """Return one normalized 3D point or raise a ValueError."""
-    if not isinstance(point, list) or len(point) != 3:
-        raise ValueError(f"{label} must be a 3D point.")
-    return [float(point[0]), float(point[1]), float(point[2])]
 
 
 def segment_line_coordinate(path: list[Any], axis: str) -> float:
@@ -5693,6 +5150,85 @@ def wall_paths_within_tolerance(
     ) or (
         point_distance(actual[0], expected[1]) <= tolerance
         and point_distance(actual[1], expected[0]) <= tolerance
+    )
+
+
+def _plan_point(point: Any) -> tuple[float, float] | None:
+    if not isinstance(point, (list, tuple)) or len(point) < 2:
+        return None
+    try:
+        return (float(point[0]), float(point[1]))
+    except (TypeError, ValueError):
+        return None
+
+
+def wall_path_is_trimmed_source_segment(
+    actual_path: list[Any],
+    expected_path: list[Any],
+    *,
+    tolerance: float,
+) -> bool:
+    """Accept a butt-trimmed wall that stays on the source centerline, including diagonals."""
+    if len(actual_path) < 2 or len(expected_path) < 2:
+        return False
+    actual_start = _plan_point(actual_path[0])
+    actual_end = _plan_point(actual_path[-1])
+    expected_start = _plan_point(expected_path[0])
+    expected_end = _plan_point(expected_path[-1])
+    if None in (actual_start, actual_end, expected_start, expected_end):
+        return False
+    assert actual_start and actual_end and expected_start and expected_end
+    dx = expected_end[0] - expected_start[0]
+    dy = expected_end[1] - expected_start[1]
+    length = (dx * dx + dy * dy) ** 0.5
+    if length <= tolerance:
+        return False
+
+    def line_distance(point: tuple[float, float]) -> float:
+        return abs((point[0] - expected_start[0]) * dy - (point[1] - expected_start[1]) * dx) / length
+
+    if line_distance(actual_start) > tolerance or line_distance(actual_end) > tolerance:
+        return False
+
+    def projection(point: tuple[float, float]) -> float:
+        return ((point[0] - expected_start[0]) * dx + (point[1] - expected_start[1]) * dy) / (length * length)
+
+    start_t, end_t = sorted((projection(actual_start), projection(actual_end)))
+    pad = tolerance / length
+    if start_t < -pad or end_t > 1 + pad:
+        return False
+    return (end_t - start_t) * length > tolerance
+
+
+def wall_path_matches_source_constraint(
+    actual_path: list[Any],
+    expected_path: list[Any],
+    *,
+    tolerance: float,
+) -> bool:
+    """Match a source wall, including a butt-trimmed wall on the same centerline."""
+    if wall_paths_within_tolerance(actual_path, expected_path, tolerance=tolerance):
+        return True
+    if wall_path_is_trimmed_source_segment(actual_path, expected_path, tolerance=tolerance):
+        return True
+    actual_axis = wall_axis(actual_path, tolerance=tolerance)
+    expected_axis = wall_axis(expected_path, tolerance=tolerance)
+    if actual_axis is None or actual_axis != expected_axis:
+        return False
+    if (
+        abs(
+            segment_line_coordinate(actual_path, actual_axis)
+            - segment_line_coordinate(expected_path, expected_axis)
+        )
+        > tolerance
+    ):
+        return False
+    actual_interval = segment_interval(actual_path, actual_axis)
+    expected_interval = segment_interval(expected_path, expected_axis)
+    return (
+        actual_interval[0] >= expected_interval[0] - tolerance
+        and actual_interval[1] <= expected_interval[1] + tolerance
+        and actual_interval[1] - actual_interval[0] > tolerance
     )
 
 
@@ -6304,6 +5840,16 @@ def validate_opening_constraints(
             if expected is None:
                 continue
             actual = opening.get(field)
+            if field == "host_wall" and actual != expected:
+                cleanup = (
+                    design_model.get("metadata", {}).get("source_wall_cleanup", {})
+                    if isinstance(design_model.get("metadata"), dict)
+                    else {}
+                )
+                removed = cleanup.get("removed", {}) if isinstance(cleanup, dict) else {}
+                survivor = removed.get(str(expected)) if isinstance(removed, dict) else None
+                if isinstance(survivor, str) and survivor == actual:
+                    continue
             if actual != expected:
                 append_constraint_failure(
                     failures,
@@ -6543,8 +6089,36 @@ def validate_wall_constraints(
 
         wall = walls.get(wall_id)
         must_exist = bool(constraint.get("must_exist", True))
+        cleanup = (
+            design_model.get("metadata", {}).get("source_wall_cleanup", {})
+            if isinstance(design_model.get("metadata"), dict)
+            else {}
+        )
+        removed = cleanup.get("removed", {}) if isinstance(cleanup, dict) else {}
         if not isinstance(wall, dict):
-            if must_exist:
+            covered = False
+            if isinstance(expected_path, list) and len(expected_path) >= 2:
+                tolerance = constraint_tolerance(
+                    constraint,
+                    default_tolerance,
+                    "path_tolerance",
+                    "path_tolerance_mm",
+                )
+                normalized_path = [
+                    normalize_3d_point(point, label=f"{wall_id}.path[{index}]")
+                    for index, point in enumerate(expected_path)
+                ]
+                covered = any(
+                    isinstance(candidate, dict)
+                    and wall_path_covers_segment(
+                        candidate.get("path", []),
+                        normalized_path,
+                        tolerance=tolerance,
+                    )
+                    for candidate in walls.values()
+                )
+            cleaned = isinstance(removed, dict) and wall_id in removed
+            if must_exist and not covered and not cleaned:
                 append_constraint_failure(
                     failures,
                     code="wall_missing",
@@ -6581,7 +6155,7 @@ def validate_wall_constraints(
                 normalize_3d_point(point, label=f"{wall_id}.path[{index}]")
                 for index, point in enumerate(expected_path)
             ]
-            if not wall_paths_within_tolerance(
+            if not wall_path_matches_source_constraint(
                 wall.get("path", []),
                 normalized_path,
                 tolerance=tolerance,
@@ -7722,7 +7296,8 @@ def snap_point(
     coordinate_match_tolerance: float,
 ) -> tuple[list[float], bool]:
     """Snap a point against axis coordinate maps."""
-    result = [float(point[0]), float(point[1]), float(point[2])]
+    z = point[2]
+    result = [float(point[0]), float(point[1]), None if z is None else float(z)]
     changed = False
     for axis in ("x", "y"):
         index = 0 if axis == "x" else 1
@@ -7795,7 +7370,8 @@ def replace_wall_endpoint(
     for index in (0, len(path) - 1):
         if point_matches(path[index], old_point, tolerance=tolerance):
             offset_adjustment = wall_length([old_point, new_point]) if index == 0 else 0.0
-            path[index] = [float(new_point[0]), float(new_point[1]), float(path[index][2])]
+            z = path[index][2]
+            path[index] = [float(new_point[0]), float(new_point[1]), None if z is None else float(z)]
             wall["path"] = path
             wall.pop("execution", None)
             return True, offset_adjustment
@@ -7911,8 +7487,7 @@ def spaces_covering_edge_segment(
     spaces: list[dict[str, Any]] = []
     seen: set[str] = set()
     for space_id, space in design_model.get("spaces", {}).items():
-        source = space.get("source", {}) if isinstance(space, dict) else {}
-        if not isinstance(source, dict) or source.get("import_id") != import_id:
+        if not isinstance(space, dict) or not space_belongs_to_import(space, design_model, import_id):
             continue
         footprint = space.get("footprint")
         if not isinstance(footprint, list) or len(footprint) < 3:
@@ -7980,6 +7555,73 @@ def short_gap_source_evidence_signal(
     }
 
 
+def imported_space_union_bounds(
+    design_model: dict[str, Any],
+    import_id: str,
+) -> tuple[float, float, float, float] | None:
+    """Return min_x, max_x, min_y, max_y for spaces that belong to one import."""
+    bounds: list[tuple[float, float, float, float]] = []
+    for space in design_model.get("spaces", {}).values():
+        if not isinstance(space, dict) or not space_belongs_to_import(space, design_model, import_id):
+            continue
+        footprint = space.get("footprint")
+        if isinstance(footprint, list) and len(footprint) >= 3:
+            bounds.append(polygon_bounds(footprint))
+            continue
+        raw = space.get("bounds")
+        if isinstance(raw, dict) and isinstance(raw.get("min"), list) and isinstance(raw.get("max"), list):
+            bounds.append(
+                (
+                    float(raw["min"][0]),
+                    float(raw["max"][0]),
+                    float(raw["min"][1]),
+                    float(raw["max"][1]),
+                )
+            )
+    if not bounds:
+        return None
+    return (
+        min(item[0] for item in bounds),
+        max(item[1] for item in bounds),
+        min(item[2] for item in bounds),
+        max(item[3] for item in bounds),
+    )
+
+
+def segment_inside_space_union(
+    start: list[float],
+    end: list[float],
+    bounds: tuple[float, float, float, float] | None,
+    *,
+    margin: float,
+) -> bool:
+    """Return whether both segment ends stay inside the imported space union."""
+    if bounds is None:
+        return False
+    min_x, max_x, min_y, max_y = bounds
+    return all(
+        min_x - margin <= point[0] <= max_x + margin and min_y - margin <= point[1] <= max_y + margin
+        for point in (start, end)
+    )
+
+
+def space_belongs_to_import(space: dict[str, Any], design_model: dict[str, Any], import_id: str) -> bool:
+    """Topology spaces belong to the import that produced their bounding walls."""
+    source = space.get("source", {}) if isinstance(space, dict) else {}
+    if isinstance(source, dict) and source.get("import_id") == import_id:
+        return True
+    wall_ids = space.get("wall_ids") if isinstance(space, dict) else None
+    if not isinstance(wall_ids, list):
+        return False
+    walls = design_model.get("walls", {})
+    for wall_id in wall_ids:
+        wall = walls.get(str(wall_id))
+        wall_source = wall.get("source", {}) if isinstance(wall, dict) else {}
+        if isinstance(wall_source, dict) and wall_source.get("import_id") == import_id:
+            return True
+    return False
+
+
 def space_edge_coverage_for_wall(
     design_model: dict[str, Any],
     import_id: str,
@@ -7988,13 +7630,14 @@ def space_edge_coverage_for_wall(
     line_coordinate: float,
     wall_interval: tuple[float, float],
     coordinate_match_tolerance: float,
+    line_tolerance: float | None = None,
 ) -> list[tuple[float, float]]:
     """Return imported space footprint intervals that explain one wall segment."""
+    match_tolerance = coordinate_match_tolerance if line_tolerance is None else line_tolerance
     coverage: list[tuple[float, float]] = []
     wall_start, wall_end = wall_interval
     for space_id, space in design_model.get("spaces", {}).items():
-        source = space.get("source", {}) if isinstance(space, dict) else {}
-        if not isinstance(source, dict) or source.get("import_id") != import_id:
+        if not isinstance(space, dict) or not space_belongs_to_import(space, design_model, import_id):
             continue
         footprint = space.get("footprint")
         if not isinstance(footprint, list) or len(footprint) < 3:
@@ -8008,12 +7651,9 @@ def space_edge_coverage_for_wall(
                     label=f"{space_id} footprint[{(index + 1) % len(footprint)}]",
                 ),
             ]
-            if wall_axis(edge_path, tolerance=coordinate_match_tolerance) != axis:
+            if wall_axis(edge_path, tolerance=match_tolerance) != axis:
                 continue
-            if (
-                abs(segment_line_coordinate(edge_path, axis) - line_coordinate)
-                > coordinate_match_tolerance
-            ):
+            if abs(segment_line_coordinate(edge_path, axis) - line_coordinate) > match_tolerance:
                 continue
             edge_start, edge_end = segment_interval(edge_path, axis)
             overlap_start = max(wall_start, edge_start)
@@ -8037,6 +7677,7 @@ def imported_wall_space_overreach_segments(
         raise ValueError("coordinate_match_tolerance must be positive.")
 
     segments: list[dict[str, Any]] = []
+    space_bounds = imported_space_union_bounds(design_model, import_id)
     for wall_id, wall in design_model.get("walls", {}).items():
         source = wall.get("source", {}) if isinstance(wall, dict) else {}
         if not isinstance(source, dict) or source.get("import_id") != import_id:
@@ -8047,6 +7688,10 @@ def imported_wall_space_overreach_segments(
             continue
         line_coordinate = segment_line_coordinate(path, axis)
         wall_interval = segment_interval(path, axis)
+        try:
+            thickness = float(wall.get("thickness") or 0)
+        except (TypeError, ValueError):
+            thickness = 0.0
         coverage = space_edge_coverage_for_wall(
             design_model,
             import_id,
@@ -8054,6 +7699,7 @@ def imported_wall_space_overreach_segments(
             line_coordinate=line_coordinate,
             wall_interval=wall_interval,
             coordinate_match_tolerance=coordinate_match_tolerance,
+            line_tolerance=max(coordinate_match_tolerance, thickness / 2 + coordinate_match_tolerance),
         )
         uncovered = subtract_intervals(
             wall_interval,
@@ -8065,6 +7711,14 @@ def imported_wall_space_overreach_segments(
             length = end - start
             if length <= min_segment_length:
                 continue
+            start_point = point_from_axis_interval(axis, line_coordinate, start, z)
+            end_point = point_from_axis_interval(axis, line_coordinate, end, z)
+            inside_spaces = segment_inside_space_union(
+                start_point,
+                end_point,
+                space_bounds,
+                margin=max(thickness, coordinate_match_tolerance),
+            )
             segments.append(
                 {
                     "wall_id": wall_id,
@@ -8072,11 +7726,11 @@ def imported_wall_space_overreach_segments(
                     "line_coordinate": line_coordinate,
                     "wall_interval": [wall_interval[0], wall_interval[1]],
                     "interval": [start, end],
-                    "start_point": point_from_axis_interval(axis, line_coordinate, start, z),
-                    "end_point": point_from_axis_interval(axis, line_coordinate, end, z),
+                    "start_point": start_point,
+                    "end_point": end_point,
                     "length": length,
                     "classification": "candidate_shell_overreach",
-                    "repair_recommended": True,
+                    "repair_recommended": not inside_spaces,
                 }
             )
     return segments
@@ -8345,7 +7999,7 @@ def reference_wall_for_boundary_segment(
     if candidates:
         return candidates[0]
     return {
-        "height": DEFAULT_WALL_HEIGHT,
+        "height": None,
         "thickness": DEFAULT_WALL_THICKNESS,
         "alignment": "inner",
         "layer": "Walls",
@@ -8481,7 +8135,7 @@ def wall_payload_from_reference(
     """Create an imported wall payload from an existing imported wall."""
     return {
         "path": path,
-        "height": float(reference_wall.get("height", DEFAULT_WALL_HEIGHT)),
+        "height": float(reference_wall["height"]) if isinstance(reference_wall.get("height"), (int, float)) else None,
         "thickness": float(reference_wall.get("thickness", DEFAULT_WALL_THICKNESS)),
         "alignment": reference_wall.get("alignment", "inner"),
         "layer": reference_wall.get("layer", "Walls"),
@@ -8499,9 +8153,10 @@ def notched_space_footprint(
     bounds = space.get("bounds", {})
     if not isinstance(bounds, dict) or "min" not in bounds or "max" not in bounds:
         raise ValueError("target space must have rectangular bounds.")
-    min_x, min_y, min_z = [float(value) for value in bounds["min"]]
-    max_x, max_y, _max_z = [float(value) for value in bounds["max"]]
-    z = min_z
+    min_x, min_y = float(bounds["min"][0]), float(bounds["min"][1])
+    max_x, max_y = float(bounds["max"][0]), float(bounds["max"][1])
+    min_z = bounds["min"][2]
+    z = 0.0 if min_z is None else float(min_z)
     if horizontal_offset >= max_x - min_x:
         raise ValueError("horizontal_offset must be smaller than target space width.")
     if vertical_offset >= max_y - min_y:
@@ -8642,7 +8297,9 @@ def normalize_imported_wall_alignment(
                     space["center"] = [
                         (float(bounds["min"][0]) + float(bounds["max"][0])) / 2,
                         (float(bounds["min"][1]) + float(bounds["max"][1])) / 2,
-                        (float(bounds["min"][2]) + float(bounds["max"][2])) / 2,
+                        None
+                        if bounds["min"][2] is None or bounds["max"][2] is None
+                        else (float(bounds["min"][2]) + float(bounds["max"][2])) / 2,
                     ]
             if changed:
                 space.pop("execution", None)
@@ -9787,10 +9444,65 @@ def review_model_against_import_source(
             for collection_name, entity_ids in ids.items()
         }
 
+    interpretation = _load_import_interpretation(root, chosen_id, manifest)
+    generated_path = import_session_path(root, chosen_id) / "extracted" / "interpretation.json"
+    generated = {}
+    if generated_path.is_file():
+        try:
+            loaded_generated = json.loads(generated_path.read_text(encoding="utf-8"))
+            generated = loaded_generated if isinstance(loaded_generated, dict) else {}
+        except (OSError, ValueError):
+            generated = {}
+    source_counts = {
+        "walls": len(interpretation.get("wall_segments") or interpretation.get("walls") or []),
+        "openings": len(interpretation.get("openings") or []),
+    }
+    model_counts = {
+        "walls": len(ids.get("walls", [])),
+        "openings": len(ids.get("openings", [])),
+    }
+    mismatches: list[dict[str, Any]] = []
+    for key in ("walls", "openings"):
+        if source_counts[key] and source_counts[key] != model_counts[key]:
+            mismatches.append(
+                {
+                    "kind": key,
+                    "source_count": source_counts[key],
+                    "model_count": model_counts[key],
+                    "difference": model_counts[key] - source_counts[key],
+                }
+            )
+    rebase = interpretation.get("layout_rebase") if isinstance(interpretation.get("layout_rebase"), dict) else {}
+    if not rebase and isinstance(generated.get("layout_rebase"), dict):
+        rebase = generated.get("layout_rebase")
+    interpretation = shift_source_constraints_to_layout(
+        interpretation,
+        float(rebase.get("origin_x") or 0.0),
+        float(rebase.get("origin_y") or 0.0),
+    )
+    outline_delta = _outline_bbox_delta(interpretation, design_model, ids.get("walls", []))
+    if outline_delta is not None and outline_delta > 50.0:
+        mismatches.append({"kind": "exterior_outline_bbox", "max_delta_mm": round(outline_delta, 1)})
+    if model_counts["walls"] and not source_counts["walls"]:
+        mismatches.append(
+            {
+                "kind": "source_interpretation",
+                "reason": "复核没有读到生成 design_model 的墙体识别结果",
+                "source_count": 0,
+                "model_count": model_counts["walls"],
+            }
+        )
+    status = "passed" if not mismatches else "needs_review"
+
     return {
+        "status": status,
         "project_path": str(root),
         "import_id": chosen_id,
         "manifest_path": str(manifest_file),
+        "source_counts": source_counts,
+        "model_counts": model_counts,
+        "mismatches": mismatches,
+        "exterior_outline_delta_mm": None if outline_delta is None else round(outline_delta, 1),
         "source": manifest.get("source", {}),
         "scale": manifest.get("scale", {}),
         "quality_flags": manifest.get("quality_flags", []),
@@ -9798,14 +9510,61 @@ def review_model_against_import_source(
         "matched_model_entities": matched,
         "evidence": {
             "source_file": manifest.get("source", {}).get("stored_path"),
-            "interpretation_file": str(
-                Path("imports")
-                / chosen_id
-                / "extracted"
-                / "interpretation.json"
+            "interpretation_file": project_relative_path(
+                root,
+                import_session_path(root, chosen_id) / "extracted" / "source_interpretation.json",
             ),
         },
+        "note": "数值比对基于导入时保存的解释文件；图纸本身仍需模型看图核对。",
     }
+
+
+def _load_import_interpretation(
+    root: Path,
+    import_id: str,
+    manifest: dict[str, Any],
+) -> dict[str, Any]:
+    candidates: list[Path] = []
+    stored_path = manifest.get("source_interpretation_path")
+    if isinstance(stored_path, str) and stored_path.strip():
+        candidates.append(root / stored_path)
+    stored = (manifest.get("source_interpretation") or {}).get("path") if isinstance(manifest.get("source_interpretation"), dict) else None
+    if isinstance(stored, str) and stored:
+        candidates.append(root / stored)
+    session = import_session_path(root, import_id)
+    candidates.append(session / "extracted" / "source_interpretation.json")
+    candidates.append(session / "extracted" / "interpretation.json")
+    for candidate in candidates:
+        if candidate.exists():
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                return data if isinstance(data, dict) else {}
+            except (OSError, ValueError):
+                continue
+    return {}
+
+
+def _outline_bbox_delta(
+    interpretation: dict[str, Any],
+    design_model: dict[str, Any],
+    wall_ids: list[str],
+) -> float | None:
+    outline = interpretation.get("exterior_outline") or interpretation.get("outline")
+    if not isinstance(outline, list) or len(outline) < 3:
+        return None
+    src_pts = [p for p in outline if isinstance(p, list) and len(p) >= 2]
+    walls = design_model.get("walls", {})
+    model_pts: list[list[float]] = []
+    for wall_id in wall_ids:
+        wall = walls.get(wall_id) if isinstance(walls, dict) else None
+        path = wall.get("path") if isinstance(wall, dict) else None
+        if isinstance(path, list):
+            model_pts.extend(p for p in path if isinstance(p, list) and len(p) >= 2)
+    if len(src_pts) < 3 or len(model_pts) < 2:
+        return None
+    src = [min(p[0] for p in src_pts), min(p[1] for p in src_pts), max(p[0] for p in src_pts), max(p[1] for p in src_pts)]
+    mdl = [min(p[0] for p in model_pts), min(p[1] for p in model_pts), max(p[0] for p in model_pts), max(p[1] for p in model_pts)]
+    return max(abs(float(a) - float(b)) for a, b in zip(src, mdl))
 
 
 def source_constraint_detail_counts(
@@ -10025,7 +9784,7 @@ def review_import_stages(
         )
     )
 
-    overreach_count = int((wall_space_review or {}).get("overreach_count", 0) or 0)
+    overreach_count = int((wall_space_review or {}).get("recommended_repair_count", 0) or 0)
     boundary_gap_count = int((boundary_review or {}).get("gap_count", 0) or 0)
     shell_needs_review = overreach_count > 0 or boundary_gap_count > 0
     stages.append(
@@ -10066,19 +9825,25 @@ def review_import_stages(
     )
 
     opening_constraint_count = constraint_counts.get("openings", 0)
-    opening_status = (
-        "complete"
-        if counts["openings"] or opening_constraint_count
-        else ("pending" if generated else "pending")
-    )
+    if counts["openings"]:
+        opening_status = "complete"
+    elif opening_constraint_count:
+        # Constraints without any generated opening mean the import dropped them.
+        opening_status = "needs_review"
+    else:
+        opening_status = "pending"
     stages.append(
         import_review_stage(
             "openings",
             opening_status,
             (
-                "Openings exist or source opening constraints are available."
+                "Openings are represented in working truth."
                 if opening_status == "complete"
-                else "No doors/windows/passages are represented yet."
+                else (
+                    "Source opening constraints exist but no opening was generated."
+                    if opening_status == "needs_review"
+                    else "No doors/windows/passages are represented yet."
+                )
             ),
             evidence={
                 "opening_count": counts["openings"],
@@ -10087,6 +9852,65 @@ def review_import_stages(
             recommended_tools=(
                 ["record_import_correction"] if opening_status != "complete" else []
             ),
+        )
+    )
+
+    geometry_qa = (design_model.get("metadata") or {}).get("geometry_qa")
+    if isinstance(geometry_qa, dict):
+        qa_passed = geometry_qa.get("passed") is not False and not str(
+            geometry_qa.get("status", "")
+        ).endswith("_failed")
+        qa_status = "complete" if qa_passed else "needs_review"
+        qa_summary = "Geometry QA passed." if qa_passed else "Geometry QA failed; fix blockers before modeling."
+    else:
+        qa_status = "pending"
+        qa_summary = "Geometry QA has not been recorded yet."
+    stages.append(
+        import_review_stage(
+            "geometry_qa",
+            qa_status,
+            qa_summary,
+            evidence={
+                "geometry_qa_status": (geometry_qa or {}).get("status") if isinstance(geometry_qa, dict) else None,
+                "blocker_count": len((geometry_qa or {}).get("blockers") or []) if isinstance(geometry_qa, dict) else 0,
+            },
+            recommended_tools=[] if qa_status == "complete" else ["validate_design_project"],
+        )
+    )
+
+    execution_sync = (design_model.get("metadata") or {}).get("execution_sync")
+    sync_done = isinstance(execution_sync, dict) and execution_sync.get("status") == "synced"
+    stages.append(
+        import_review_stage(
+            "execution_sync",
+            "complete" if sync_done else "pending",
+            "Model truth has been replayed to SketchUp." if sync_done else "Model has not been executed in SketchUp yet.",
+            evidence={"execution_sync": execution_sync if isinstance(execution_sync, dict) else None},
+            recommended_tools=[] if sync_done else [],
+        )
+    )
+
+    reconciliation = (design_model.get("metadata") or {}).get("scene_reconciliation")
+    if isinstance(reconciliation, dict):
+        recon_status = "complete" if reconciliation.get("status") == "passed" else "needs_review"
+        recon_summary = (
+            "Scene matches design_model."
+            if recon_status == "complete"
+            else "Scene does not match design_model; see missing / bbox_mismatch."
+        )
+    else:
+        recon_status = "pending"
+        recon_summary = "Scene has not been reconciled against design_model."
+    stages.append(
+        import_review_stage(
+            "scene_reconciliation",
+            recon_status,
+            recon_summary,
+            evidence={
+                "missing_count": (reconciliation or {}).get("missing_count") if isinstance(reconciliation, dict) else None,
+                "bbox_mismatch_count": (reconciliation or {}).get("bbox_mismatch_count") if isinstance(reconciliation, dict) else None,
+            },
+            recommended_tools=[] if recon_status == "complete" else ["verify_scene_against_design_model"],
         )
     )
 
@@ -10132,9 +9956,19 @@ def review_import_stages(
         apply_stage_correction_status(stage, pending_corrections)
         for stage in stages
     ]
-    if any(stage["status"] == "needs_review" for stage in stages):
+    # Modeling-only stages stay pending until execute; they do not block the
+    # parse review. Once execution starts they count like any other stage.
+    modeling_started = any(
+        stage["stage"] == "execution_sync" and stage["status"] != "pending" for stage in stages
+    )
+    scored = [
+        stage
+        for stage in stages
+        if modeling_started or stage["stage"] not in {"execution_sync", "scene_reconciliation"}
+    ]
+    if any(stage["status"] == "needs_review" for stage in scored):
         overall_status = "needs_review"
-    elif any(stage["status"] == "pending" for stage in stages):
+    elif any(stage["status"] == "pending" for stage in scored):
         overall_status = "partial"
     else:
         overall_status = "complete"
@@ -10173,12 +10007,15 @@ def review_import_stages(
     )
     save_project_import_manifest(manifest_file, manifest)
 
+    stage_statuses = {stage["stage"]: stage["status"] for stage in stages}
     return {
+        "status": overall_status,
+        "overall_status": overall_status,
+        "stage_statuses": stage_statuses,
         "project_path": str(root),
         "design_model_path": str(design_model_path),
         "import_id": chosen_id,
         "manifest_path": str(manifest_file),
-        "status": overall_status,
         "stages": stages,
         "recommended_tools": recommended_tools,
         "correction_evidence_path": review_state["correction_evidence_path"],
@@ -10461,13 +10298,31 @@ def repair_imported_region(
     result: dict[str, Any] | None = None
 
     if target_width is not None or target_depth is not None:
-        result = rescale_imported_model(
-            root,
-            chosen_id,
-            target_width=target_width,
-            target_depth=target_depth,
-        )
-        actions.append({"action": "rescale", "result": result})
+        design_model_path = find_design_model_path(root)
+        design_model, errors = load_design_model(str(design_model_path))
+        session = (design_model or {}).get("import_sessions", {}).get(chosen_id) if not errors else None
+        scale = session.get("scale") if isinstance(session, dict) and isinstance(session.get("scale"), dict) else {}
+        measured = str(scale.get("source") or "") in {"source_interpretation", "dxf_insunits", "cad_geometry"}
+        current_width = float(scale.get("width") or 0)
+        current_depth = float(scale.get("depth") or 0)
+        width_changed = target_width is not None and current_width > 0 and abs(float(target_width) - current_width) > 1
+        depth_changed = target_depth is not None and current_depth > 0 and abs(float(target_depth) - current_depth) > 1
+        if measured and (width_changed or depth_changed):
+            actions.append({
+                "action": "rescale",
+                "status": "kept",
+                "reason": "图纸已经量出尺度，修补保持现有宽深。",
+                "width": current_width,
+                "depth": current_depth,
+            })
+        else:
+            result = rescale_imported_model(
+                root,
+                chosen_id,
+                target_width=target_width,
+                target_depth=target_depth,
+            )
+            actions.append({"action": "rescale", "result": result})
 
     if wall_thickness is not None:
         if wall_thickness <= 0:

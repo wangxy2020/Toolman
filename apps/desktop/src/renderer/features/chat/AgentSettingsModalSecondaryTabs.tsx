@@ -42,6 +42,8 @@ export function AgentSettingsModalSecondaryTabs({ state }: { state: AgentSetting
     setTemperature,
     maxTokens,
     setMaxTokens,
+    taskTokenLimit,
+    setTaskTokenLimit,
     setEnvironmentVariables,
     plannerModelId,
     setPlannerModelId,
@@ -219,6 +221,7 @@ export function AgentSettingsModalSecondaryTabs({ state }: { state: AgentSetting
         environmentVariables={environmentVariables}
         temperature={temperature}
         maxTokens={maxTokens}
+        taskTokenLimit={taskTokenLimit}
         onSessionRoundLimitChange={setSessionRoundLimit}
         onSessionRoundLimitBlur={() =>
           void save({
@@ -246,6 +249,15 @@ export function AgentSettingsModalSecondaryTabs({ state }: { state: AgentSetting
             parameters: {
               ...getParameters(),
               maxTokens: maxTokens.trim() ? Number(maxTokens) || undefined : undefined,
+            },
+          })
+        }
+        onTaskTokenLimitChange={setTaskTokenLimit}
+        onTaskTokenLimitBlur={() =>
+          void save({
+            parameters: {
+              ...getParameters(),
+              taskTokenLimit: taskTokenLimit.trim() ? Number(taskTokenLimit) || undefined : undefined,
             },
           })
         }

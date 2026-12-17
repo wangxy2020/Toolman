@@ -114,6 +114,35 @@ def test_preview_draws_doors_and_windows_on_their_host_walls(tmp_path: Path):
     assert svg.count('stroke="#0284c7"') == 4
 
 
+def test_preview_reviews_openings_clipped_below_the_drawing_width(tmp_path: Path):
+    model = create_empty_template("clipped")
+    model["walls"] = _walls()
+    model["openings"] = {
+        "window_001": {
+            "type": "window",
+            "host_wall": "wall_north",
+            "offset": 1000,
+            "width": 868.5,
+            "source": {"opening_evidence": {"measured_width": 900.0, "width_source": "opening_geometry"}},
+        }
+    }
+    model["metadata"] = {
+        "topology": {"status": "validated", "passed": True},
+        "geometry_qa": {"status": "passed", "passed": True},
+        "opening_resolution": {
+            "execute_conflicts": {
+                "adjusted_openings": [
+                    {"opening_id": "window_001", "from": {"width": 900.0}, "to": {"width": 868.5}}
+                ]
+            }
+        },
+    }
+    render_design_model_preview(model, tmp_path / "preview.svg")
+    svg = (tmp_path / "preview.svg").read_text(encoding="utf-8")
+    assert "QA REVIEW" in svg
+    assert "QA PASSED" not in svg
+
+
 def test_preview_draws_beam_passages_without_a_door_leaf(tmp_path: Path):
     model = create_empty_template("passage")
     model["walls"] = _walls()

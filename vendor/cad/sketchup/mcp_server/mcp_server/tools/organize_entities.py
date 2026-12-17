@@ -41,6 +41,8 @@ LAYER_L1_ZH: dict[str, str] = {
     "Layer0": "06_其他",
     "Floors": "01_结构",
     "地面": "01_结构",
+    "Ceilings": "01_结构",
+    "吊顶": "01_结构",
 }
 
 KIND_L2_ZH: dict[str, str] = {
@@ -107,6 +109,7 @@ WALL_PIECE_SUFFIXES: frozenset[str] = frozenset(
         "右段",
         "上段",
         "下段",
+        "中段",
     }
 )
 
@@ -209,7 +212,7 @@ def parse_assembly_parts(name: str) -> tuple[str, str] | None:
     part = part.strip()
     if not parent or not part:
         return None
-    if part in WALL_PIECE_SUFFIXES:
+    if part in WALL_PIECE_SUFFIXES or part.startswith("中段"):
         return None
     if part in ASSEMBLY_PART_SUFFIXES:
         return parent, part
@@ -260,9 +263,9 @@ def _looks_like_wall_piece(
     role = component_role(name)
     type_role = component_role(type_name)
     # Trailing role decides. The prefix may be 门, 窗, or 墙.
-    if role in OPENING_WALL_SUFFIXES or role in WALL_PIECE_SUFFIXES:
+    if role in OPENING_WALL_SUFFIXES or role in WALL_PIECE_SUFFIXES or role.startswith("中段"):
         return True
-    if type_role in OPENING_WALL_SUFFIXES or type_role in WALL_PIECE_SUFFIXES:
+    if type_role in OPENING_WALL_SUFFIXES or type_role in WALL_PIECE_SUFFIXES or type_role.startswith("中段"):
         return True
     if "梁下洞口" in name or name.startswith("墙_"):
         return True
@@ -1170,6 +1173,21 @@ def explode_organize_folders(
     }
 
 
+def public_organization_summary(organization: Any) -> dict[str, Any] | Any:
+    """Drop the Outliner tree from tool replies — it floods the model context."""
+    if not isinstance(organization, dict):
+        return organization
+    keep = (
+        "scheme",
+        "max_depth",
+        "organized_at",
+        "leaf_count",
+        "group_ids",
+        "quality",
+    )
+    return {key: organization[key] for key in keep if key in organization}
+
+
 def organize_project_entities(
     project_path: str,
     *,
@@ -1215,7 +1233,7 @@ def organize_project_entities(
         return {
             "status": "skipped",
             "reason": "already_organized",
-            "organization": existing,
+            "organization": public_organization_summary(existing),
             "hint": "Pass force=true to re-organize.",
         }
 
@@ -1323,11 +1341,17 @@ def organize_project_entities(
     if dry_run:
         return {"status": "dry_run", **preview}
 
+    client_preview = {
+        key: value
+        for key, value in preview.items()
+        if key not in {"tree", "operations_preview"}
+    }
+
     if not quality.get("ok"):
         return {
             "status": "failed",
             "error": quality.get("reason") or "分组计划把组件放进了错误的群组，未改动场景。",
-            **preview,
+            **client_preview,
         }
 
     group_ids_by_path: dict[str, str] = {}
@@ -1417,7 +1441,7 @@ def organize_project_entities(
                 "undo": undo,
                 "executed_batches": executed,
                 "bridge": result,
-                **preview,
+                **client_preview,
             }
         for op in runnable:
             path = op.get("_path") or []
@@ -1441,11 +1465,12 @@ def organize_project_entities(
         "updated_at": utc_now(),
         "status": final_status,
     }
+    public_org = public_organization_summary(organization)
     if scene_only and design_model_path.exists():
         result = {
             "status": final_status,
             "project_path": str(design_model_path.parent),
-            "organization": organization,
+            "organization": public_org,
             "executed_batches": executed,
             "skipped": plan.skipped,
             "design_model_errors": design_load_errors,
@@ -1453,7 +1478,7 @@ def organize_project_entities(
                 "已按场景中的组件重新分组。design_model.json 未能读取，分组结果没有写回设计文件。"
                 + ((" " + "; ".join(design_load_errors)) if design_load_errors else "")
             ),
-            **preview,
+            **client_preview,
         }
         return result
 
@@ -1465,18 +1490,18 @@ def organize_project_entities(
                 "Organized in SketchUp but failed to save metadata: "
                 + "; ".join(save_errors)
             ),
-            "organization": organization,
+            "organization": public_org,
             "bridge_results": all_results,
-            **preview,
+            **client_preview,
         }
 
     result: dict[str, Any] = {
         "status": final_status,
         "project_path": str(design_model_path.parent),
-        "organization": organization,
+        "organization": public_org,
         "executed_batches": executed,
         "skipped": plan.skipped,
-        **preview,
+        **client_preview,
     }
     if not quality.get("ok"):
         result["warning"] = quality.get("reason") or "Organization quality is weak."

@@ -29,9 +29,24 @@ module SuBridge
       end
 
       def self.apply_to_entity(entity, material, texture_scale = nil)
-        entity.material = material
+        entity.material = material if entity.respond_to?(:material=)
+        paint_nested_faces(entity, material)
         if texture_scale && entity.respond_to?(:texture_scale=)
           apply_texture_scale(entity, texture_scale)
+        end
+      end
+
+      def self.paint_nested_faces(entity, material)
+        children = if entity.respond_to?(:entities)
+                     entity.entities
+                   elsif entity.respond_to?(:definition) && entity.definition.respond_to?(:entities)
+                     entity.definition.entities
+                   end
+        return unless children
+
+        children.each do |child|
+          child.material = material if child.respond_to?(:material=)
+          paint_nested_faces(child, material)
         end
       end
 
@@ -139,18 +154,53 @@ module SuBridge
       end
 
       def self.find_entities(entity_ids)
-        all_entities = sketchup.active_model.entities.to_a
-        all_entities.select { |e| entity_ids.include?(e.entityID.to_s) }
+        wanted = entity_ids.map(&:to_s)
+        found = []
+        walk_entities(sketchup.active_model.entities) do |entity|
+          found << entity if wanted.include?(entity.entityID.to_s)
+        end
+        found
       end
 
       def self.all_faces
-        sketchup.active_model.entities.select { |e| e.is_a?(sketchup.const_get("Face")) }
+        found = []
+        walk_entities(sketchup.active_model.entities) do |entity|
+          found << entity if entity.is_a?(sketchup.const_get("Group")) || entity.is_a?(sketchup.const_get("ComponentInstance"))
+        end
+        found
+      end
+
+      def self.walk_entities(entities, &block)
+        entities.each do |entity|
+          block.call(entity)
+          if entity.respond_to?(:entities)
+            walk_entities(entity.entities, &block)
+          elsif entity.respond_to?(:definition) && entity.definition.respond_to?(:entities)
+            walk_entities(entity.definition.entities, &block)
+          end
+        end
       end
 
       def self.matches_criteria(entity, criteria)
-        # Simplified criteria matching
         return true unless criteria
-        # Would implement more sophisticated matching based on criteria
+
+        kind = criteria["type"].to_s
+        layer = entity.respond_to?(:layer) && entity.layer ? entity.layer.name.to_s : ""
+        name = entity.respond_to?(:name) ? entity.name.to_s : ""
+        case kind
+        when "wall"
+          layer == "Walls" || name.start_with?("墙_")
+        when "floor"
+          layer == "Floors" || name.start_with?("地面_")
+        when "ceiling"
+          layer == "Ceilings" || name.start_with?("吊顶_")
+        when "furniture"
+          layer == "Furniture"
+        when "trim"
+          layer == "Trim" || name.include?("踢脚")
+        else
+          false
+        end
       end
 
       def self.transaction

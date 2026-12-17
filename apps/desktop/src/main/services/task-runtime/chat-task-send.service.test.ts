@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -38,6 +38,17 @@ vi.mock('./task-event-log', () => ({
   clearTaskEventLog: vi.fn(),
 }))
 
+vi.mock('../blob.service', () => ({
+  writeBlobFromBuffer: vi.fn((data: Buffer, mimeType: string) => ({
+    hash: `hash-${data.byteLength}`,
+    mimeType,
+  })),
+}))
+
+vi.mock('./task-workspace.service', () => ({
+  resolveTaskToolWorkingDirectory: vi.fn(() => ''),
+}))
+
 vi.mock('./task-output-files', () => ({
   discoverTaskOutputFilePaths: vi.fn(() => []),
   resolveTaskOutputFileLinks: vi.fn(() => []),
@@ -50,6 +61,7 @@ vi.mock('./task-output-files', () => ({
 }))
 
 import { clearTaskEventLog } from './task-event-log'
+import { resolveTaskToolWorkingDirectory } from './task-workspace.service'
 import { resolveTaskOutputFileLinks } from './task-output-files'
 import { getAgentTask, updateAgentTaskRecord } from './store'
 import {
@@ -197,7 +209,7 @@ describe('prepareTaskForChatSend', () => {
       'P5 三级分组',
       'P6 场景验收',
     ])
-    // Deterministic macro: branch-only + steps appended; planner must skip LLM/P1–P8.
+    // Deterministic macro: branch-only + pending steps for agent-loop to drain.
     expect(result.metadata?.branchMacroApplied).toBe(true)
     expect(result.metadata?.branchOnlyEdit).toBe(true)
     expect(result.history.some((step) => /平移|选中/i.test(step.title))).toBe(true)
@@ -252,6 +264,8 @@ describe('prepareTaskForChatSend', () => {
     expect(result.history).toEqual([])
     expect(result.goal).toBe('按平面图重新建模')
     expect(result.metadata?.branchOnlyEdit).toBeUndefined()
+    expect(result.metadata?.awaitingFloorplanConfirm).toBe(false)
+    expect(result.metadata?.floorplanConfirmed).toBe(true)
     expect(clearTaskEventLog).toHaveBeenCalled()
   })
 })
@@ -448,8 +462,173 @@ describe('buildTaskAssistantReply', () => {
     expect(reply).toContain('6m × 4m × 2.8m')
     expect(reply).toContain('墙体：1')
     expect(reply).toContain('coarse 占位壳')
-    expect(reply).toContain('floorplan_parse_report.md')
   })
+
+  it('merges post-parse confirmation into one short reply', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-su-parse-digest-'))
+    mkdirSync(join(root, 'scripts/su_phases'), { recursive: true })
+    writeFileSync(
+      join(root, 'scripts/su_phases/floorplan_parse_report.md'),
+      [
+        '# 平面图识别报告（矢量）',
+        '',
+        '- 源文件：`plan.dwg`',
+        '- 墙段数：12（已写入 source_interpretation.json）',
+        '- 外接范围约：10.2m × 8.4m（mm）',
+        '',
+        '## 图层域盘点（含水电预留）',
+        '',
+        '- **walls**：WALL×40',
+        '',
+        '## 房间净高（同一版图内按位置区分同名房间）',
+        '',
+        '- 主卧：室内净高 2600mm',
+        '- 次卧：室内净高 2600mm',
+        '',
+        '## 自检问题',
+        '',
+        '- [待确认] 窗高没有图纸标注，建模前需要确认。',
+        '- [已自动处理] 已合并共线重复墙段。',
+        '',
+        '## 建模前置清单',
+        '',
+        '- [ ] 核对墙厚',
+        '',
+        '这段报告正文只应留在文件里，不应整段贴进聊天。',
+      ].join('\n'),
+    )
+    writeFileSync(
+      join(root, 'scripts/su_phases/floorplan_parse.json'),
+      JSON.stringify({
+        source_file: 'plan.dwg',
+        wall_segment_count: 12,
+        furniture_item_count: 3,
+        room_texts: ['主卧', '次卧'],
+        extent: { width: 10200, depth: 8400 },
+        room_ceilings: [
+          { name: '主卧', ceiling_mm: 2600 },
+          { name: '次卧', ceiling_mm: 2600 },
+        ],
+        wall_face_pairing: { thickness_mm: [{ thickness: 200, count: 8 }] },
+        modeling_allowed: true,
+      }),
+    )
+    writeFileSync(
+      join(root, 'scripts/su_phases/source_interpretation.json'),
+      JSON.stringify({
+        walls: Array.from({ length: 12 }, () => ({})),
+        openings: [{ type: 'window' }, { type: 'door' }],
+        rooms: [{}, {}],
+        furniture: [{}, {}, {}],
+        modeling_allowed: true,
+        quality_issues: [
+          { severity: 'warning', message: '窗高没有图纸标注，建模前需要确认。' },
+          { severity: 'info', message: '已合并共线重复墙段。' },
+        ],
+      }),
+    )
+    writeFileSync(
+      join(root, 'design_model.json'),
+      JSON.stringify({
+        project_name: 'su test',
+        metadata: {
+          ceiling_height: 2600,
+          execution_sync: { status: 'dirty', reason: 'floorplan_imported' },
+        },
+        spaces: {
+          space_001: { type: 'bedroom', bounds: { min: [0, 0, 0], max: [3600, 3200, 2600] } },
+        },
+        walls: {
+          wall_south: {
+            height: 2600,
+            thickness: 200,
+            path: [
+              [0, 0, 0],
+              [3600, 0, 0],
+            ],
+          },
+          wall_east: {
+            height: 2600,
+            thickness: 200,
+            path: [
+              [3600, 0, 0],
+              [3600, 3200, 0],
+            ],
+          },
+        },
+        openings: { win_001: { type: 'window', width: 1500 } },
+      }),
+    )
+
+    const task: AgentTask = {
+      ...baseTask(),
+      goal: '解析 plan.dwg 图纸并提取可用于建模的结构化信息',
+      status: 'completed',
+      workspaceRoot: root,
+      history: [
+        {
+          id: '1',
+          kind: 'tool',
+          title: 'toolman_floorplan_vector_parse',
+          status: 'completed',
+          retryCount: 0,
+          input: { toolName: 'toolman_floorplan_vector_parse', argsJson: '{}' },
+          output: { text: 'parsed' },
+        },
+        {
+          id: '2',
+          kind: 'tool',
+          title: '导入图纸',
+          status: 'completed',
+          retryCount: 0,
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__import_source_pipeline',
+            argsJson: '{}',
+          },
+          output: { text: JSON.stringify({ import_id: 'import_001', status: 'imported', mode: 'standard' }) },
+        },
+      ],
+      metadata: {
+        awaitingFloorplanConfirm: true,
+        floorplanConfirmation: {
+          pending: ['窗高没有图纸标注，建模前需要确认。'],
+          autoFixedCount: 1,
+        },
+        lastReflection: {
+          verdict: 'pass',
+          summary: '识别完成，落模前请确认 1 项：\n1. 窗高没有图纸标注，建模前需要确认。',
+        },
+      },
+    }
+
+    const reply = buildTaskAssistantReply(task)
+    expect(reply).toContain('### 图纸识别（请确认）')
+    expect(reply).toContain('墙段 12')
+    expect(reply).toContain('房间 2')
+    expect(reply).toContain('洞口 2')
+    expect(reply).toContain('家具 3')
+    expect(reply).toContain('房间净高：2.6m')
+    expect(reply).toContain('窗高没有图纸标注，建模前需要确认。')
+    expect(reply.match(/窗高没有图纸标注，建模前需要确认。/g)).toHaveLength(1)
+    expect(reply).toContain('### 落模数据')
+    expect(reply).toContain('墙体：2 · 门窗洞口：1')
+    expect(reply).toContain('确认以上数量、净高和待确认项后即可落模。')
+    expect(reply).not.toContain('## 步骤进度')
+    expect(reply).not.toContain('## 图层域盘点')
+    expect(reply).not.toContain('## 建模前置清单')
+    expect(reply).not.toContain('这段报告正文只应留在文件里')
+    expect(reply).not.toContain('- wall_south')
+    expect(reply).not.toContain('识别完成，落模前请确认 1 项')
+
+    const modelingReply = buildTaskAssistantReply({
+      ...task,
+      goal: '工作区中有一份PLY.dwg图纸，按图纸建模。',
+      title: '按图纸建模',
+    })
+    expect(modelingReply).not.toContain('### 图纸识别（请确认）')
+    expect(modelingReply).not.toContain('确认以上数量、净高和待确认项后即可落模。')
+  })
+
 
 
   it('localizes English place_component validation failures', () => {
@@ -569,6 +748,123 @@ describe('buildTaskAssistantContentBlocks', () => {
     if (links?.type === 'local_file_links') {
       expect(links.paths).toContain('/Users/demo/project/directory_listing.csv')
       expect(links.title).toBe('生成的文件')
+    }
+  })
+
+  it('attaches the design_model QA preview after a raster parse imports', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-chat-raster-preview-'))
+    mkdirSync(join(root, 'scripts', 'su_phases'), { recursive: true })
+    writeFileSync(
+      join(root, 'scripts/su_phases/floorplan_parse.json'),
+      JSON.stringify({ source_kind: 'raster', source_file: 'floor plan3.jpg' }),
+    )
+    writeFileSync(join(root, 'scripts/su_phases/floorplan_wall_overlay.png'), Buffer.from('copied-source'))
+    writeFileSync(join(root, 'floor plan3.jpg'), Buffer.from('source-jpg'))
+    writeFileSync(join(root, 'scripts/su_phases/design_model_preview.svg'), '<svg>QA PASSED</svg>')
+    writeFileSync(join(root, 'scripts/su_phases/surface_preview.svg'), '<svg>地面预览</svg>')
+    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
+
+    const task: AgentTask = {
+      ...baseTask(),
+      status: 'completed',
+      history: [
+        {
+          id: 'parse-1',
+          kind: 'tool',
+          title: 'toolman_floorplan_parse_pipeline',
+          status: 'completed',
+          retryCount: 0,
+          input: { toolName: 'toolman_floorplan_parse_pipeline', argsJson: '{}' },
+          output: { text: '{"status":"passed","source_kind":"raster"}' },
+        },
+        {
+          id: 'import-1',
+          kind: 'tool',
+          title: 'import_floorplan_to_model',
+          status: 'completed',
+          retryCount: 0,
+          input: { toolName: 'mcp__sketchup-mcp-server__import_floorplan_to_model', argsJson: '{}' },
+          output: { text: '{"status":"imported","import_id":"import_001"}' },
+        },
+      ],
+    }
+
+    const blocks = buildTaskAssistantContentBlocks(task)
+    const images = blocks.filter((block) => block.type === 'image')
+    expect(images).toHaveLength(1)
+    const image = images[0]
+    expect(image?.type).toBe('image')
+    if (image?.type === 'image') {
+      expect(image.path).toBe(join(root, 'scripts/su_phases/design_model_preview.svg'))
+      expect(image.mimeType).toBe('image/svg+xml')
+      expect(image.alt).toContain('QA')
+    }
+  })
+
+  it('does not attach the source floorplan image when raster parse has not imported', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-chat-raster-no-qa-'))
+    mkdirSync(join(root, 'scripts', 'su_phases'), { recursive: true })
+    writeFileSync(
+      join(root, 'scripts/su_phases/floorplan_parse.json'),
+      JSON.stringify({ source_kind: 'raster', source_file: 'floor plan3.jpg' }),
+    )
+    writeFileSync(join(root, 'scripts/su_phases/floorplan_wall_overlay.png'), Buffer.from('copied-source'))
+    writeFileSync(join(root, 'floor plan3.jpg'), Buffer.from('source-jpg'))
+    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
+
+    const task: AgentTask = {
+      ...baseTask(),
+      status: 'completed',
+      history: [
+        {
+          id: 'parse-1',
+          kind: 'tool',
+          title: 'toolman_floorplan_parse_pipeline',
+          status: 'completed',
+          retryCount: 0,
+          input: { toolName: 'toolman_floorplan_parse_pipeline', argsJson: '{}' },
+          output: { text: '{"status":"needs_vision","source_kind":"raster"}' },
+        },
+      ],
+    }
+
+    const blocks = buildTaskAssistantContentBlocks(task)
+    expect(blocks.some((block) => block.type === 'image')).toBe(false)
+  })
+
+  it('shows the generated surface preview in the message when the raster import did not produce a QA preview', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-chat-raster-surface-'))
+    mkdirSync(join(root, 'scripts', 'su_phases'), { recursive: true })
+    writeFileSync(
+      join(root, 'scripts/su_phases/floorplan_parse.json'),
+      JSON.stringify({ source_kind: 'raster', source_file: 'floor plan3.jpg' }),
+    )
+    writeFileSync(join(root, 'scripts/su_phases/surface_preview.svg'), '<svg>地面 1 块</svg>')
+    writeFileSync(join(root, 'floor plan3.jpg'), Buffer.from('source-jpg'))
+    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
+
+    const task: AgentTask = {
+      ...baseTask(),
+      status: 'completed',
+      history: [
+        {
+          id: 'parse-1',
+          kind: 'tool',
+          title: 'toolman_floorplan_parse_pipeline',
+          status: 'failed',
+          retryCount: 0,
+          input: { toolName: 'toolman_floorplan_parse_pipeline', argsJson: '{}' },
+          output: { text: '{"status":"failed","stage":"import"}' },
+        },
+      ],
+    }
+
+    const blocks = buildTaskAssistantContentBlocks(task)
+    const image = blocks.find((block) => block.type === 'image')
+    expect(image?.type).toBe('image')
+    if (image?.type === 'image') {
+      expect(image.path).toBe(join(root, 'scripts/su_phases/surface_preview.svg'))
+      expect(image.mimeType).toBe('image/svg+xml')
     }
   })
 })

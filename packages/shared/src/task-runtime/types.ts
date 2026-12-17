@@ -102,7 +102,8 @@ export const TaskTokenBudgetSchema = z.object({
   maxPlannerTokens: z.number().int().positive(),
   maxExecutorTokensPerStep: z.number().int().positive(),
   maxReflectionTokens: z.number().int().positive(),
-  maxTotalTokens: z.number().int().positive(),
+  /** Set only from the assistant setting. Omitted means no task-level token stop. */
+  maxTotalTokens: z.number().int().positive().optional(),
   maxSteps: z.number().int().positive(),
   used: TaskTokenBudgetUsageSchema,
 })

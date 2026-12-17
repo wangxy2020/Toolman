@@ -56,7 +56,7 @@ def geometry_hash_for_wall(wall: dict[str, Any]) -> str:
     path = wall.get("path") or []
     payload = {
         "path": [[round(float(v), 3) for v in point] for point in path],
-        "height": round(float(wall.get("height", 0)), 3),
+        "height": None if not isinstance(wall.get("height"), (int, float)) else round(float(wall["height"]), 3),
         "thickness": round(float(wall.get("thickness", 0)), 3),
         "alignment": wall.get("alignment", "inner"),
         "base_elevation": round(float(wall.get("base_elevation", 0)), 3),
@@ -166,7 +166,7 @@ def _wall_segments(walls: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(path, list) or len(path) < 2:
             continue
         try:
-            height = float(wall.get("height", 0))
+            height = float(wall["height"]) if isinstance(wall.get("height"), (int, float)) else None
             thickness = float(wall.get("thickness", 0))
             base = float(wall.get("base_elevation", 0) or 0)
         except (TypeError, ValueError):
@@ -193,7 +193,7 @@ def _wall_segments(walls: dict[str, Any]) -> list[dict[str, Any]]:
                     "height": height,
                     "thickness": thickness,
                     "base_elevation": base,
-                    "top_elevation": base + height,
+                    "top_elevation": None if height is None else base + height,
                     "source_id": wall.get("source_id", wall_id),
                     "generation_id": wall.get("generation_id"),
                     "geometry_hash": wall.get("geometry_hash"),
@@ -203,6 +203,8 @@ def _wall_segments(walls: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _heights_disjoint(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    if a.get("top_elevation") is None or b.get("top_elevation") is None:
+        return False
     return a["top_elevation"] <= b["base_elevation"] + 1e-3 or b["top_elevation"] <= a[
         "base_elevation"
     ] + 1e-3
@@ -380,7 +382,9 @@ def _dimension_issues(segment: dict[str, Any]) -> list[dict[str, Any]]:
                 "detail": f"Length {segment['length']:.1f}mm too small.",
             }
         )
-    if segment["height"] < _MIN_HEIGHT_MM or segment["height"] > _MAX_HEIGHT_MM:
+    if isinstance(segment.get("height"), (int, float)) and (
+        segment["height"] < _MIN_HEIGHT_MM or segment["height"] > _MAX_HEIGHT_MM
+    ):
         issues.append(
             {
                 "level": "B",
@@ -404,6 +408,55 @@ def _dimension_issues(segment: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
     return issues
+
+
+def _opening_fit_ends(wall: dict[str, Any]) -> set[str]:
+    found: set[str] = set()
+    raw = wall.get("opening_fit_ends")
+    source = wall.get("source") if isinstance(wall.get("source"), dict) else {}
+    if not isinstance(raw, list):
+        raw = source.get("opening_fit_ends")
+    if isinstance(raw, list):
+        found.update(str(item) for item in raw if item in {"start", "end"})
+    return found
+
+
+def _point_near_segment(
+    point: tuple[float, float],
+    start: tuple[float, float],
+    end: tuple[float, float],
+    tol: float,
+) -> bool:
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length2 = dx * dx + dy * dy
+    if length2 <= 1e-9:
+        return math.hypot(point[0] - start[0], point[1] - start[1]) <= tol
+    t = max(0.0, min(1.0, ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / length2))
+    return math.hypot(point[0] - (start[0] + t * dx), point[1] - (start[1] + t * dy)) <= tol
+
+
+def _opening_fit_holds_corner(
+    wall_a: dict[str, Any],
+    wall_b: dict[str, Any],
+    left: dict[str, Any],
+    right: dict[str, Any],
+    depth: float,
+) -> bool:
+    """A host grown back to keep a drawing opening may meet the corner centerline.
+
+    Butt-trimming that end would clip the opening. The leftover overlap is only
+    the corner square, so it stays within half the thicker wall.
+    """
+    limit = max(float(left.get("thickness") or 0.0), float(right.get("thickness") or 0.0)) / 2.0 + 15.0
+    if depth > limit:
+        return False
+    for wall, segment, other in ((wall_a, left, right), (wall_b, right, left)):
+        held = _opening_fit_ends(wall)
+        if "start" in held and _point_near_segment(segment["start"], other["start"], other["end"], 80.0):
+            return True
+        if "end" in held and _point_near_segment(segment["end"], other["start"], other["end"], 80.0):
+            return True
+    return False
 
 
 def _solid_pair_verdict(
@@ -461,6 +514,11 @@ def _solid_pair_verdict(
         return centerline, counters
 
     if is_junction and solid_hit:
+        if relation == "L_junction" and _opening_fit_holds_corner(
+            wall_a, wall_b, left, right, depth
+        ):
+            counters["resolved_junction_pairs"] = 1
+            return centerline, counters
         counters["unresolved_overlap_pairs"] = 1
         return (
             {

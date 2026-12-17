@@ -4,6 +4,8 @@ import { join } from 'node:path'
 
 import { writeBlobFromBuffer } from '../blob.service'
 import { resolveDomainAdapter } from './domains/registry'
+import { resolveParseJson } from './floorplan-artifacts'
+import { looksLikeSketchUpFloorplanModelGoal } from './planner/plan-repair-goals'
 import { getAgentTask } from './store'
 import { resolveTaskOutputFileLinks } from './task-output-files'
 import { stepsFromTaskHistory } from './task-progress-presenter'
@@ -151,8 +153,12 @@ export function formatModelingResult(task: NonNullable<ReturnType<typeof getAgen
 export function buildTaskAssistantReply(task: NonNullable<ReturnType<typeof getAgentTask>>): string {
   const reflection = readLastReflection(task)
   const outputPaths = resolveTaskOutputFileLinks(task)
-  const digest = formatStepDigest(task)
   const modeling = formatModelingResult(task)
+  const parseConfirm =
+    task.status === 'completed' &&
+    !looksLikeSketchUpFloorplanModelGoal(task.goal || task.title || '') &&
+    (task.metadata?.awaitingFloorplanConfirm === true || /### 图纸识别（请确认）/.test(modeling))
+  const digest = parseConfirm ? '' : formatStepDigest(task)
 
   if (task.status === 'completed') {
     const summary = reflection?.summary?.trim()
@@ -176,7 +182,10 @@ export function buildTaskAssistantReply(task: NonNullable<ReturnType<typeof getA
     const summary = reflection?.summary?.trim()
     const usableSummary =
       summary && !isMostlyLatinAssistantText(summary) ? summary : null
+    const narration =
+      typeof task.metadata?.agentNarration === 'string' ? task.metadata.agentNarration.trim() : ''
     const body = [
+      narration,
       modeling,
       outputPaths.length > 0 && usableSummary
         ? `${usableSummary}${reason ? `\n\n⚠️ 任务状态：失败（${reason}）` : ''}`
@@ -212,6 +221,17 @@ export function buildTaskAssistantReply(task: NonNullable<ReturnType<typeof getA
   }
 
   return [digest, modeling || `任务当前状态：${task.status}`].filter(Boolean).join('\n\n')
+}
+
+function parseSourceKind(root: string): string {
+  const parsePath = join(root, resolveParseJson(root))
+  if (!existsSync(parsePath)) return ''
+  try {
+    const parsed = JSON.parse(readFileSync(parsePath, 'utf8')) as { source_kind?: unknown }
+    return typeof parsed.source_kind === 'string' ? parsed.source_kind : ''
+  } catch {
+    return ''
+  }
 }
 
 export function buildTaskAssistantContentBlocks(
@@ -285,8 +305,11 @@ export function buildTaskAssistantContentBlocks(
   }
 
   const hasFloorplanParse = task.history.some((step) => {
-    if (step.kind !== 'tool' || step.status !== 'completed') return false
+    if (step.kind !== 'tool') return false
     const toolName = String(step.input?.toolName ?? '').split('__').pop() ?? ''
+    if (/toolman_floorplan_parse_pipeline/i.test(toolName)) return step.status === 'completed' || step.status === 'failed'
+    if (step.status !== 'completed') return false
+    if (/toolman_floorplan_vector_parse/i.test(toolName)) return true
     const argsJson = typeof step.input?.argsJson === 'string' ? step.input.argsJson : ''
     return /^bash$/i.test(toolName) && /floorplan_parse|ezdxf|dwg2dxf/i.test(argsJson)
   })
@@ -306,11 +329,28 @@ export function buildTaskAssistantContentBlocks(
     try {
       const root = resolveTaskToolWorkingDirectory(task)
       if (root) {
+        const raster = parseSourceKind(root) === 'raster'
+        const qaPreview = {
+          name: 'design_model_preview.svg',
+          mimeType: 'image/svg+xml',
+          alt: 'design_model.json 实际落模几何预览（图中 QA 状态对应当前文件）',
+        }
+        const surfacePreview = {
+          name: 'surface_preview.svg',
+          mimeType: 'image/svg+xml',
+          alt: '地面和吊顶轮廓预览',
+        }
         const candidates = hasDesignModelImport
-          ? [{ name: 'design_model_preview.svg', mimeType: 'image/svg+xml' }]
-          : importAttempt
-            ? []
-          : [{ name: 'floorplan_wall_overlay.png', mimeType: 'image/png' }]
+          ? existsSync(join(root, 'scripts/su_phases', qaPreview.name))
+            ? [qaPreview]
+            : existsSync(join(root, 'scripts/su_phases', surfacePreview.name))
+              ? [surfacePreview]
+              : []
+          : importAttempt || raster
+            ? existsSync(join(root, 'scripts/su_phases', surfacePreview.name))
+              ? [surfacePreview]
+              : []
+          : [{ name: 'floorplan_wall_overlay.png', mimeType: 'image/png', alt: '墙体识别叠加图（红色为解析出的墙体，底图为原始 CAD）' }]
         const candidate = candidates
           .map((item) => ({ ...item, path: join(root, 'scripts/su_phases', item.name) }))
           .find((item) => existsSync(item.path))
@@ -321,9 +361,7 @@ export function buildTaskAssistantContentBlocks(
             blocks.push({
               type: 'image',
               path: candidate.path,
-              alt: candidate.name === 'design_model_preview.svg'
-                ? 'design_model.json 实际落模几何预览（图中 QA 状态对应当前文件）'
-                : '墙体识别叠加图（红色为解析出的墙体，底图为原始 CAD）',
+              alt: candidate.alt,
               blobHash: blob.hash,
               mimeType: blob.mimeType,
             })

@@ -10,8 +10,10 @@ PROJECT_COMPONENT_LIBRARY_FILENAME = "component_library.json"
 ASSETS_CACHE_DIR = "assets/components"
 SNAPSHOTS_DIR = "snapshots"
 SNAPSHOT_MANIFEST_FILENAME = "manifest.json"
-IMPORTS_DIR = "imports"
+IMPORTS_DIR = ".toolman/su/imports"
+LEGACY_IMPORTS_DIR = "imports"
 IMPORT_MANIFEST_FILENAME = "manifest.json"
+WORK_DIR = ".toolman/su"
 
 
 def find_design_model_path(project_path: str | Path) -> Path:
@@ -64,13 +66,36 @@ def snapshot_manifest_path(project_path: str | Path) -> Path:
 
 
 def imports_path(project_path: str | Path) -> Path:
-    """Return the project-local imports directory path."""
+    """Return the internal imports directory used for new sessions."""
     return Path(project_path) / IMPORTS_DIR
 
 
+def legacy_imports_path(project_path: str | Path) -> Path:
+    """Return the old project-root imports directory, still readable."""
+    return Path(project_path) / LEGACY_IMPORTS_DIR
+
+
 def import_session_path(project_path: str | Path, import_id: str) -> Path:
-    """Return one project-local import session directory path."""
-    return imports_path(project_path) / import_id
+    """Return one import session directory, preferring the internal store."""
+    preferred = imports_path(project_path) / import_id
+    if preferred.exists():
+        return preferred
+    legacy = legacy_imports_path(project_path) / import_id
+    if legacy.exists():
+        return legacy
+    return preferred
+
+
+def work_file(project_path: str | Path, name: str) -> Path:
+    """Return an internal working file, falling back to the old scripts folder."""
+    root = Path(project_path)
+    preferred = root / WORK_DIR / name
+    if preferred.is_file():
+        return preferred
+    legacy = root / "scripts" / "su_phases" / name
+    if legacy.is_file():
+        return legacy
+    return preferred
 
 
 def import_manifest_path(project_path: str | Path, import_id: str) -> Path:

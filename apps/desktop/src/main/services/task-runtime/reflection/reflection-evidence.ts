@@ -18,6 +18,8 @@ import {
   looksLikeParsedFurniturePlacementGoal,
   looksLikeWallContourFloorGoal,
   looksLikeSketchUpCadGoal,
+  looksLikeSketchUpContinueExecuteGoal,
+  looksLikeSketchUpFloorplanModelGoal,
   looksLikeSketchUpFloorplanParseGoal,
   looksLikeSketchUpFloorplanParseOnlyGoal,
   looksLikeSketchUpInteriorFitOutGoal,
@@ -55,6 +57,18 @@ function hasSubstantialToolOutput(task: AgentTask): boolean {
 
 function isSketchupOrCadGoal(goal: string): boolean {
   return /sketchup|su\b|立方体|墙体|建模|落模|create_box|create_wall|室内|精装修/i.test(goal)
+}
+
+/** Parse and review stay in force until the user confirms modeling. */
+function floorplanAwaitingUserConfirm(task: AgentTask, goal: string): boolean {
+  if (task.metadata?.floorplanConfirmed === true) return false
+  if (looksLikeSketchUpFloorplanModelGoal(goal) || looksLikeSketchUpContinueExecuteGoal(goal)) return false
+  if (looksLikeSketchUpFloorplanParseOnlyGoal(goal) || looksLikeSketchUpFloorplanParseGoal(goal)) return true
+  return (
+    looksLikeSketchUpCadGoal(goal) ||
+    /落模|execute_project_model|按图建模|在 ?(?:SU|SketchUp) ?中建模/i.test(goal) ||
+    (/平面图|户型|图纸|dwg|dxf/i.test(goal) && /建模|落模|识别|解析/.test(goal))
+  )
 }
 
 function historyHasEffectiveExecute(task: AgentTask): boolean {
@@ -111,24 +125,33 @@ function parseOrganizeToolPayload(text: string): {
   qualityOk: boolean | null
 } | null {
   const trimmed = text.trim()
-  if (!trimmed.startsWith('{')) return null
+  if (!trimmed.includes('{')) return null
+  // History stores a compact JSON object and then a tool-results pointer.
+  // JSON.parse of the whole string fails even though the leading object is valid.
+  const start = trimmed.indexOf('{')
+  const end = trimmed.lastIndexOf('}')
+  const jsonText = start >= 0 && end > start ? trimmed.slice(start, end + 1) : trimmed
   // Step output is stored truncated; the full organize result is longer than the cap.
   // Read the fields this check needs straight from the text when JSON no longer parses.
-  if (/…（已截断，原文 \d+ 字/.test(trimmed)) {
-    const truncated = parseTruncatedOrganizePayload(trimmed)
-    if (truncated) return truncated
+  if (/…（已截断，原文 \d+ 字/.test(trimmed) || jsonText !== trimmed) {
+    try {
+      JSON.parse(jsonText)
+    } catch {
+      const truncated = parseTruncatedOrganizePayload(trimmed)
+      if (truncated) return truncated
+    }
   }
   try {
-    const parsed = JSON.parse(trimmed) as {
+    const parsed = JSON.parse(jsonText) as {
       status?: unknown
       leaf_count?: unknown
       tree?: unknown
       organization?: {
         leaf_count?: unknown
         tree?: unknown
-        quality?: { ok?: unknown }
+        quality?: { ok?: unknown; total?: unknown }
       }
-      quality?: { ok?: unknown }
+      quality?: { ok?: unknown; total?: unknown }
     }
     if (!parsed || typeof parsed !== 'object') return null
     const status = typeof parsed.status === 'string' ? parsed.status.toLowerCase() : ''
@@ -137,15 +160,19 @@ function parseOrganizeToolPayload(text: string): {
       (org.tree && typeof org.tree === 'object' ? org.tree : null) ||
       (parsed.tree && typeof parsed.tree === 'object' ? parsed.tree : null) ||
       {}
+    const quality =
+      org.quality && typeof org.quality === 'object'
+        ? org.quality
+        : parsed.quality && typeof parsed.quality === 'object'
+          ? parsed.quality
+          : null
+    const qualityTotal = typeof quality?.total === 'number' ? quality.total : null
     const leafCount =
       (typeof org.leaf_count === 'number' ? org.leaf_count : null) ??
-      (typeof parsed.leaf_count === 'number' ? parsed.leaf_count : 0)
-    const qualityOk =
-      typeof org.quality?.ok === 'boolean'
-        ? org.quality.ok
-        : typeof parsed.quality?.ok === 'boolean'
-          ? parsed.quality.ok
-          : null
+      (typeof parsed.leaf_count === 'number' ? parsed.leaf_count : null) ??
+      qualityTotal ??
+      0
+    const qualityOk = typeof quality?.ok === 'boolean' ? quality.ok : null
     return {
       status,
       leafCount,
@@ -166,15 +193,20 @@ function parseTruncatedOrganizePayload(text: string): {
   const status = text.match(/"status"\s*:\s*"([^"]*)"/)?.[1]
   if (status == null) return null
   const leaf = text.match(/"leaf_count"\s*:\s*(\d+)/)?.[1]
+  // Compact / truncated organize payloads often keep quality.total instead of leaf_count.
+  const qualityBlock = text.match(/"quality"\s*:\s*\{[^}]*\}/)?.[0] ?? ''
+  const total =
+    qualityBlock.match(/"total"\s*:\s*(\d+)/)?.[1] ?? text.match(/"total"\s*:\s*(\d+)/)?.[1]
   const treeStart = text.search(/"tree"\s*:\s*\{/)
   const topKeys =
     treeStart < 0
       ? []
       : [...text.slice(treeStart).matchAll(/"(0\d_[^"]+)"\s*:\s*\{/g)].map((match) => match[1]!)
-  const quality = text.match(/"quality"\s*:\s*\{[^}]*"ok"\s*:\s*(true|false)/)?.[1]
+  const quality = qualityBlock.match(/"ok"\s*:\s*(true|false)/)?.[1]
+  const leafCount = leaf ? Number(leaf) : total ? Number(total) : 0
   return {
     status: status.toLowerCase(),
-    leafCount: leaf ? Number(leaf) : 0,
+    leafCount: Number.isFinite(leafCount) ? leafCount : 0,
     topKeys: [...new Set(topKeys)],
     qualityOk: quality ? quality === 'true' : null,
   }
@@ -271,13 +303,36 @@ function hasSuccessfulOrganizeEvidence(task: AgentTask): { ok: true } | { ok: fa
     )
   })
   if (organizeSteps.length === 0) {
-    return { ok: false, reason: '缺少 organize_project_entities 步骤证据' }
+    const attempted = task.history.filter((step) => {
+      if (!isTaskToolStepRecord(step)) return false
+      const toolName = parseTaskToolStepInput(step.input).toolName
+      return (
+        normalizeSketchUpStepKey(step.title) === 'organize' ||
+        /organize_project_entities/i.test(toolName)
+      )
+    })
+    if (attempted.length === 0) {
+      return { ok: false, reason: '缺少 organize_project_entities 步骤证据' }
+    }
+    const lost = attempted.some((step) =>
+      /response was lost|execution outcome is unknown/i.test(
+        `${step.error ?? ''} ${readStepOutputText(step.output)}`,
+      ),
+    )
+    return {
+      ok: false,
+      reason: lost
+        ? 'organize_project_entities 回执丢失，分组结果未能确认'
+        : 'organize_project_entities 调用失败，分组结果未能确认',
+    }
   }
   for (const step of organizeSteps) {
     if (step.status === 'skipped') continue
     const payload = parseOrganizeToolPayload(readStepOutputText(step.output))
     if (!payload) continue
-    if (/^(failed|error)$/i.test(payload.status)) continue
+    if (/^(failed|error|dry_run|blocked)$/i.test(payload.status)) continue
+    // already_organized is a successful no-op when the Outliner already has leaves.
+    if (payload.status === 'skipped' && payload.leafCount <= 0) continue
     if (payload.leafCount <= 0) continue
     // Only-06_其他 is not enough for “按类型分组” goals.
     const onlyOther =
@@ -376,6 +431,8 @@ function hasFloorplanParseReportEvidence(task: AgentTask): boolean {
   if (task.workspaceRoot?.trim()) roots.add(task.workspaceRoot.trim())
   for (const root of roots) {
     for (const rel of [
+      '.toolman/su/floorplan_parse_report.md',
+      '.toolman/su/floorplan_parse.json',
       'scripts/su_phases/floorplan_parse_report.md',
       'scripts/su_phases/floorplan_parse.json',
       'floorplan_parse_report.md',
@@ -423,7 +480,7 @@ function readFloorplanParseJson(task: AgentTask): Record<string, unknown> | null
   }
   if (task.workspaceRoot?.trim()) roots.add(task.workspaceRoot.trim())
   for (const root of roots) {
-    for (const rel of ['scripts/su_phases/floorplan_parse.json', 'floorplan_parse.json']) {
+    for (const rel of ['.toolman/su/floorplan_parse.json', 'scripts/su_phases/floorplan_parse.json', 'floorplan_parse.json']) {
       const path = join(root, rel)
       if (!existsSync(path)) continue
       try {
@@ -488,6 +545,7 @@ export function floorplanParseConfirmableGap(
 ): { ok: true } | { ok: false; reason: string } {
   const design = readComposedTaskDesign(task)
   const interpretation = readFirstJson(task, [
+    '.toolman/su/source_interpretation.json',
     'scripts/su_phases/source_interpretation.json',
     'source_interpretation.json',
   ])
@@ -595,7 +653,7 @@ export function floorplanParseReviewNotes(task: AgentTask): string {
   }
   for (const root of taskWorkspaceRoots(task)) {
     for (const rel of [
-      'scripts/su_phases/floorplan_parse_report.md',
+      '.toolman/su/floorplan_parse_report.md',
       'scripts/su_phases/floorplan_wall_overlay.png',
       'design_model_preview.svg',
     ]) {
@@ -612,30 +670,30 @@ function rasterInventoryBlocksCadModeling(task: AgentTask): boolean {
   return payload.needs_vision === true && payload.modeling_allowed === false
 }
 
-/** Coarse pipeline that admitted a fidelity gap must not count as recognition done. */
+/**
+ * Coarse pipeline that admitted a fidelity gap must not count as recognition done.
+ * Only the latest import counts: a later re-import replaces earlier design data.
+ */
 function historyHasImportQualityGap(task: AgentTask): boolean {
-  return task.history.some((step) => {
-    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
-    if (
-      !/import_source_pipeline|import_floorplan_to_model/i.test(
-        parseTaskToolStepInput(step.input).toolName,
-      )
-    ) {
-      return false
-    }
-    const text = readStepOutputText(step.output)
-    return (
-      /imported_quality_gap/i.test(text) ||
-      /geometry_qa_failed/i.test(text) ||
-      /openings_qa_failed/i.test(text) ||
-      /furniture_clearance_failed/i.test(text) ||
-      /visual_compare_failed/i.test(text) ||
-      /executable_for_full_model["']?\s*:\s*false/i.test(text) ||
-      /quality_gap["']?\s*:\s*true/i.test(text) ||
-      /modeling_allowed["']?\s*:\s*false/i.test(text) ||
-      /FALLBACK_TO_COARSE["']?\s*:\s*true/i.test(text)
-    )
-  })
+  const latest = [...task.history].reverse().find(
+    (step) =>
+      step.status === 'completed' &&
+      isTaskToolStepRecord(step) &&
+      /import_source_pipeline|import_floorplan_to_model/i.test(parseTaskToolStepInput(step.input).toolName),
+  )
+  if (!latest) return false
+  const text = readStepOutputText(latest.output)
+  return (
+    /imported_quality_gap/i.test(text) ||
+    /geometry_qa_failed/i.test(text) ||
+    /openings_qa_failed/i.test(text) ||
+    /furniture_clearance_failed/i.test(text) ||
+    /visual_compare_failed/i.test(text) ||
+    /executable_for_full_model["']?\s*:\s*false/i.test(text) ||
+    /quality_gap["']?\s*:\s*true/i.test(text) ||
+    /modeling_allowed["']?\s*:\s*false/i.test(text) ||
+    /FALLBACK_TO_COARSE["']?\s*:\s*true/i.test(text)
+  )
 }
 
 /** Vector parse report must exist; coarse import shell alone is insufficient. */
@@ -715,7 +773,14 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
     return hasSuccessfulWallContourFloorEvidence(task)
   }
 
-  if (looksLikeSketchUpFloorplanParseGoal(goal)) {
+  if (floorplanAwaitingUserConfirm(task, goal) || looksLikeSketchUpFloorplanParseGoal(goal)) {
+    const rasterParse = readFloorplanParseJson(task)
+    if (rasterParse?.source_kind === 'raster' && rasterParse.modeling_allowed === false) {
+      if (!hasFloorplanParseReportEvidence(task)) {
+        return { ok: false, reason: '缺少平面图识别报告' }
+      }
+      return { ok: true }
+    }
     if (historyHasImportQualityGap(task) && !hasFloorplanParseReportEvidence(task)) {
       return {
         ok: false,
@@ -727,10 +792,9 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
     if (!parseEvidence.ok) {
       return parseEvidence
     }
-    if (looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
+    if (floorplanAwaitingUserConfirm(task, goal)) {
       return floorplanParseConfirmableGap(task)
     }
-    // Parse + model goals still need a real mutation after recognition.
   }
 
   if (isSketchupOrCadGoal(goal) && !looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
@@ -741,7 +805,7 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
         reason: '落模未执行 execute_project_model，场景中不会写入墙体',
       }
     }
-    if (wantsExecute) {
+      if (wantsExecute) {
       const counts = readSceneEntityCounts(task)
       if (counts && counts.groups === 0 && counts.faces === 0) {
         return {
@@ -749,10 +813,15 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
           reason: '场景验收未看到落模墙体（群组/面均为 0），不能视为建模完成',
         }
       }
-      if (readComposedTaskDesign(task) && completedToolTexts(task, /review_model_against_import_source/i).length === 0) {
+      // Import-source review is required only after this task actually called it,
+      // or after the modeling pipeline recorded that review. A pipeline that has
+      // not reached review is repaired by the completion gate, not by this check
+      // inventing a step the current stage cannot run.
+      const reviewed = completedToolTexts(task, /review_model_against_import_source/i)
+      if (reviewed.length > 0 && reviewed.every((text) => /"status"\s*:\s*"(failed|error)"/i.test(text))) {
         return {
           ok: false,
-          reason: '落模后还没有对照导入源复核模型',
+          reason: '落模后对照导入源复核未通过',
         }
       }
     }
@@ -774,6 +843,9 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
           '平面图建模缺少矢量识别报告；仅 coarse 占位落模不能视为按图建模完成（需 floorplan_parse_report.md）',
       }
     }
+    if (looksLikeSketchUpCadGoal(goal) && rasterInventoryBlocksCadModeling(task) && looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
+      return { ok: true }
+    }
     if (looksLikeSketchUpCadGoal(goal) && rasterInventoryBlocksCadModeling(task)) {
       return {
         ok: false,
@@ -786,18 +858,20 @@ export function validateTaskPassEvidence(task: AgentTask): { ok: true } | { ok: 
       const toolName = parseTaskToolStepInput(step.input).toolName
       return (
         normalizeSketchUpStepKey(step.title) === 'scene' ||
-        /get_scene_info/i.test(toolName)
+        /get_scene_info/i.test(toolName) ||
+        /verify_scene_against_design_model/i.test(toolName)
       )
     })
-    // Branch micro-edits (move/rename/…) may complete without a dedicated scene step.
+    // Branch micro-edits may skip a dedicated scene step only when macros actually ran
+    // (or the goal itself is a tiny transform). Metadata alone must not relax evidence.
     const branchMicro =
-      task.metadata?.branchMacroApplied === true ||
-      task.metadata?.branchOnlyEdit === true ||
+      task.metadata?.branchMacroExecuted === true ||
+      (task.metadata?.branchOnlyEdit === true && hasSuccessfulCadMutation(task)) ||
       /左移|右移|旋转|改名|删除|材质|缩放|复制|图层|整理|分组|群组/.test(goal)
     if (!hasSceneCheck && !branchMicro) {
       return {
         ok: false,
-        reason: '缺少场景验收（get_scene_info / P6），不能视为建模完成',
+        reason: '缺少场景验收（get_scene_info / verify_scene_against_design_model），不能视为建模完成',
       }
     }
     if (looksLikeSketchUpInteriorFitOutGoal(goal)) {

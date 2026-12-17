@@ -66,7 +66,7 @@ describe('runStageGateAfterStep', () => {
 
   it('fails when token budget is exhausted', async () => {
     const task = cloneTask(baseTask())
-    task.budget.used.total = task.budget.maxTotalTokens
+    task.budget.used.total = task.budget.maxTotalTokens ?? 0
 
     vi.mocked(updateAgentTaskRecord).mockImplementation((_taskId, patch) => ({
       ...task,

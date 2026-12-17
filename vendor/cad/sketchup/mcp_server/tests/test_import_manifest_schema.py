@@ -14,7 +14,7 @@ def source_info():
     """Return a minimal source info fixture."""
     return {
         "original_path": "/tmp/floorplan.pdf",
-        "stored_path": "imports/import_001/source/floorplan.pdf",
+        "stored_path": ".toolman/su/imports/import_001/source/floorplan.pdf",
         "filename": "floorplan.pdf",
         "extension": ".pdf",
         "source_type": "pdf",
@@ -50,7 +50,7 @@ def test_import_manifest_validation_rejects_missing_source():
 
 def test_save_and_load_import_manifest(tmp_path):
     manifest = create_import_manifest(import_id="import_001", source=source_info())
-    path = tmp_path / "imports" / "import_001" / "manifest.json"
+    path = tmp_path / ".toolman" / "su" / "imports" / "import_001" / "manifest.json"
 
     saved, save_errors = save_import_manifest(path, manifest)
     loaded, load_errors = load_import_manifest(path)

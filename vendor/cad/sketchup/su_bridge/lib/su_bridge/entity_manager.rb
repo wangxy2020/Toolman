@@ -17,6 +17,8 @@ module SuBridge
       "Fixtures",
       "Lighting",
       "Materials",
+      "Floors",
+      "Ceilings",
     ].freeze
 
     def self.delete(entity_ids)
@@ -46,16 +48,37 @@ module SuBridge
       layers_to_clean = layer_names || AI_LAYERS
       deleted_count = 0
       deleted_ids = []
+      clean_floors = layers_to_clean.include?("Floors")
+      clean_ceilings = layers_to_clean.include?("Ceilings")
 
       UndoManager.with_transaction(name: "Cleanup Model", rollback_on_failure: true) do
+        # Collect first, erase outermost containers. Deleting nested Floors faces
+        # alone leaves empty 地面_* groups on Layer0 that stack on the next rebuild.
+        targets = {}
         model_entities.each do |entity|
+          next unless valid_entity?(entity)
+
           layer_name = entity_layer_name(entity)
-          if all_entities || (layer_name && layers_to_clean.include?(layer_name))
-            entity_id = entity_id_string(entity)
-            if erase_entity(entity)
-              deleted_count += 1
-              deleted_ids << entity_id if entity_id
-            end
+          name = entity.respond_to?(:name) ? entity.name.to_s : ""
+          floor_named = clean_floors && (name.start_with?("地面_") || toolman_attr(entity, "toolman_floor_id"))
+          ceiling_named = clean_ceilings && (name.start_with?("吊顶_") || toolman_attr(entity, "toolman_ceiling_id"))
+          layer_hit = all_entities || (layer_name && layers_to_clean.include?(layer_name))
+          next unless layer_hit || floor_named || ceiling_named
+
+          container = outermost_erasable_container(entity) || entity
+          next unless valid_entity?(container)
+
+          id = entity_id_string(container)
+          targets[id || container.object_id] = container
+        end
+
+        targets.each_value do |entity|
+          next unless valid_entity?(entity)
+
+          entity_id = entity_id_string(entity)
+          if erase_entity(entity)
+            deleted_count += 1
+            deleted_ids << entity_id if entity_id
           end
         end
       end
@@ -251,6 +274,38 @@ module SuBridge
     end
 
     private
+
+    # Prefer deleting the top-level group that owns floor/ceiling faces so we
+    # never leave an empty 地面_* husk behind after a layer wipe.
+    def self.outermost_erasable_container(entity)
+      return nil unless valid_entity?(entity)
+
+      current = entity
+      outermost = nil
+      while current.respond_to?(:parent)
+        parent = current.parent
+        break unless parent
+        break if parent == sketchup.active_model || parent == sketchup.active_model.entities
+        if parent.is_a?(sketchup.const_get("Group")) || parent.is_a?(sketchup.const_get("ComponentInstance"))
+          outermost = parent if valid_entity?(parent)
+          current = parent
+          next
+        end
+        # EntitiesCollection parent — climb to its parent entity when present.
+        if parent.respond_to?(:parent)
+          owner = parent.parent
+          if owner.is_a?(sketchup.const_get("Group")) || owner.is_a?(sketchup.const_get("ComponentInstance"))
+            outermost = owner if valid_entity?(owner)
+            current = owner
+            next
+          end
+        end
+        break
+      end
+      outermost
+    rescue
+      nil
+    end
 
     def self.erase_entity(entity)
       return false unless entity

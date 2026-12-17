@@ -6,6 +6,12 @@ from typing import Any
 
 from mcp_server.resources.design_model_schema import load_design_model, save_design_model
 from mcp_server.resources.project_files import find_design_model_path
+from mcp_server.tools.local_library_search import load_effective_library
+from mcp_server.tools.project_executor import (
+    bridge_operation_for_component_instance,
+    bridge_operation_for_procedural_component,
+    resolve_library_component,
+)
 from mcp_server.tools.trace_executor import execute_bridge_operations
 
 
@@ -65,6 +71,11 @@ def place_parsed_furniture(
     execute_fn=execute_bridge_operations,
 ) -> dict[str, Any]:
     """Confirm aligned parsed furniture and place it without touching walls."""
+    from mcp_server.tools.modeling_preconditions import modeling_gate_block
+
+    blocked = modeling_gate_block(project_path)
+    if blocked is not None:
+        return blocked
     design_model_path = find_design_model_path(project_path)
     design_model, errors = load_design_model(str(design_model_path))
     if errors or design_model is None:
@@ -80,6 +91,7 @@ def place_parsed_furniture(
     skipped: list[dict[str, str]] = []
 
     current_import = _current_import_id(design_model)
+    library, library_errors = load_effective_library(project_path)
     for instance_id in sorted(components):
         instance = components[instance_id]
         if not isinstance(instance, dict):
@@ -111,25 +123,21 @@ def place_parsed_furniture(
         if position is None or dimensions is None:
             skipped.append({"id": instance_id, "reason": "缺少位置或尺寸"})
             continue
-        operations.append(
-            {
-                "operation_id": f"place_{instance_id}",
-                "operation_type": "place_component",
-                "payload": {
-                    "component_id": instance_id,
-                    "instance_id": instance_id,
-                    "name": instance.get("name") or instance_id,
-                    "skp_path": "",
-                    "procedural_fallback": "box_component",
-                    "dimensions": dimensions,
-                    "layer": instance.get("layer") or "Furniture",
-                    "position": position,
-                    "rotation": float(instance.get("rotation") or 0),
-                    "scale": float(instance.get("scale") or 1),
-                },
-                "rollback_on_failure": True,
-            }
-        )
+        component = None if library_errors else resolve_library_component(instance, library)
+        if component is not None:
+            operation = bridge_operation_for_component_instance(
+                instance_id,
+                {**instance, "dimensions": dimensions, "position": position},
+                component,
+                project_path=project_path,
+                default_layer=str(instance.get("layer") or "Furniture"),
+            )
+        else:
+            operation = bridge_operation_for_procedural_component(
+                instance_id,
+                {**instance, "dimensions": dimensions, "position": position, "layer": instance.get("layer") or "Furniture"},
+            )
+        operations.append(operation)
         pending_ids.append(instance_id)
 
     if not operations and not already:
@@ -207,13 +215,25 @@ def place_parsed_furniture(
     status = "success" if not skipped else "partial"
     if not placed and not already:
         status = "failed"
+    # Keep counts + a short sample; full instance lists flood the model context.
+    def _sample(rows: list[dict[str, Any]], limit: int = 5) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": row.get("id"),
+                "name": row.get("name"),
+                **({"reason": row.get("reason")} if "reason" in row else {}),
+            }
+            for row in rows[:limit]
+        ]
+
     return {
         "status": status,
         "project_path": str(design_model_path.parent),
-        "placed": placed,
-        "already_placed": already,
-        "skipped": skipped,
+        "placed": _sample(placed),
+        "already_placed": _sample(already),
+        "skipped": _sample(skipped),
         "placed_count": len(placed),
         "already_placed_count": len(already),
+        "skipped_count": len(skipped),
         "note": "家具按解析尺寸做成占位体，名称和位置来自已解析数据。墙体未改动。",
     }

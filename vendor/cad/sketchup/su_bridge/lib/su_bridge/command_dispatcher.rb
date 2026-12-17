@@ -12,7 +12,7 @@ module SuBridge
     ENTITY_MODIFYING_OPERATIONS = Set.new(%w[
       create_face create_line push_pull create_box create_wall create_group
       create_wall_with_openings
-      create_door create_window create_stairs
+      create_door create_window create_stairs boolean_operation
       move_entity rotate_entity scale_entity
       delete_entity rename_entity explode_group set_layer
       save_selected_component
@@ -21,7 +21,7 @@ module SuBridge
     TRANSACTIONAL_OPERATIONS = Set.new(%w[
       create_face create_line push_pull create_box create_wall create_group
       create_wall_with_openings
-      create_door create_window create_stairs
+      create_door create_window create_stairs boolean_operation
       delete_entity set_material apply_material apply_style
       move_entity rotate_entity scale_entity copy_entity
       place_component place_lighting save_selected_component
@@ -39,6 +39,7 @@ module SuBridge
       "create_door" => :handle_create_door,
       "create_window" => :handle_create_window,
       "create_stairs" => :handle_create_stairs,
+      "boolean_operation" => :handle_boolean_operation,
       "delete_entity" => :handle_delete_entity,
       "rename_entity" => :handle_rename_entity,
       "explode_group" => :handle_explode_group,
@@ -568,6 +569,10 @@ module SuBridge
       raise ::SuBridge::UndoManager::ValidationError, "skp_path required" unless skp_path
       raise ::SuBridge::UndoManager::ValidationError, "position required" unless position
 
+      # Parsed furniture may omit the SKP and ask for a sized box directly.
+      skp_path = skp_path.to_s
+      procedural_fallback ||= "box_component" if skp_path.empty?
+
       result = SuBridge::Entities::ComponentManager.place(
         skp_path: skp_path,
         position: position,
@@ -662,9 +667,10 @@ module SuBridge
       raise ::SuBridge::UndoManager::ValidationError, "lighting_type required" unless lighting_type
       raise ::SuBridge::UndoManager::ValidationError, "position required" unless position
 
+      raise ::SuBridge::UndoManager::ValidationError, "ceiling_height required" if lighting_type == "spotlight" && ceiling_height.nil?
       final_position = case lighting_type
                        when "spotlight"
-                         [position[0], position[1], ceiling_height || 2400]
+                         [position[0], position[1], ceiling_height]
                        when "chandelier"
                          [position[0], position[1], mount_height || 2000]
                        when "floor_lamp"
@@ -673,23 +679,63 @@ module SuBridge
                          position
                        end
 
+      dimensions = payload["dimensions"] || lighting_fallback_dimensions(lighting_type)
+      fallback_position = final_position
+      if payload.fetch("anchor", ceiling_lighting_type?(lighting_type) ? "ceiling" : "floor") == "ceiling"
+        height = dimensions.is_a?(Hash) ? dimensions["height"].to_f : 0
+        fallback_position = [final_position[0], final_position[1], final_position[2].to_f - height]
+      end
+
       result = SuBridge::Entities::ComponentManager.place(
         skp_path: "${SKETCHUP_ASSETS}/lighting/#{lighting_type}.skp",
         position: final_position,
         rotation: payload.fetch("rotation", 0),
         scale: payload.fetch("scale", 1),
-        component_id: "lighting_#{lighting_type}"
+        component_id: payload["instance_id"] || "lighting_#{lighting_type}",
+        instance_id: payload["instance_id"],
+        procedural_fallback: payload["procedural_fallback"] || "box_light",
+        dimensions: dimensions,
+        layer: payload["layer"] || "Lighting",
+        name: payload["name"] || payload["instance_id"] || lighting_type,
+        fallback_position: fallback_position
       )
+
+      spatial_delta = result[:spatial_delta]
+      unless spatial_delta
+        entity = sketchup.active_model.entities.find { |e| e.entityID.to_s == result[:entity_id] }
+        spatial_delta = SuBridge::Entities::ComponentManager.spatial_delta(entity)
+      end
 
       {
         entity_ids: [result[:entity_id]],
-        spatial_delta: SuBridge::Entities::ComponentManager.spatial_delta(
-          sketchup.active_model.entities.find { |e| e.entityID.to_s == result[:entity_id] }
-        ),
+        spatial_delta: spatial_delta,
         model_revision: 1,
         elapsed_ms: 0,
-        placement_info: { lighting_type: lighting_type, final_position: final_position },
+        placement_info: {
+          lighting_type: lighting_type,
+          final_position: result[:fallback_used] ? fallback_position : final_position,
+          fallback_used: result[:fallback_used] || false,
+          fallback_reason: result[:fallback_reason],
+          definition_name: result[:definition_name],
+        },
       }
+    end
+
+    def ceiling_lighting_type?(lighting_type)
+      %w[spotlight recessed_light ceiling_light ceiling_light_basic chandelier].include?(lighting_type.to_s)
+    end
+
+    def lighting_fallback_dimensions(lighting_type)
+      presets = {
+        "spotlight" => { "width" => 150, "depth" => 150, "height" => 100 },
+        "recessed_light" => { "width" => 150, "depth" => 150, "height" => 80 },
+        "ceiling_light" => { "width" => 300, "depth" => 300, "height" => 80 },
+        "ceiling_light_basic" => { "width" => 300, "depth" => 300, "height" => 80 },
+        "chandelier" => { "width" => 800, "depth" => 800, "height" => 600 },
+        "floor_lamp" => { "width" => 400, "depth" => 400, "height" => 1700 },
+        "table_lamp" => { "width" => 300, "depth" => 300, "height" => 450 },
+      }
+      presets[lighting_type.to_s] || { "width" => 300, "depth" => 300, "height" => 80 }
     end
 
     def handle_set_camera_view(payload)
@@ -809,6 +855,40 @@ module SuBridge
       }
     rescue => e
       raise ::SuBridge::UndoManager::ValidationError, "Capture failed: #{e.message}"
+    end
+
+    def handle_boolean_operation(payload)
+      target_id = payload["target_id"].to_s.gsub("entity_", "")
+      tool_id = payload["tool_id"].to_s.gsub("entity_", "")
+      operation = payload["operation"].to_s
+      raise ::SuBridge::UndoManager::ValidationError, "target_id and tool_id required" if target_id.empty? || tool_id.empty?
+      raise ::SuBridge::UndoManager::ValidationError, "operation must be union, difference, or intersection" unless %w[union difference intersection].include?(operation)
+
+      target, tool = find_entities_by_ids([target_id, tool_id], include_components: true)
+      raise ::SuBridge::UndoManager::ValidationError, "boolean operands must be groups or component instances" unless [target, tool].all? { |entity| entity.respond_to?(:manifold?) }
+
+      result =
+        case operation
+        when "union"
+          target.union(tool)
+        when "difference"
+          # SketchUp subtract is reversed: tool.subtract(target) means target minus tool.
+          tool.subtract(target)
+        else
+          target.intersect(tool)
+        end
+      raise ::SuBridge::UndoManager::ValidationError, "boolean operation failed" unless result
+
+      bounds = result.bounds
+      {
+        entity_ids: [result.entityID.to_s],
+        spatial_delta: {
+          min: [bounds.min.x, bounds.min.y, bounds.min.z].map { |value| (value * 25.4).round(2) },
+          max: [bounds.max.x, bounds.max.y, bounds.max.z].map { |value| (value * 25.4).round(2) },
+        },
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
     end
 
     def handle_cleanup_model(payload)
@@ -955,11 +1035,12 @@ module SuBridge
       position_x = payload["position_x"]
       position_y = payload.fetch("position_y", 0)
       width = payload.fetch("width", 900)
-      height = payload.fetch("height", 2100)
+      height = payload["height"]
       swing_direction = payload.fetch("swing_direction", "left")
 
       raise ::SuBridge::UndoManager::ValidationError, "wall_id required" unless wall_id
       raise ::SuBridge::UndoManager::ValidationError, "position_x required" unless position_x
+      raise ::SuBridge::UndoManager::ValidationError, "height required" unless height
 
       result = SuBridge::Entities::DoorBuilder.create(
         wall_id: wall_id,
@@ -983,11 +1064,13 @@ module SuBridge
       position_x = payload["position_x"]
       position_y = payload.fetch("position_y", 0)
       width = payload.fetch("width", 1200)
-      height = payload.fetch("height", 1000)
-      sill_height = payload.fetch("sill_height", 900)
+      height = payload["height"]
+      sill_height = payload["sill_height"]
 
       raise ::SuBridge::UndoManager::ValidationError, "wall_id required" unless wall_id
       raise ::SuBridge::UndoManager::ValidationError, "position_x required" unless position_x
+      raise ::SuBridge::UndoManager::ValidationError, "height required" unless height
+      raise ::SuBridge::UndoManager::ValidationError, "sill_height required" unless sill_height
 
       result = SuBridge::Entities::WindowBuilder.create(
         wall_id: wall_id,
@@ -1080,7 +1163,7 @@ module SuBridge
       limit = payload.fetch("limit", 100)
       # organize / Outliner tooling often needs nested group contents, not only top-level.
       recursive = payload.fetch("recursive", false)
-      include_components = payload.fetch("include_components", false)
+      include_components = payload.fetch("include_components", true)
 
       results = []
       walk = lambda do |entities|
@@ -1265,9 +1348,33 @@ module SuBridge
           max: [bbox.max.x.to_mm, bbox.max.y.to_mm, bbox.max.z.to_mm],
         },
       }
+      if entity.respond_to?(:material) && entity.material
+        summary[:material] = entity.material.name.to_s
+        color = entity.material.color
+        if color
+          summary[:material_color] = format("#%02X%02X%02X", color.red, color.green, color.blue)
+        end
+      end
       if entity.respond_to?(:definition) && entity.definition
         summary[:definition_name] = entity.definition.name.to_s
       end
+      attributes = {}
+      %w[
+        toolman_wall_id
+        toolman_opening_id
+        toolman_opening_type
+        toolman_floor_id
+        toolman_ceiling_id
+        toolman_space_id
+        toolman_source_id
+      ].each do |key|
+        value = SuBridge::EntityManager.toolman_attr(entity, key)
+        next if value.nil? || value.to_s.strip.empty?
+
+        attributes[key] = value.to_s
+        summary[key.to_sym] = value.to_s
+      end
+      summary[:attributes] = attributes unless attributes.empty?
       summary
     end
 

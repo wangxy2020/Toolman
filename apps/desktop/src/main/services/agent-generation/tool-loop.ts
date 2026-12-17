@@ -19,6 +19,7 @@ import { getModelGateway } from './stream-completion'
 import { streamPlainCompletion } from './stream-completion'
 import {
   compactChatMessagesForLongToolLoop,
+  replaceChatMessages,
   sanitizeChatMessagesForToolPairing,
 } from './chat-context-fit'
 import {
@@ -211,15 +212,14 @@ export async function runToolLoop(options: {
         }
 
         // Keep in-memory history provider-valid for the next round.
-        const paired = sanitizeChatMessagesForToolPairing(options.chatMessages)
-        options.chatMessages.length = 0
-        options.chatMessages.push(...paired)
+        replaceChatMessages(options.chatMessages, sanitizeChatMessagesForToolPairing(options.chatMessages))
 
         round += 1
         if (round >= 8) {
-          const compacted = compactChatMessagesForLongToolLoop(options.chatMessages, round)
-          options.chatMessages.length = 0
-          options.chatMessages.push(...compacted)
+          replaceChatMessages(
+            options.chatMessages,
+            compactChatMessagesForLongToolLoop(options.chatMessages, round),
+          )
         }
         if (round >= runtime.sessionRoundLimit) {
           hitToolRoundLimit = true

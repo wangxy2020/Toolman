@@ -14,6 +14,10 @@ describe('sketchup-playbooks', () => {
     expect(selectSketchUpPlaybookIds('确认后落模')).toContain('confirm_execute')
   })
 
+  it('keeps parse and modeling in one drawing-to-model request', () => {
+    expect(selectSketchUpPlaybookIds('工作区中有一份PLY.dwg图纸，按图纸建模。')).toEqual(['parse', 'confirm_execute'])
+  })
+
   it('selects room_shell for plain room goals', () => {
     expect(selectSketchUpPlaybookIds('建一个宽4000深5000的矩形房间')).toEqual(['room_shell'])
   })

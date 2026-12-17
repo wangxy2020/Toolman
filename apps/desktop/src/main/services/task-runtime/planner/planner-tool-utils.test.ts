@@ -50,10 +50,10 @@ describe('planner-tool-utils', () => {
 
     expect(isUnsupportedPlannerTool(su('a_tool_added_later'), task)).toBe(false)
     expect(isUnsupportedPlannerTool(su('not_served'), task)).toBe(true)
-    // The planner hint stays short: unknown extras are trimmed from it.
+    // SketchUp tasks see every served tool in the hint.
     const hint = listPlannerToolNamesForTask(task)
     expect(hint).toContain(su('get_scene_info'))
-    expect(hint).not.toContain(su('a_tool_added_later'))
+    expect(hint).toContain(su('a_tool_added_later'))
     vi.mocked(getCachedPlannerToolNames).mockReturnValue(null)
   })
 

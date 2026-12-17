@@ -66,6 +66,15 @@ module SuBridge
           "entity_id" => (group.respond_to?(:entityID) ? group.entityID : nil)
         )
         SuBridge::Entities::Naming.apply_group_name(group, naming_options, "Line")
+        identity = {}
+        %w[toolman_floor_id toolman_ceiling_id toolman_space_id toolman_source_id].each do |key|
+          value = options[key]
+          identity[key] = value.to_s if value && !value.to_s.strip.empty?
+        end
+        unless identity.empty?
+          identity["toolman_generated"] = true
+          SuBridge::EntityManager.set_toolman_attrs(group, identity)
+        end
 
         { group: group, face: face }
       end

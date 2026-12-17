@@ -242,6 +242,9 @@ def wall_height_range(wall: dict[str, Any]) -> tuple[float, float]:
 
 
 def heights_overlap(a: dict[str, Any], b: dict[str, Any], *, tol: float = 1.0) -> bool:
+    # Unknown height is not a zero-height wall. Keep the plan overlap check.
+    if not isinstance(a.get("height"), (int, float)) or not isinstance(b.get("height"), (int, float)):
+        return True
     a0, a1 = wall_height_range(a)
     b0, b1 = wall_height_range(b)
     return not (a1 <= b0 + tol or b1 <= a0 + tol)

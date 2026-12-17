@@ -160,7 +160,11 @@ function repairBrokenPendingHistory(task: AgentTask, history: TaskStepRecord[]):
 
   const adapter = resolveDomainAdapter(goal)
   if (adapter.mergeHistoryOnRetry) {
-    const continuePlan = adapter.repairPlan({ goal, summary: 'retry', steps: [] }, task)
+    // SketchUp resumes in agent-loop; never invent a planner checklist via repairPlan.
+    const continuePlan =
+      adapter.id === 'sketchup'
+        ? { goal, summary: 'retry', steps: [] }
+        : adapter.repairPlan({ goal, summary: 'retry', steps: [] }, task)
     try {
       // Pass full patched history so merge can preserve branch steps.
       const nextSteps = adapter.mergeHistoryOnRetry(task, continuePlan, patched)
@@ -257,7 +261,31 @@ export function prepareFailedTaskForRetry(task: AgentTask): AgentTask {
       (step.status === 'pending' || step.status === 'failed' || step.status === 'running'),
   )
 
-  if (adapter.mergeHistoryOnRetry && !(trunkDone && branchOpen)) {
+  if (adapter.id === 'sketchup') {
+    // Agent-loop drains pending branch steps; keep demoted history only.
+    if (adapter.mergeHistoryOnRetry) {
+      try {
+        history = adapter.mergeHistoryOnRetry(task, { goal, summary: 'continue', steps: [] }, history)
+      } catch (error) {
+        logStructured(
+          'task-runtime',
+          'warn',
+          `task continue sketchup merge failed: ${task.id} error=${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    }
+    if (trunkDone && branchOpen) {
+      history = [
+        ...history.filter((step) => resolveTaskStepLane(step) !== 'branch'),
+        ...preserveBranchStepsOnContinue(history),
+      ]
+    }
+    logStructured(
+      'task-runtime',
+      'info',
+      `task continue via agent-loop: ${task.id} pending=${history.filter((s) => s.status === 'pending').length}`,
+    )
+  } else if (adapter.mergeHistoryOnRetry && !(trunkDone && branchOpen)) {
     const continuePlan = adapter.repairPlan({ goal, summary: 'continue', steps: [] }, task)
     try {
       history = adapter.mergeHistoryOnRetry(task, continuePlan, history)
@@ -274,7 +302,6 @@ export function prepareFailedTaskForRetry(task: AgentTask): AgentTask {
       )
     }
   } else if (trunkDone && branchOpen) {
-    // Only branch work remains — do not rebuild trunk P1–P8 and wipe suggestions.
     history = [
       ...history.filter((step) => resolveTaskStepLane(step) !== 'branch'),
       ...preserveBranchStepsOnContinue(history),

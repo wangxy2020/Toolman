@@ -148,7 +148,7 @@ async def test_import_floorplan_to_model_tool_writes_project_truth(tmp_path):
         depth=3600,
     )
     data = json.loads(response.text)
-    constraints_path = project / "imports" / "import_001" / "constraints.json"
+    constraints_path = project / ".toolman" / "su" / "imports" / "import_001" / "constraints.json"
     constraints_path.write_text(
         json.dumps(
             {
@@ -368,7 +368,7 @@ async def test_import_floorplan_to_model_tool_accepts_source_reference(tmp_path)
     assert data["dynamic_runtime_skill"]["skill_name"] == (
         "import-source-chat-floorplan-001"
     )
-    assert (
+    assert not (
         project
         / ".agents"
         / "skills"
@@ -598,7 +598,7 @@ def test_cli_import_floorplan_summary_and_rescale(tmp_path, capsys):
         ]
     )
     import_output = json.loads(capsys.readouterr().out)
-    constraints_path = project / "imports" / "import_001" / "constraints.json"
+    constraints_path = project / ".toolman" / "su" / "imports" / "import_001" / "constraints.json"
     constraints_path.write_text(
         json.dumps(
             {
@@ -740,7 +740,7 @@ def test_cli_import_floorplan_can_emit_timing_summary(tmp_path, capsys):
     )
     output = capsys.readouterr().out
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )
@@ -797,7 +797,7 @@ def test_cli_staged_import_pipeline_commands(tmp_path, capsys):
             "--import-id",
             "import_001",
             "--source-interpretation",
-            str(project / "imports" / "import_001" / "extracted" / "source_interpretation.json"),
+            str(project / ".toolman" / "su" / "imports" / "import_001" / "extracted" / "source_interpretation.json"),
             "--width",
             "6200",
             "--depth",
@@ -818,7 +818,7 @@ def test_cli_staged_import_pipeline_commands(tmp_path, capsys):
     )
     record_output = json.loads(capsys.readouterr().out)
     manifest = json.loads(
-        (project / "imports" / "import_001" / "manifest.json").read_text(
+        (project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json").read_text(
             encoding="utf-8"
         )
     )

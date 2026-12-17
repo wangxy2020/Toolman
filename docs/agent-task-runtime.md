@@ -31,12 +31,15 @@
 
 **CAD MCP**：SketchUp 等 CAD 通过可选 stdio MCP 接入（默认关闭），见 [cad-mcp-modules.md](./cad-mcp-modules.md)。
 
-**SketchUp 本地优先（增量）**：
-- **Trunk（P1–P8）**：固定模板驱动，**不调用规划 LLM**；执行器只跑 MCP 工具。
-- **Branch 小改**：宏匹配（移/转/材质）优先、零规划 LLM；未命中再走 1–3 步本地微规划。
-- **反思**：有 CAD 证据（成功变异 + `get_scene_info`）时跳过反思 LLM。
-- **L2 不消耗 executor 模型**：`executorModelId` 仅作记录/兼容；真正调 LLM 的是 Planner / Reflection（Ollama 任务调用带 `think: false`）。
-- 规划/反思工具提示按 `listPlannerToolsForPhase(branch|trunk|phaseKey)` 分期裁剪；执行层仍可用已连接 MCP 全量工具。
+**双路径编排（当前实现）**：
+- **通用长任务**：`Planner → Executor → Reflection`（阶段门禁）；`executorModelId` 仅记录/兼容，Executor **不**逐步调 LLM。
+- **SketchUp 长任务**：Orchestrator 检测到 SketchUp 目标后进入 **`runTaskAgentLoop`**（tool-calling 多轮 + 阶段技能 + recipe pipeline + `evaluateCompletionGate`），**不再**走固定 P1–P8 模板规划。
+- **Branch 小改**：`prepareTaskForChatSend` 可匹配宏并写入 pending branch steps；agent-loop **会先原地执行**这些 pending 步骤，再视门槛决定是否继续 LLM 修复。
+- **完成判定**：SketchUp 以 CompletionGate / pass evidence 为准（非 Reflection LLM）；Ollama 任务调用带 `think: false`。
+- **工具面**：按 `parse | model | edit` 裁剪；parse 不暴露整屋落模工具；edit 包含 `create_box` / `create_stairs` / 矩形房间等 SKILL 快路径。
+- **阶段默认**：明确小改/原语 → `edit`；按图 → `parse`/`model`；其余模糊 SketchUp 目标默认 **`model`**（含 bash/recipe），避免误入过窄的 edit 工具面。
+- **遗留**：`plan-repair-sketchup` 中的 plan rewriter 已停用（pass-through）；DomainAdapter.repairPlan 对 SketchUp 为恒等。配方仍可复用其中的 bash/地面辅助函数。
+- **MCP 拆分**：`import_timing.py` / `import_geom2d.py` 已从 `import_pipeline.py` 抽出；`import_pipeline` 仍作 facade 再导出以保持调用方兼容。
 
 ---
 
@@ -123,7 +126,7 @@ interface TaskTokenBudget {
   maxPlannerTokens: number
   maxExecutorTokensPerStep: number
   maxReflectionTokens: number
-  maxTotalTokens: number
+  maxTotalTokens?: number
   maxSteps: number
   used: {
     planner: number
@@ -136,10 +139,12 @@ interface TaskTokenBudget {
 
 **默认预设**（`packages/shared/src/task-runtime/token-budget.ts`）：
 
-| 预设 | maxPlanner | maxExecutor/step | maxReflection | maxTotal | maxSteps |
-|------|------------|------------------|---------------|----------|----------|
-| `local` | 32_000 | 16_000 | 8_000 | 500_000 | 50 |
-| `network` | 8_000 | 4_000 | 4_000 | 120_000 | 30 |
+| 预设 | maxPlanner | maxExecutor/step | maxReflection | maxSteps |
+|------|------------|------------------|---------------|----------|
+| `local` | 8_000 | 16_000 | 4_000 | 48 |
+| `network` | 8_000 | 8_000 | 4_000 | 64 |
+
+`maxTotalTokens` 只来自智能体设置里的「任务 Token 上限」。留空则不按总量截停。SketchUp agent-loop 另有轮次/缺口不变/流水线次数上限，避免空转烧 token。
 
 选择规则：任务创建时若 `plannerModelId` / `executorModelId` 解析为 `ollama` provider → `local`，否则 `network`；用户可在任务设置覆盖为 `custom`。
 
@@ -462,14 +467,18 @@ execute pending batch → (success) → runStageGateAfterStep → reflection ver
 ### 16.1 流程
 
 ```
-pending (无 steps) → runTaskPlanner(execute:false)
-                  → runTaskExecutor(reflectAfterStep:true)
-                  → completed | failed | paused
+SketchUp goal → runTaskAgentLoop
+                  (drain pending macros → recipes/stage tools → completion gate)
+
+其它 goal   → pending (无 steps) → runTaskPlanner(execute:false)
+                                 → runTaskExecutor(reflectAfterStep:true)
+                                 → completed | failed | paused
 ```
 
 | 场景 | 行为 |
 |------|------|
-| 新建任务 | 先规划再执行 |
+| SketchUp 目标 | 直接 agent-loop（含 pending 宏执行 + CompletionGate） |
+| 新建非 SketchUp 任务 | 先规划再执行 |
 | 已有 pending tool steps | 跳过规划，直接执行（恢复/重试） |
 | `skipPlan: true` | 仅执行，不调用 Planner |
 | 暂停 / 取消 | 立即返回当前任务 |

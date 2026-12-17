@@ -249,6 +249,81 @@ describe('reflection-evidence', () => {
     if (!result.ok) expect(result.reason).toMatch(/needs_review/)
   })
 
+  it('requires modeling in the same long task when the user asked to model the drawing', async () => {
+    const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const root = mkdtempSync(join(tmpdir(), 'tm-parse-confirm-'))
+    mkdirSync(join(root, '.toolman/su'), { recursive: true })
+    writeFileSync(
+      join(root, '.toolman/su/floorplan_parse_report.md'),
+      '# 识别报告\n墙、门、窗、房间和标注已经写入，等待对照图纸复核。\n',
+    )
+    writeFileSync(
+      join(root, 'design_model.json'),
+      JSON.stringify({
+        metadata: { geometry_qa: { passed: true, status: 'passed' } },
+        walls: { wall_001: {} },
+        openings: { door_001: { type: 'door' } },
+        spaces: { space_001: {} },
+      }),
+    )
+    const history = [
+      {
+        id: 'step-1',
+        kind: 'tool' as const,
+        title: '解析',
+        status: 'completed' as const,
+        input: { toolName: 'toolman_floorplan_parse_pipeline', argsJson: '{}' },
+        output: { text: '已写入 .toolman/su/floorplan_parse_report.md' },
+        retryCount: 0,
+      },
+      {
+        id: 'step-2',
+        kind: 'tool' as const,
+        title: '复核',
+        status: 'completed' as const,
+        input: { toolName: 'mcp__sketchup-mcp-server__review_import_stages', argsJson: '{}' },
+        output: { text: '{"status":"needs_review"}' },
+        retryCount: 0,
+      },
+    ]
+    const blocked = validateTaskPassEvidence(
+      baseTask({
+        goal: '工作区中有一份PLY.dwg图纸，按图纸建模。',
+        workspaceRoot: root,
+        history,
+      }),
+    )
+    expect(blocked.ok).toBe(false)
+    if (!blocked.ok) expect(blocked.reason).toMatch(/建模步骤未成功|execute_project_model|场景/)
+
+    const ready = validateTaskPassEvidence(
+      baseTask({
+        goal: '工作区中有一份PLY.dwg图纸，按图纸建模。',
+        workspaceRoot: root,
+        history: [
+          history[0]!,
+          {
+            ...history[1]!,
+            output: { text: '{"status":"complete"}' },
+          },
+          {
+            id: 'step-3',
+            kind: 'tool',
+            title: '约束',
+            status: 'completed',
+            input: { toolName: 'mcp__sketchup-mcp-server__validate_import_source_constraints', argsJson: '{}' },
+            output: { text: '{"status":"passed","failure_count":0}' },
+            retryCount: 0,
+          },
+        ],
+      }),
+    )
+    expect(ready.ok).toBe(false)
+    if (!ready.ok) expect(ready.reason).toMatch(/建模步骤未成功|execute_project_model|场景/)
+  })
+
   it('rejects CAD modeling that only executed a coarse import shell', () => {
     const task = baseTask({
       goal: '按平面图在SU中建模，注意室内净高和门洞',
@@ -299,6 +374,46 @@ describe('reflection-evidence', () => {
     }
   })
 
+  it('reports a lost organize receipt instead of missing organize evidence', () => {
+    const task = baseTask({
+      goal: '按模型类型创建群组。',
+      history: [
+        {
+          id: 'step-0',
+          kind: 'tool',
+          title: 'get_scene_info',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: { text: '{"status":"ok","entity_counts":{"groups":3}}' },
+          retryCount: 0,
+        },
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '按类型创建群组',
+          status: 'failed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__organize_project_entities',
+            argsJson: '{}',
+          },
+          output: {
+            text: 'Error: SuBridge response was lost after sending the request; execution outcome is unknown, so the write was not retried.',
+          },
+          retryCount: 0,
+        },
+      ],
+    })
+    const result = validateTaskPassEvidence(task)
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.reason).toContain('回执丢失')
+      expect(result.reason).not.toContain('缺少 organize_project_entities')
+    }
+  })
+
   it('accepts a successful organize whose stored output was truncated', () => {
     const full = JSON.stringify(
       {
@@ -335,6 +450,64 @@ describe('reflection-evidence', () => {
       ],
     })
 
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('accepts compact organize output followed by the tool-results pointer', () => {
+    const compact =
+      '{"status":"success","organization":{"scheme":"by_category","leaf_count":83,"quality":{"ok":true,"reason":"","other_ratio":0,"total":83}},"quality":{"ok":true,"reason":"","total":83}}\n…（完整结果已写入任务 tool-results。按上面的 missing、bbox_mismatch 和门槛缺口修复，不要反复读取 design_model。）\n…（完整结果见 /tmp/task/tool-results/organize.txt）'
+    const task = baseTask({
+      goal: '按模型类型创建群组。',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '按类型创建群组',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__organize_project_entities',
+            argsJson: '{}',
+          },
+          output: { text: compact },
+          retryCount: 0,
+        },
+        {
+          id: 'step-2',
+          kind: 'tool',
+          title: 'get_scene_info',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__get_scene_info',
+            argsJson: '{}',
+          },
+          output: { text: '{"status":"ok","entity_counts":{"groups":3,"faces":0}}' },
+          retryCount: 0,
+        },
+      ],
+    })
+    expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
+  })
+
+  it('accepts truncated organize evidence that only keeps quality.total', () => {
+    const truncated =
+      '{"status":"success","organization":{"quality":{"ok":true,"total":2173},"tree":{"01_结构":{},"02_门窗":{}}}\n…（已截断，原文 9000 字；完整结果见任务日志）'
+    const task = baseTask({
+      goal: '按模型类型创建群组。',
+      history: [
+        {
+          id: 'step-1',
+          kind: 'tool',
+          title: '按类型创建群组',
+          status: 'completed',
+          input: {
+            toolName: 'mcp__sketchup-mcp-server__organize_project_entities',
+            argsJson: '{}',
+          },
+          output: { text: truncated },
+          retryCount: 0,
+        },
+      ],
+    })
     expect(validateTaskPassEvidence(task)).toEqual({ ok: true })
   })
 

@@ -482,7 +482,7 @@ def walls_from_interpretation_document(document: dict[str, Any]) -> dict[str, An
         wall_id = str(wall.get("wall_id") or wall.get("id") or f"{import_id}_wall_{index + 1:03d}")
         payload = {
             "path": wall["path"],
-            "height": float(wall.get("height") or 2500),
+            "height": float(wall["height"]) if isinstance(wall.get("height"), (int, float)) else None,
             "thickness": float(wall.get("thickness") or 120),
             "alignment": wall.get("alignment") or "center",
             "layer": "Walls",
@@ -501,10 +501,12 @@ def walls_from_interpretation_document(document: dict[str, Any]) -> dict[str, An
 
 
 def _source_interpretation_candidates(project_root: Path) -> list[Path]:
-    candidates = [project_root / "scripts" / "su_phases" / "source_interpretation.json"]
-    imports_dir = project_root / "imports"
-    if imports_dir.is_dir():
-        candidates.extend(sorted(imports_dir.glob("*/extracted/source_interpretation.json")))
+    from mcp_server.resources.project_files import imports_path, legacy_imports_path, work_file
+
+    candidates = [work_file(project_root, "source_interpretation.json")]
+    for imports_dir in (imports_path(project_root), legacy_imports_path(project_root)):
+        if imports_dir.is_dir():
+            candidates.extend(sorted(imports_dir.glob("*/extracted/source_interpretation.json")))
     return candidates
 
 
@@ -535,7 +537,7 @@ def openings_from_interpretation_document(document: dict[str, Any]) -> dict[str,
             "host_wall": str(host),
             "offset": float(opening.get("offset") or 0),
             "width": float(opening.get("width") or 900),
-            "height": float(opening.get("height") or 2100),
+            "height": float(opening["height"]) if isinstance(opening.get("height"), (int, float)) else None,
             "sill_height": float(opening.get("sill_height") or 0),
             "source": {
                 "kind": "source_interpretation",
@@ -613,13 +615,13 @@ def prefer_richer_import_walls(project_root: Path, walls: dict[str, Any]) -> dic
         # substitute any sidecar interpretation; the model itself remains the
         # only explicit input until an active generation is selected.
         return walls
-    current_handoff = project_root / "scripts" / "su_phases" / "source_interpretation.json"
+    from mcp_server.resources.project_files import import_session_path, work_file
+
+    current_handoff = work_file(project_root, "source_interpretation.json")
     if active_import_ids:
         active_import_id = next(iter(active_import_ids))
         active_import_handoff = (
-            project_root
-            / "imports"
-            / active_import_id
+            import_session_path(project_root, active_import_id)
             / "extracted"
             / "source_interpretation.json"
         )
@@ -705,6 +707,11 @@ def prefer_richer_import_openings(
         merged = dict(current)
         merged.update(best)
         return merged
+    # Design-model hosts that already sit on current walls stay authoritative.
+    # Generation may have repaired a wrong source host; the raw interpretation
+    # must not write that host back during execute.
+    if hosted_current > 0:
+        return current
     # Hosts were culled with wall ids — reattach SI openings onto nearest survivors.
     if best_raw:
         si_walls: dict[str, Any] = {}
@@ -840,6 +847,150 @@ def _path_length(path: Any) -> float:
     return total
 
 
+def extend_hosts_to_fit_openings(
+    walls: dict[str, Any],
+    openings: dict[str, Any] | None = None,
+    *,
+    max_extend_mm: float = 200.0,
+    tolerance: float = 1.0,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Grow a host just enough that a source opening still fits after corner trim.
+
+    Butt alignment can pull a wall end through a door or window that starts at
+    that end. Clipping the opening then loses the drawing width.
+    """
+    openings = openings if isinstance(openings, dict) else {}
+    if not isinstance(walls, dict):
+        return walls, openings
+    start_extend: dict[str, float] = {}
+    end_extend: dict[str, float] = {}
+    for opening in openings.values():
+        if not isinstance(opening, dict):
+            continue
+        host = str(opening.get("host_wall") or "")
+        wall = walls.get(host)
+        ends = _endpoints(wall.get("path")) if isinstance(wall, dict) else None
+        if ends is None:
+            continue
+        length = _length(*ends)
+        try:
+            offset = float(opening.get("offset") or 0.0)
+            width = float(opening.get("width") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if width <= 0 or length <= tolerance:
+            continue
+        if offset < -tolerance:
+            start_extend[host] = max(start_extend.get(host, 0.0), -offset)
+        overflow = offset + width - length
+        if overflow > tolerance:
+            end_extend[host] = max(end_extend.get(host, 0.0), overflow)
+    if not start_extend and not end_extend:
+        return walls, openings
+
+    next_walls = dict(walls)
+    start_shift: dict[str, float] = {}
+    for wall_id, wall in walls.items():
+        if not isinstance(wall, dict):
+            continue
+        grow_start = min(max_extend_mm, start_extend.get(wall_id, 0.0))
+        grow_end = min(max_extend_mm, end_extend.get(wall_id, 0.0))
+        if grow_start <= tolerance and grow_end <= tolerance:
+            continue
+        ends = _endpoints(wall.get("path"))
+        if ends is None:
+            continue
+        (x0, y0), (x1, y1) = ends
+        length = _length((x0, y0), (x1, y1))
+        if length <= tolerance:
+            continue
+        ux, uy = (x1 - x0) / length, (y1 - y0) / length
+        path = [list(point) if isinstance(point, (list, tuple)) else point for point in wall.get("path") or []]
+        if len(path) < 2:
+            continue
+        if grow_start > tolerance:
+            path[0] = [x0 - ux * grow_start, y0 - uy * grow_start, path[0][2] if len(path[0]) > 2 else 0.0]
+            start_shift[wall_id] = grow_start
+        if grow_end > tolerance:
+            path[-1] = [x1 + ux * grow_end, y1 + uy * grow_end, path[-1][2] if len(path[-1]) > 2 else 0.0]
+        updated = dict(wall)
+        updated["path"] = path
+        held = []
+        if grow_start > tolerance:
+            held.append("start")
+        if grow_end > tolerance:
+            held.append("end")
+        source = dict(updated["source"]) if isinstance(updated.get("source"), dict) else {}
+        previous = source.get("opening_fit_ends") if isinstance(source.get("opening_fit_ends"), list) else []
+        source["opening_fit_ends"] = list(dict.fromkeys([*previous, *held]))
+        updated["source"] = source
+        updated["opening_fit_ends"] = source["opening_fit_ends"]
+        next_walls[wall_id] = updated
+
+    next_openings = {}
+    for opening_id, opening in openings.items():
+        if not isinstance(opening, dict):
+            next_openings[opening_id] = opening
+            continue
+        shift = start_shift.get(str(opening.get("host_wall") or ""), 0.0)
+        if shift <= tolerance:
+            next_openings[opening_id] = opening
+            continue
+        moved = dict(opening)
+        moved["offset"] = round(float(opening.get("offset") or 0.0) + shift, 1)
+        next_openings[opening_id] = moved
+    return next_walls, next_openings
+
+
+def absorb_short_opening_piers(
+    walls: dict[str, Any],
+    openings: dict[str, Any] | None = None,
+    *,
+    min_pier_mm: float = 20.0,
+) -> dict[str, Any]:
+    """Widen an opening through a leftover sliver shorter than 20mm.
+
+    A 10mm pier cannot be built. A 40mm return beside a door is a real wall
+    piece, and widening the door to consume it changes the drawing width.
+    """
+    openings = openings if isinstance(openings, dict) else {}
+    if not isinstance(walls, dict):
+        return openings
+    by_host: dict[str, list[str]] = {}
+    for opening_id, opening in openings.items():
+        if isinstance(opening, dict) and opening.get("host_wall") in walls:
+            by_host.setdefault(str(opening.get("host_wall")), []).append(opening_id)
+    resolved = dict(openings)
+    for host, opening_ids in by_host.items():
+        length = _path_length(walls[host].get("path"))
+        ordered = sorted(
+            opening_ids,
+            key=lambda opening_id: float(resolved[opening_id].get("offset") or 0.0),
+        )
+        for index, opening_id in enumerate(ordered):
+            opening = dict(resolved[opening_id])
+            try:
+                offset = float(opening.get("offset") or 0.0)
+                width = float(opening.get("width") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if index == 0 and 0.0 < offset < min_pier_mm:
+                width += offset
+                offset = 0.0
+            end = offset + width
+            next_start = length
+            if index + 1 < len(ordered):
+                next_start = float(resolved[ordered[index + 1]].get("offset") or length)
+            gap = next_start - end
+            if 0.0 < gap < min_pier_mm:
+                width += gap
+            if offset != float(opening.get("offset") or 0.0) or width != float(opening.get("width") or 0.0):
+                opening["offset"] = round(offset, 1)
+                opening["width"] = round(width, 1)
+                resolved[opening_id] = opening
+    return resolved
+
+
 def resolve_hosted_opening_overlaps(
     openings: dict[str, Any],
     walls: dict[str, Any],
@@ -940,6 +1091,7 @@ def resolve_hosted_opening_overlaps(
 def normalize_imported_wall_layout(
     walls: dict[str, Any],
     openings: dict[str, Any] | None = None,
+    rebase_out: dict[str, float] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Keep one imported plan copy and place it at the local origin.
 
@@ -947,6 +1099,9 @@ def normalize_imported_wall_layout(
     a multi-copy sheet, so the input is returned as-is.
     """
     openings = openings or {}
+    if rebase_out is not None:
+        rebase_out["origin_x"] = 0.0
+        rebase_out["origin_y"] = 0.0
     imported_ids = [wall_id for wall_id, wall in walls.items() if isinstance(wall, dict) and _is_import_wall(wall)]
     if len(imported_ids) < 4:
         return walls, openings
@@ -988,6 +1143,9 @@ def normalize_imported_wall_layout(
     rebase = min_x > _REBASE_MARGIN_MM or min_y > _REBASE_MARGIN_MM or min_x < -_REBASE_MARGIN_MM or min_y < -_REBASE_MARGIN_MM
     origin_x = min_x if rebase else 0.0
     origin_y = min_y if rebase else 0.0
+    if rebase_out is not None:
+        rebase_out["origin_x"] = float(origin_x)
+        rebase_out["origin_y"] = float(origin_y)
 
     kept: dict[str, Any] = {}
     dropped_to_kept: dict[str, str] = {}
@@ -1009,6 +1167,8 @@ def normalize_imported_wall_layout(
     normalized.update(kept)
     # Orthogonal L/T: short edge butts long face; diagonals unchanged.
     normalized = align_orthogonal_wall_butts_stable(normalized)
+    before_corners = normalized
+    normalized = close_orthogonal_l_corners(normalized)
 
     next_openings: dict[str, Any] = {}
     orphan_openings: dict[str, Any] = {}
@@ -1070,6 +1230,7 @@ def normalize_imported_wall_layout(
                 next_openings[opening_id] = opening
 
     normalized, next_openings = drop_thickness_spanning_stubs(normalized, next_openings)
+    next_openings = shift_openings_for_moved_wall_starts(before_corners, normalized, next_openings)
     return normalized, next_openings
 
 
@@ -1227,22 +1388,34 @@ def dedupe_parallel_wall_solids(
             depth = overlap_depth_mm(poly_a, poly_b)
             if depth <= min_depth_mm:
                 continue
-            keep_left = (
-                _layer_preference(left["wall"]),
-                left["thickness"],
-                left["length"],
-                left["wall_id"],
-            ) >= (
-                _layer_preference(right["wall"]),
-                right["thickness"],
-                right["length"],
-                right["wall_id"],
-            )
-            loser = right if keep_left else left
-            winner = left if keep_left else right
+            shorter, longer = (left, right) if left["length"] <= right["length"] else (right, left)
+            shorter_covered = overlap >= 0.8 * shorter["length"]
+            both_covered = overlap >= 0.8 * left["length"] and overlap >= 0.8 * right["length"]
+            # A short parallel solid sitting on part of a long wall is not the
+            # same wall. Dropping the long wall opens the shell; drop the short
+            # one only when it mostly lies on the long wall.
+            if shorter_covered and longer["length"] >= 1.5 * shorter["length"]:
+                loser = shorter
+                winner = longer
+            elif both_covered:
+                keep_left = (
+                    _layer_preference(left["wall"]),
+                    left["thickness"],
+                    left["length"],
+                    left["wall_id"],
+                ) >= (
+                    _layer_preference(right["wall"]),
+                    right["thickness"],
+                    right["length"],
+                    right["wall_id"],
+                )
+                loser = right if keep_left else left
+                winner = left if keep_left else right
+            else:
+                continue
             drop_ids.add(loser["wall_id"])
             drop_host[loser["wall_id"]] = winner["wall_id"]
-            if not keep_left:
+            if loser is left:
                 break
 
     if not drop_ids:
@@ -1267,6 +1440,34 @@ def dedupe_parallel_wall_solids(
             continue
         else:
             next_openings[opening_id] = opening
+    return kept, next_openings
+
+
+def drop_degenerate_walls(
+    walls: dict[str, Any],
+    openings: dict[str, Any] | None = None,
+    *,
+    min_length_mm: float = 50.0,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Drop walls that collapsed to a point. SketchUp cannot build them, and verify then fails."""
+    openings = openings if isinstance(openings, dict) else {}
+    if not isinstance(walls, dict):
+        return walls, openings
+    kept: dict[str, Any] = {}
+    dropped: set[str] = set()
+    for wall_id, wall in walls.items():
+        ends = _endpoints(wall.get("path")) if isinstance(wall, dict) else None
+        if ends is None or _length(*ends) < min_length_mm:
+            dropped.add(wall_id)
+            continue
+        kept[wall_id] = wall
+    if not dropped:
+        return walls, openings
+    next_openings = {
+        opening_id: opening
+        for opening_id, opening in openings.items()
+        if not (isinstance(opening, dict) and str(opening.get("host_wall") or "") in dropped)
+    }
     return kept, next_openings
 
 
@@ -1791,6 +1992,231 @@ def shift_openings_for_moved_wall_starts(
     return shifted
 
 
+def _line_intersection(
+    a0: tuple[float, float],
+    a1: tuple[float, float],
+    b0: tuple[float, float],
+    b1: tuple[float, float],
+) -> tuple[float, float] | None:
+    ax, ay = a1[0] - a0[0], a1[1] - a0[1]
+    bx, by = b1[0] - b0[0], b1[1] - b0[1]
+    cross = ax * by - ay * bx
+    if abs(cross) <= 1e-9:
+        return None
+    t = ((b0[0] - a0[0]) * by - (b0[1] - a0[1]) * bx) / cross
+    return (a0[0] + ax * t, a0[1] + ay * t)
+
+
+def _face_offset_along(wall: dict[str, Any], direction: tuple[float, float]) -> float:
+    """Distance from the wall centerline to the face on the given side."""
+    from mcp_server.tools.wall_solid_geometry import wall_offsets
+
+    ends = _endpoints(wall.get("path"))
+    if ends is None:
+        return 0.0
+    length = _length(*ends)
+    if length <= 1e-9:
+        return 0.0
+    ux = (ends[1][0] - ends[0][0]) / length
+    uy = (ends[1][1] - ends[0][1]) / length
+    left, right = wall_offsets(float(wall.get("thickness") or 0), wall.get("alignment"))
+    # Left-hand normal. Positive side of `direction` uses the left face.
+    if direction[0] * (-uy) + direction[1] * ux >= 0:
+        return left
+    return right
+
+
+def _has_collinear_continuation(
+    record: dict[str, Any],
+    end_point: tuple[float, float],
+    records: list[dict[str, Any]],
+    gap_mm: float = 80.0,
+) -> bool:
+    for other in records:
+        if other["wall_id"] == record["wall_id"]:
+            continue
+        angle = _angle_between_dirs(record["direction"], other["direction"])
+        if min(angle, math.pi - angle) > _BUTT_PARALLEL_RAD:
+            continue
+        if min(
+            math.hypot(other["start"][0] - end_point[0], other["start"][1] - end_point[1]),
+            math.hypot(other["end"][0] - end_point[0], other["end"][1] - end_point[1]),
+        ) <= gap_mm:
+            return True
+    return False
+
+
+def close_orthogonal_l_corners(walls: dict[str, Any]) -> dict[str, Any]:
+    """Extend the through wall to the far face of an L-corner partner.
+
+    Butt alignment stops the branch on the through wall's side face and leaves
+    the through wall ending on the partner centerline. The outer corner is then
+    a square gap about half of each thickness. Extending only the through wall
+    fills that corner and meets the branch along its end, without overlapping.
+    """
+    if not isinstance(walls, dict) or len(walls) < 2:
+        return walls
+
+    records = []
+    for wall_id, wall in walls.items():
+        if not isinstance(wall, dict):
+            continue
+        record = _wall_segment_record(wall_id, wall)
+        if record is not None:
+            records.append(record)
+    if len(records) < 2:
+        return walls
+
+    # wall_id -> {"start"|"end": (x, y)} farthest required endpoint.
+    targets: dict[str, dict[str, tuple[float, float]]] = {}
+    retracts: dict[str, dict[str, tuple[float, float]]] = {}
+
+    for i in range(len(records)):
+        for j in range(i + 1, len(records)):
+            a = records[i]
+            b = records[j]
+            angle = _angle_between_dirs(a["direction"], b["direction"])
+            acute = min(angle, math.pi - angle)
+            if acute <= _BUTT_PARALLEL_RAD:
+                continue
+            if abs(angle - math.pi / 2) > _BUTT_PERP_RAD:
+                continue
+            hit = _line_intersection(a["start"], a["end"], b["start"], b["end"])
+            if hit is None:
+                continue
+            reach = max(a["thickness"], b["thickness"], 120.0) + 80.0
+            a_end = min(
+                (("start", a["start"]), ("end", a["end"])),
+                key=lambda item: math.hypot(item[1][0] - hit[0], item[1][1] - hit[1]),
+            )
+            b_end = min(
+                (("start", b["start"]), ("end", b["end"])),
+                key=lambda item: math.hypot(item[1][0] - hit[0], item[1][1] - hit[1]),
+            )
+            if math.hypot(a_end[1][0] - hit[0], a_end[1][1] - hit[1]) > reach:
+                continue
+            if math.hypot(b_end[1][0] - hit[0], b_end[1][1] - hit[1]) > reach:
+                continue
+            # T joint: the through wall continues past the meeting point.
+            a_other = a["end"] if a_end[0] == "start" else a["start"]
+            b_other = b["end"] if b_end[0] == "start" else b["start"]
+            if math.hypot(a_other[0] - hit[0], a_other[1] - hit[1]) <= reach:
+                continue
+            if math.hypot(b_other[0] - hit[0], b_other[1] - hit[1]) <= reach:
+                continue
+
+            through = _prefer_long_wall(a, b)
+            partner = b if through is a else a
+            through_end = a_end[1] if through is a else b_end[1]
+            partner_end = b_end[1] if through is a else a_end[1]
+            # A collinear neighbor means this end is not a free corner. The
+            # crossing wall closes the joint instead, so the two collinear
+            # pieces do not both grow through each other.
+            # After the first close the collinear ends sit on opposite faces,
+            # so their gap is the crossing wall thickness and can exceed 80mm.
+            continuation_gap = max(
+                80.0,
+                float(through["thickness"]) + 20.0,
+                float(partner["thickness"]) + 20.0,
+            )
+            switched = False
+            if _has_collinear_continuation(
+                through, through_end, records, gap_mm=continuation_gap
+            ):
+                if _has_collinear_continuation(
+                    partner, partner_end, records, gap_mm=continuation_gap
+                ):
+                    continue
+                through, partner = partner, through
+                switched = True
+            end_key = a_end[0] if through is a else b_end[0]
+            end_point = a_end[1] if through is a else b_end[1]
+            other = a_other if through is a else b_other
+            outward_len = math.hypot(end_point[0] - other[0], end_point[1] - other[1])
+            if outward_len <= 1e-9:
+                continue
+            outward = ((end_point[0] - other[0]) / outward_len, (end_point[1] - other[1]) / outward_len)
+            far = _face_offset_along(partner["wall"], outward)
+            if far <= 1.0:
+                continue
+            target = (hit[0] + outward[0] * far, hit[1] + outward[1] * far)
+            current = (end_point[0] - hit[0]) * outward[0] + (end_point[1] - hit[1]) * outward[1]
+            if current >= far - 5.0:
+                continue
+            if far - current > reach:
+                continue
+            previous = targets.get(through["wall_id"], {}).get(end_key)
+            if previous is not None:
+                previous_reach = (previous[0] - hit[0]) * outward[0] + (previous[1] - hit[1]) * outward[1]
+                target_reach = (target[0] - hit[0]) * outward[0] + (target[1] - hit[1]) * outward[1]
+                if previous_reach >= target_reach:
+                    continue
+            targets.setdefault(through["wall_id"], {})[end_key] = target
+            if switched:
+                for piece in records:
+                    if piece["wall_id"] == through["wall_id"]:
+                        continue
+                    angle = _angle_between_dirs(partner["direction"], piece["direction"])
+                    if min(angle, math.pi - angle) > _BUTT_PARALLEL_RAD:
+                        continue
+                    for piece_key, piece_point in (("start", piece["start"]), ("end", piece["end"])):
+                        if math.hypot(piece_point[0] - hit[0], piece_point[1] - hit[1]) > 80.0:
+                            continue
+                        piece_other = piece["end"] if piece_key == "start" else piece["start"]
+                        piece_len = math.hypot(piece_point[0] - piece_other[0], piece_point[1] - piece_other[1])
+                        if piece_len <= 1e-9:
+                            continue
+                        piece_out = (
+                            (piece_point[0] - piece_other[0]) / piece_len,
+                            (piece_point[1] - piece_other[1]) / piece_len,
+                        )
+                        near = _face_offset_along(through["wall"], (-piece_out[0], -piece_out[1]))
+                        retracts.setdefault(piece["wall_id"], {})[piece_key] = (
+                            hit[0] - piece_out[0] * near,
+                            hit[1] - piece_out[1] * near,
+                        )
+
+    if not targets and not retracts:
+        return walls
+
+    closed: dict[str, Any] = {}
+    for wall_id, wall in walls.items():
+        ends_needed = targets.get(wall_id) or {}
+        ends_retracted = retracts.get(wall_id) or {}
+        if (not ends_needed and not ends_retracted) or not isinstance(wall, dict):
+            closed[wall_id] = wall
+            continue
+        ends = _endpoints(wall.get("path"))
+        if ends is None:
+            closed[wall_id] = wall
+            continue
+        start, end = ends
+        if "start" in ends_needed:
+            start = ends_needed["start"]
+        if "end" in ends_needed:
+            end = ends_needed["end"]
+        if "start" in ends_retracted:
+            start = ends_retracted["start"]
+        if "end" in ends_retracted:
+            end = ends_retracted["end"]
+        z0 = float(wall["path"][0][2]) if len(wall["path"][0]) > 2 else 0.0
+        z1 = float(wall["path"][-1][2]) if len(wall["path"][-1]) > 2 else z0
+        updated = dict(wall)
+        updated["path"] = [
+            [round(start[0], 1), round(start[1], 1), z0],
+            [round(end[0], 1), round(end[1], 1), z1],
+        ]
+        source = updated.get("source")
+        if isinstance(source, dict):
+            source = dict(source)
+            source["corner_closed"] = True
+            updated["source"] = source
+        else:
+            updated["corner_closed"] = True
+        closed[wall_id] = updated
+    return closed
+
+
 def align_orthogonal_wall_butts_stable(
     walls: dict[str, Any],
     *,
@@ -1933,13 +2359,13 @@ def fit_import_spaces_to_walls(
         if wall_span_x <= 0 or wall_span_y <= 0 or span_x < wall_span_x * 1.8:
             fitted[space_id] = space
             continue
-        height = float(high[2]) if len(high) > 2 else 2500.0
+        height = float(high[2]) if len(high) > 2 and isinstance(high[2], (int, float)) else None
         updated = dict(space)
         updated["bounds"] = {
             "min": [min_x, min_y, 0],
             "max": [max_x, max_y, height],
         }
-        updated["center"] = [(min_x + max_x) / 2, (min_y + max_y) / 2, height / 2]
+        updated["center"] = [(min_x + max_x) / 2, (min_y + max_y) / 2, None if height is None else height / 2]
         updated["footprint"] = [
             [min_x, min_y, 0.0],
             [max_x, min_y, 0.0],

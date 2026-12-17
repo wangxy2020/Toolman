@@ -431,10 +431,10 @@ def build_bridge_operations(
 
 
 def plan_bathroom_project(
+    ceiling_height: float,
     project_name: str = "bathroom_mvp",
     width: float = 2000,
     depth: float = 1800,
-    ceiling_height: float = 2400,
     rules: dict[str, Any] | None = None,
     component_library: dict[str, Any] | None = None,
 ) -> dict[str, Any]:

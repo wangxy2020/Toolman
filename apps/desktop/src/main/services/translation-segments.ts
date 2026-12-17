@@ -40,36 +40,19 @@ function extractLeadingTableUnit(text: string): { unit: string; rest: string } |
   return null
 }
 
-export function splitTranslationSegments(text: string): string[] {
-  const normalized = text.replace(/\r\n/g, '\n').trim()
-  if (!normalized) return []
+const PIPE_TABLE_LINE_RE = /^\s*\|.+\|\s*$/m
 
-  // One request for short inputs — avoids N serial LLM calls for word lists.
-  if (normalized.length <= MAX_SEGMENT_CHARS) {
-    return [normalized]
-  }
+/** Offset of the next HTML or GFM pipe table, or -1 when the remainder is prose. */
+function findNextTableOffset(text: string): number {
+  const htmlAt = text.search(/<table\b/i)
+  const pipeMatch = PIPE_TABLE_LINE_RE.exec(text)
+  const pipeAt = pipeMatch?.index ?? -1
+  if (htmlAt < 0) return pipeAt
+  if (pipeAt < 0) return htmlAt
+  return Math.min(htmlAt, pipeAt)
+}
 
-  // Prefer whole tables as units, but bisect oversized ones so output maxTokens
-  // cannot truncate a single huge Contract Data grid mid-response.
-  if (/<table\b/i.test(normalized) || /^\s*\|.+\|\s*$/m.test(normalized)) {
-    const segments: string[] = []
-    let rest = normalized
-    while (rest) {
-      const tableUnit = extractLeadingTableUnit(rest)
-      if (tableUnit) {
-        segments.push(...splitOversizedTableUnit(tableUnit.unit))
-        rest = tableUnit.rest
-        continue
-      }
-      const nextTableAt = rest.search(/<table\b/i)
-      const prose = nextTableAt >= 0 ? rest.slice(0, nextTableAt).trim() : rest
-      if (prose) segments.push(...splitTranslationSegments(prose))
-      rest = nextTableAt >= 0 ? rest.slice(nextTableAt).trim() : ''
-      if (nextTableAt < 0) break
-    }
-    return segments.filter(Boolean)
-  }
-
+function splitProseSegments(normalized: string): string[] {
   const paragraphs = normalized
     .split(/\n\s*\n+/)
     .map((part) => part.trim())
@@ -103,6 +86,48 @@ export function splitTranslationSegments(text: string): string[] {
 
   if (current) segments.push(current)
   return segments
+}
+
+export function splitTranslationSegments(text: string): string[] {
+  const normalized = text.replace(/\r\n/g, '\n').trim()
+  if (!normalized) return []
+
+  // One request for short inputs — avoids N serial LLM calls for word lists.
+  if (normalized.length <= MAX_SEGMENT_CHARS) {
+    return [normalized]
+  }
+
+  // Prefer whole tables as units, but bisect oversized ones so output maxTokens
+  // cannot truncate a single huge Contract Data grid mid-response.
+  if (/<table\b/i.test(normalized) || PIPE_TABLE_LINE_RE.test(normalized)) {
+    const segments: string[] = []
+    let rest = normalized
+    while (rest) {
+      const tableUnit = extractLeadingTableUnit(rest)
+      if (tableUnit) {
+        segments.push(...splitOversizedTableUnit(tableUnit.unit))
+        rest = tableUnit.rest
+        continue
+      }
+      // Peel leading prose, then continue at the HTML or pipe table.
+      const nextTableAt = findNextTableOffset(rest)
+      if (nextTableAt <= 0) {
+        segments.push(...splitProseSegments(rest))
+        break
+      }
+      const prose = rest.slice(0, nextTableAt).trim()
+      if (prose) segments.push(...splitTranslationSegments(prose))
+      const nextRest = rest.slice(nextTableAt).trim()
+      if (!nextRest || nextRest.length >= rest.length) {
+        segments.push(...splitProseSegments(rest))
+        break
+      }
+      rest = nextRest
+    }
+    return segments.filter(Boolean)
+  }
+
+  return splitProseSegments(normalized)
 }
 
 export function splitLongParagraph(paragraph: string, maxChars: number): string[] {

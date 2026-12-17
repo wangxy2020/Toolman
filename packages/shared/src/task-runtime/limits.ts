@@ -7,9 +7,9 @@ export const TASK_MAX_RETRY_COUNT = 3
 export const TASK_RETRY_DELAY_MS = 400
 
 export function isTaskBudgetExhausted(budget: TaskTokenBudget): boolean {
-  // Local models are not token-capped; parse and review continue until the result is confirmable.
-  if (budget.preset === 'local') return false
-  return budget.used.total >= budget.maxTotalTokens
+  const limit = budget.maxTotalTokens
+  if (typeof limit !== 'number' || limit <= 0) return false
+  return budget.used.total >= limit
 }
 
 export function isTaskRetryLimitReached(retryCount: number): boolean {

@@ -39,7 +39,7 @@ def query_entities(
     name_contains: str | None = None,
     limit: int = 100,
     recursive: bool = True,
-    include_components: bool = False,
+    include_components: bool = True,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "limit": limit,

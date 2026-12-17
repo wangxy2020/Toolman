@@ -66,6 +66,26 @@ def _face_room_with_south_door() -> list:
     ]
 
 
+def test_crossed_fixture_box_is_not_paired_into_walls():
+    walls = [
+        {"wall_id": "south", "path": [[0, 0, 0], [600, 0, 0]], "thickness": 50.0},
+        {"wall_id": "north", "path": [[0, 400, 0], [600, 400, 0]], "thickness": 50.0},
+        {"wall_id": "west", "path": [[0, 0, 0], [0, 400, 0]], "thickness": 50.0},
+        {"wall_id": "east", "path": [[600, 0, 0], [600, 400, 0]], "thickness": 50.0},
+        {"wall_id": "diag_a", "path": [[0, 0, 0], [600, 400, 0]], "thickness": 50.0},
+        {"wall_id": "diag_b", "path": [[0, 400, 0], [600, 0, 0]], "thickness": 50.0},
+        {"wall_id": "real_a", "path": [[0, 800, 0], [3000, 800, 0]], "thickness": 200.0},
+        {"wall_id": "real_b", "path": [[0, 1000, 0], [3000, 1000, 0]], "thickness": 200.0},
+    ]
+    kept, dropped = mod.drop_crossed_fixture_outlines(walls)
+    assert dropped == 6
+    assert {wall["wall_id"] for wall in kept} == {"real_a", "real_b"}
+    paired, report = mod.pair_wall_faces(walls)
+    assert report["dropped_fixture_outline_count"] == 6
+    assert len(paired) == 1
+    assert paired[0]["thickness"] == 200.0
+
+
 def test_double_line_faces_become_one_wall_with_drawn_thickness():
     walls, report = mod.pair_wall_faces(_face_room_with_south_door())
 
@@ -118,7 +138,48 @@ def test_window_symbols_host_with_marked_heights_and_bay_bridges_the_gap():
     marked, bay = by_offset
     assert (marked["sill_height"], marked["height"], marked["needs_confirmation"]) == (830.0, 1320.0, False)
     assert bay["bay_window"] is True
-    assert bay["height_source"] == "default_assumed" and bay["needs_confirmation"] is True
+    assert bay["height"] is None and bay["height_source"] == "unknown" and bay["needs_confirmation"] is True
+
+
+def test_join_extends_past_a_thickness_cap_to_the_crossing_wall():
+    walls = [
+        {"wall_id": "host", "path": [[3490.0, 1290.0, 0.0], [3490.0, 5060.0, 0.0]], "thickness": 200.0},
+        {"wall_id": "cross", "path": [[2800.0, 5160.0, 0.0], [6360.0, 5160.0, 0.0]], "thickness": 120.0},
+        {"wall_id": "cap", "path": [[3590.0, 5060.0, 0.0], [3390.0, 5060.0, 0.0]], "thickness": 120.0},
+    ]
+    mod.join_wall_ends_to_crossing_walls(walls)
+    host = next(wall for wall in walls if wall["wall_id"] == "host")
+    cap = next(wall for wall in walls if wall["wall_id"] == "cap")
+    assert host["path"][-1][1] == 5160.0
+    assert cap["path"][0][:2] == [3590.0, 5060.0]
+    assert cap["path"][-1][:2] == [3390.0, 5060.0]
+
+
+def test_opening_offset_follows_the_host_after_the_wall_moves():
+    walls = [{"wall_id": "wall_005", "path": [[1400.0, 4185.0, 0.0], [2740.0, 4185.0, 0.0]], "thickness": 50.0}]
+    openings = [{"host_wall": "wall_005", "offset": 720.0, "width": 760.0, "center": [2330.0, 4210.0, 0.0]}]
+    mod.refresh_hosted_opening_offsets(walls, openings)
+    assert openings[0]["offset"] == 550.0
+
+
+def test_door_leaf_on_the_window_layer_is_not_a_window_span():
+    swings = [{"hinge": [3490.0, 5060.0], "radius": 850.0}]
+    windows = [
+        {"path": [[3490.0, 5060.0, 0.0], [4340.0, 5060.0, 0.0]]},
+        {"path": [[4170.0, 710.0, 0.0], [5660.0, 710.0, 0.0]]},
+    ]
+    kept = mod.drop_door_leaf_window_spans(windows, swings, [])
+    assert [item["path"][0][0] for item in kept] == [4170.0]
+
+
+def test_window_on_the_same_span_as_a_door_is_dropped():
+    doors = [{"type": "door", "host_wall": "wall_021", "offset": 3130.0, "width": 850.0}]
+    windows = [
+        {"type": "window", "opening_id": "window_009", "host_wall": "wall_021", "offset": 3130.0, "width": 850.0},
+        {"type": "window", "opening_id": "window_001", "host_wall": "wall_028", "offset": 0.0, "width": 900.0},
+    ]
+    kept = mod.drop_windows_covered_by_doors(windows, doors)
+    assert [item["opening_id"] for item in kept] == ["window_001"]
 
 
 def test_sheet_copy_registration_finds_the_exact_offset():
@@ -166,7 +227,7 @@ def test_door_heights_use_nearest_mark_then_a_drawing_wide_value():
     assert lone[0]["height"] == 1890.0
     unmarked = [{"type": "door", "center": [0.0, 0.0, 0.0]}]
     mod.assign_door_heights(unmarked, [])
-    assert (unmarked[0]["height"], unmarked[0]["height_source"]) == (2100.0, "default_assumed")
+    assert (unmarked[0]["height"], unmarked[0]["height_source"]) == (None, "unknown")
 
 
 def test_beam_over_wall_gap_becomes_a_passage_with_the_marked_beam_bottom():
@@ -324,6 +385,21 @@ def test_diagonal_door_leaf_on_wall_layer_is_not_a_wall():
     assert mod.wall_face_is_door_leaf(facade, [swing]) is False
 
 
+def test_parallel_door_leaf_lines_measure_sixty_millimetres():
+    lines = [
+        {"kind": "line", "path": [[1500.0, 0.0, 0.0], [1500.0, 900.0, 0.0]], "length_mm": 900.0},
+        {"kind": "line", "path": [[1500.0, 0.0, 0.0], [2400.0, 0.0, 0.0]], "length_mm": 900.0},
+        {"kind": "line", "path": [[1500.0, 60.0, 0.0], [2398.0, 60.0, 0.0]], "length_mm": 898.0},
+    ]
+    pairs = mod.door_leaf_thickness_pairs(lines)
+    assert len(pairs) == 1
+    assert pairs[0]["thickness_mm"] == 60.0
+    openings = [{"type": "door", "center": [1950.0, 0.0, 0.0], "width": 900.0}]
+    swings = [{"hinge": (1500.0, 0.0), "ends": [(2400.0, 0.0), (1500.0, 900.0)], "radius": 900.0}]
+    assert mod.assign_door_leaf_thickness(openings, pairs, swings) == 1
+    assert openings[0]["leaf_thickness_mm"] == 60.0
+
+
 def test_swing_creates_a_closed_door_span_on_the_host_wall():
     walls = [{"wall_id": "south", "path": [[0, 0, 0], [4000, 0, 0]], "thickness": 200.0}]
     swings = [
@@ -347,3 +423,248 @@ def test_swing_creates_a_closed_door_span_on_the_host_wall():
     )
     assert len(leaves) == 1
     assert leaves[0]["path"][1][0] == 2400.0
+    offset_leaves = mod.keep_closed_door_leaves(
+        [
+            {"kind": "line", "path": [[1500.0, 0.0, 0.0], [2400.0, 0.0, 0.0]], "length_mm": 900.0},
+            {"kind": "line", "path": [[1500.0, 60.0, 0.0], [2398.0, 60.0, 0.0]], "length_mm": 898.0},
+            {"kind": "line", "path": [[1500.0, 0.0, 0.0], [1500.0, 900.0, 0.0]], "length_mm": 900.0},
+        ],
+        swings,
+        walls,
+    )
+    assert len(offset_leaves) == 1
+    assert offset_leaves[0]["path"][0][1] == 0.0
+
+
+def test_corrections_from_another_drawing_are_not_replayed(tmp_path):
+    path = tmp_path / "interpretation_corrections.json"
+    path.write_text(
+        '{"source_file":"old.dwg","corrections":[{"id":"corr_001","op":"add_wall","values":{"path":[[0,0],[1000,0]]}}]}',
+        encoding="utf-8",
+    )
+    assert mod.load_corrections(path, "JJ2-2_floor plan_copy.dwg") == []
+    assert len(mod.load_corrections(path, "old.dwg")) == 1
+    path.write_text(
+        '{"corrections":[{"id":"corr_001","op":"add_wall","values":{"path":[[0,0],[1000,0]]}}]}',
+        encoding="utf-8",
+    )
+    assert mod.load_corrections(path, "old.dwg") == []
+
+
+def _faces(*ys, x0=0.0, x1=4000.0):
+    return [
+        {"wall_id": f"face_{index}", "path": [[x0, y, 0.0], [x1, y, 0.0]], "thickness": 120.0}
+        for index, y in enumerate(ys)
+    ]
+
+
+def test_finish_line_inside_a_wall_does_not_split_it_into_a_sliver():
+    for ys in ((0.0, 50.0, 200.0), (0.0, 150.0, 200.0)):
+        walls, report = mod.pair_wall_faces(_faces(*ys))
+
+        assert [(w["thickness"], w["path"][0][1]) for w in walls] == [(200.0, 100.0)]
+        assert report["single_line_wall_count"] == 0
+        assert report["absorbed_inner_line_count"] == 1
+
+
+def test_two_adjacent_real_walls_stay_separate():
+    walls, _report = mod.pair_wall_faces(_faces(0.0, 100.0, 250.0, 350.0))
+
+    assert sorted((w["thickness"], w["path"][0][1]) for w in walls) == [(100.0, 50.0), (100.0, 300.0)]
+
+
+def test_sliver_in_a_wall_gap_is_absorbed_so_the_window_can_bridge():
+    walls = [
+        {"wall_id": "a", "path": [[0, 0, 0], [1500, 0, 0]], "thickness": 200.0},
+        {"wall_id": "b", "path": [[2500, 0, 0], [4000, 0, 0]], "thickness": 200.0},
+        {"wall_id": "sill", "path": [[1500, 60, 0], [2500, 60, 0]], "thickness": 50.0},
+        {"wall_id": "inside", "path": [[200, -40, 0], [1200, -40, 0]], "thickness": 50.0},
+        {"wall_id": "rail", "path": [[0, 2000, 0], [4000, 2000, 0]], "thickness": 50.0},
+    ]
+
+    absorbed = mod.absorb_sliver_walls(walls)
+
+    assert sorted(item["wall_id"] for item in absorbed) == ["inside", "sill"]
+    assert [w["wall_id"] for w in walls] == ["a", "b", "rail"]
+    window = {"path": [[1500, 0, 0], [2500, 0, 0]]}
+    assert mod.bridge_door_gaps(walls, [window]) == 1
+    assert len(walls) == 2
+
+
+def test_window_gap_bridges_jambs_drawn_slightly_apart_onto_the_longer_wall():
+    walls = [
+        {"wall_id": "short", "path": [[0, 3000, 0], [1000, 3000, 0]], "thickness": 200.0},
+        {"wall_id": "long", "path": [[2000, 3020, 0], [6000, 3020, 0]], "thickness": 240.0},
+    ]
+    window = {"path": [[1000, 3010, 0], [2000, 3010, 0]]}
+
+    assert mod.bridge_door_gaps(walls, [window]) == 1
+    assert len(walls) == 1
+    assert walls[0]["thickness"] == 240.0
+    assert [point[1] for point in walls[0]["path"]] == [3020.0, 3020.0]
+
+
+def test_wall_hosting_a_window_aligns_to_the_wall_it_continues():
+    walls = [
+        {"wall_id": "left", "path": [[0, 0, 0], [3000, 0, 0]], "thickness": 200.0},
+        {"wall_id": "win", "path": [[3000, 20, 0], [4500, 20, 0]], "thickness": 240.0},
+        {"wall_id": "right", "path": [[4500, 0, 0], [6000, 0, 0]], "thickness": 200.0},
+    ]
+    openings = [{"type": "window", "host_wall": "win", "offset": 100.0, "width": 1300.0}]
+
+    aligned = mod.align_opening_walls_to_neighbors(walls, openings)
+
+    assert [item["wall_id"] for item in aligned] == ["win"]
+    assert walls[1]["path"] == [[3000.0, 0.0, 0.0], [4500.0, 0.0, 0.0]]
+    assert walls[1]["thickness"] == 200.0
+
+
+def test_free_beams_outlines_and_room_marks_become_ceiling_zones():
+    beams = [
+        {"path": [[0, 2000, 0], [3000, 2000, 0]], "width": 200.0},
+        {"path": [[1000, 0, 0], [2000, 0, 0]], "width": 200.0},
+    ]
+    passages = [{"center": [1500.0, 0.0, 0.0], "source": "beam_over_wall_gap"}]
+    beam_marks = [{"mm": 2340.0, "x_local": 1500.0, "y_local": 2300.0, "text": "梁底标高2.34"}]
+    ceiling_marks = [
+        {"mm": 2600.0, "x_local": 5500.0, "y_local": 1500.0, "text": "吊顶2.6"},
+        {"mm": 2260.0, "x_local": 9000.0, "y_local": 9000.0, "text": "吊顶底标高2.26"},
+    ]
+    outlines = [{"polygon": [[5000, 1000], [6000, 1000], [6000, 2000], [5000, 2000]], "layer": "吊顶"}]
+    rooms = [{"name": "客厅", "x": 1500.0, "y": 1500.0}, {"name": "南阳台", "x": 9000.0, "y": 8500.0}]
+
+    zones = mod.build_ceiling_zones(beams, passages, ceiling_marks, beam_marks, outlines, rooms)
+
+    assert [(z["kind"], z["bottom_mm"], z["room"]) for z in zones] == [
+        ("beam", 2340.0, "客厅"),
+        ("drop_ceiling", 2600.0, "客厅"),
+        ("room_ceiling", 2260.0, "南阳台"),
+    ]
+    assert all(z["needs_confirmation"] is False for z in zones)
+
+
+def test_ceiling_and_wall_height_texts_parse_and_unknown_heights_are_reported():
+    assert mod.CEILING_MARK_RE.search("吊顶底标高2.26").group(2) == "2.26"
+    assert mod.WALL_HEIGHT_MARK_RE.search("墙高1.03").group(1) == "1.03"
+    walls = [
+        {"wall_id": "wall_001", "path": [[0, 0, 0], [3000, 0, 0]], "thickness": 200.0},
+        {"wall_id": "wall_002", "path": [[3000, 0, 0], [3000, 3000, 0]], "thickness": 200.0},
+        {"wall_id": "wall_003", "path": [[0, 3000, 0], [3000, 3000, 0]], "thickness": 200.0},
+        {"wall_id": "wall_004", "path": [[0, 0, 0], [0, 2000, 0]], "thickness": 200.0},
+    ]
+    marks = [{"mm": 1030.0, "x_local": 3200.0, "y_local": 1500.0, "text": "墙高1.03"}]
+    assert mod.assign_wall_height_marks(walls, marks)[0]["wall_id"] == "wall_002"
+    assert walls[1]["height"] == 1030.0
+
+    issues = mod.collect_quality_issues(walls, [], [], [], [], 0, ["吊顶底标高2.26", "地台高0.15"])
+
+    dangling = [i for i in issues if i["code"] == "dangling_wall_end"]
+    assert [(i["wall_id"], i["point"]) for i in dangling] == [
+        ("wall_003", [0.0, 3000.0]),
+        ("wall_004", [0.0, 2000.0]),
+    ]
+    assert [i["text"] for i in issues if i["code"] == "unparsed_height_text"] == ["地台高0.15"]
+    assert not any(i["severity"] == "blocker" for i in issues)
+
+
+def test_recorded_corrections_replay_by_position_on_a_fresh_parse():
+    interpretation = {
+        "walls": [
+            {"wall_id": "wall_001", "path": [[0, 0, 0], [3000, 0, 0]], "thickness": 50.0},
+            {"wall_id": "wall_002", "path": [[3000, 0, 0], [3000, 3000, 0]], "thickness": 200.0},
+        ],
+        "openings": [],
+        "ceiling_zones": [],
+    }
+    corrections = [
+        {"id": "c1", "op": "set_wall", "match": {"near": [[3000, 10], [0, -10]]}, "values": {"thickness": 200}},
+        {"id": "c2", "op": "add_wall", "values": {"path": [[0, 3000], [3000, 3000]], "thickness": 200}},
+        {"id": "c3", "op": "add_ceiling_zone", "values": {"label_point": [1500, 1500], "bottom_mm": 2400, "room": "客厅"}},
+        {"id": "c4", "op": "remove_wall", "match": {"near": [[9000, 0], [9900, 0]]}},
+        {"id": "c5", "op": "accept_issue", "match": {"code": "dangling_wall_end", "near": [0, 3000]}, "note": "开敞阳台"},
+    ]
+
+    results = mod.apply_interpretation_corrections(interpretation, corrections)
+
+    assert [r["status"] for r in results] == ["applied", "applied", "applied", "not_found", "deferred"]
+    assert interpretation["walls"][0]["thickness"] == 200.0
+    assert interpretation["walls"][2]["wall_id"] == "wall_003"
+    assert interpretation["ceiling_zones"][0]["kind"] == "room_ceiling"
+    assert mod.apply_interpretation_corrections(interpretation, corrections[1:2])[0]["status"] == "already_present"
+
+    issues = [{"code": "dangling_wall_end", "severity": "warning", "point": [0.0, 3000.0]}]
+    assert mod.accept_corrected_issues(issues, corrections) == 1
+    assert issues[0]["severity"] == "info" and issues[0]["accepted"] is True
+
+
+def test_raster_vision_corrections_add_rooms_openings_furniture_and_space_candidates():
+    interpretation = {
+        "walls": [],
+        "openings": [],
+        "rooms": [],
+        "furniture": [],
+        "ceiling_zones": [],
+    }
+    corrections = [
+        {"id": "w1", "op": "add_wall", "values": {"path": [[0, 0], [4000, 0]], "thickness": 200, "height": 2800}},
+        {"id": "w2", "op": "add_wall", "values": {"path": [[4000, 0], [4000, 3000]], "thickness": 200, "height": 2800}},
+        {"id": "w3", "op": "add_wall", "values": {"path": [[4000, 3000], [0, 3000]], "thickness": 200, "height": 2800}},
+        {"id": "w4", "op": "add_wall", "values": {"path": [[0, 3000], [0, 0]], "thickness": 200, "height": 2800}},
+        {"id": "r1", "op": "add_room", "values": {"name": "客厅", "polygon": [[100, 100], [3900, 100], [3900, 2900], [100, 2900]]}},
+        {"id": "o1", "op": "add_opening", "values": {"type": "door", "center": [2000, 0], "width": 900, "height": 2100}},
+        {"id": "f1", "op": "add_furniture", "values": {"name": "沙发", "center": [2000, 1500], "width_mm": 1800, "depth_mm": 800}},
+        {"id": "h1", "op": "set_story", "values": {"height": 2800}},
+    ]
+    results = mod.apply_interpretation_corrections(interpretation, corrections)
+    assert [item["status"] for item in results] == ["applied"] * 8
+    mod.ensure_raster_space_candidates(interpretation)
+    assert interpretation["rooms"][0]["name"] == "客厅"
+    assert interpretation["openings"][0]["type"] == "door"
+    assert interpretation["furniture"][0]["name"] == "沙发"
+    assert interpretation["height_mm"] == 2800
+    assert interpretation["space_candidates"][0]["name"] == "客厅"
+    assert len(interpretation["space_candidates"][0]["footprint"][0]) == 3
+
+
+def test_vision_geometry_write_replays_as_full_plan():
+    from pathlib import Path
+    import json
+    import tempfile
+
+    interpretation = {"walls": [], "openings": [], "rooms": [], "furniture": [], "ceiling_zones": []}
+    document = {
+        "story_height": 2800,
+        "walls": [
+            {"path": [[0, 0], [4000, 0]], "thickness": 200, "height": 2800},
+            {"path": [[4000, 0], [4000, 3000]], "thickness": 200, "height": 2800},
+            {"path": [[4000, 3000], [0, 3000]], "thickness": 200, "height": 2800},
+            {"path": [[0, 3000], [0, 0]], "thickness": 200, "height": 2800},
+        ],
+        "rooms": [{"name": "客厅", "polygon": [[100, 100], [3900, 100], [3900, 2900], [100, 2900]]}],
+        "openings": [{"type": "door", "center": [2000, 0], "width": 900, "height": 2100}],
+        "furniture": [{"name": "沙发", "center": [2000, 1500], "width_mm": 1800, "depth_mm": 800, "height_mm": 750}],
+    }
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "vision_geometry.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        corrections = mod.vision_geometry_corrections(path)
+    results = mod.apply_interpretation_corrections(interpretation, corrections)
+    assert results and all(item["status"] == "applied" for item in results)
+    assert len(interpretation["walls"]) == 4
+    assert interpretation["rooms"][0]["name"] == "客厅"
+    assert interpretation["openings"][0]["type"] == "door"
+    assert interpretation["furniture"][0]["name"] == "沙发"
+    assert interpretation["height_mm"] == 2800
+
+
+def test_raster_corrections_accept_nested_point_coordinates():
+    interpretation = {"walls": [], "openings": [], "rooms": [], "furniture": [], "ceiling_zones": []}
+    corrections = [
+        {"id": "w1", "op": "add_wall", "values": {"path": [[0, 0], [4000, 0]], "thickness": 200}},
+        {"id": "o1", "op": "add_opening", "values": {"type": "door", "near": [[2000, 0]], "width": 900}},
+        {"id": "f1", "op": "add_furniture", "values": {"name": "沙发", "center": [[2000, 1500]], "width_mm": 1800}},
+    ]
+    results = mod.apply_interpretation_corrections(interpretation, corrections)
+    assert [item["status"] for item in results] == ["applied", "applied", "applied"]
+    assert interpretation["openings"][0]["width"] == 900
+    assert interpretation["furniture"][0]["name"] == "沙发"

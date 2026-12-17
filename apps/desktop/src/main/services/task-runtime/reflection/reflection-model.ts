@@ -11,7 +11,6 @@ import {
 
 import {
   isTaskBudgetExhausted,
-  looksLikeSketchUpOrganizeOnly,
   parseTaskReflectionFromText,
   type AgentTask,
   type TaskReflectionResult,
@@ -21,7 +20,7 @@ import { getProviderConfig, parseModelId } from '../../provider.service'
 import { listTaskArtifacts } from '../artifact.service'
 import { resolveTaskPlannerModelCandidates } from '../resolve-models'
 import { updateAgentTaskRecord } from '../store'
-import { looksLikeSketchUpFloorplanParseOnlyGoal, looksLikeSketchUpGoal } from '../planner/plan-repair-goals'
+import { looksLikeSketchUpFloorplanParseOnlyGoal } from '../planner/plan-repair-goals'
 import { buildFloorplanParseRepairSteps } from '../planner/plan-repair-sketchup'
 import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 import { buildPlannerAvailableToolsHint } from '../planner/planner-tool-utils'
@@ -33,7 +32,6 @@ import {
   rejectReflectionPassWithoutEvidence,
   validateTaskPassEvidence,
 } from './reflection-evidence'
-import { hasGeomPassEvidence } from './reflection-geom-evidence'
 import {
   applyReflectionTokenUsage,
   buildReflectionParseFallback,
@@ -51,42 +49,12 @@ async function callReflectionModelWithId(
     throw new ReflectionError('Token 预算已耗尽，无法继续反思', 'INVALID_STATE')
   }
 
-  // SketchUp trunk / organize with verifiable evidence: skip a full reflection LLM call
-  // (local models otherwise invent fake “专业分类清单”).
+  // SketchUp tasks finish through the completion gate. Other domains always
+  // run the reflection model; a green tool result alone does not skip it.
   const goal = task.goal?.trim() || task.title
-  const pendingTools = task.history.some((step) => step.status === 'pending' && step.kind === 'tool')
   const parseOnly = looksLikeSketchUpFloorplanParseOnlyGoal(goal)
   const modelReviewGoal =
     /落模|execute_project_model|继续落模|确认.*落模|按图建模|在SU中建模/i.test(goal)
-  if (
-    !pendingTools &&
-    !parseOnly &&
-    !modelReviewGoal &&
-    (looksLikeSketchUpGoal(goal) || looksLikeSketchUpOrganizeOnly(goal))
-  ) {
-    const evidence = validateTaskPassEvidence(task)
-    if (evidence.ok) {
-      const organizeOnly = looksLikeSketchUpOrganizeOnly(goal)
-      const geomOk = hasGeomPassEvidence(task)
-      return {
-        reflection: {
-          verdict: 'pass',
-          reason: organizeOnly
-            ? '分组工具已有可验证 Outliner 产出，跳过反思模型。'
-            : geomOk
-              ? 'SketchUp 几何回执已通过公差校验，跳过反思模型。'
-              : 'SketchUp 步骤已有可验证产出，跳过反思模型。',
-          summary: organizeOnly
-            ? 'Outliner 分组证据通过（以工具 JSON 的 tree 为准；不改叶子原名）。'
-            : geomOk
-              ? '几何公差验收通过。'
-              : '建模阶段证据通过。',
-        },
-        task,
-      }
-    }
-  }
-
   const { providerId, model } = parseModelId(modelId)
   const providerConfig = getProviderConfig(providerId)
   if (!providerConfig) {

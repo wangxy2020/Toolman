@@ -1,6 +1,7 @@
 """Tests for Design Model Schema and Validation."""
 
 import json
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -209,7 +210,7 @@ class TestValidateDesignModel:
             },
             "import_sessions": {
                 "import_001": {
-                    "source_file": "imports/import_001/source/floorplan.pdf",
+                    "source_file": ".toolman/su/imports/import_001/source/floorplan.pdf",
                     "source_type": "pdf",
                     "status": "imported",
                     "scale": {"units": "mm", "source": "estimated"},
@@ -585,9 +586,7 @@ class TestSaveDesignModel:
             loaded = json.load(f)
         assert loaded["project_name"] == "save_test"
 
-        # Cleanup
-        temp_path.unlink()
-        Path(temp_dir).rmdir()
+        shutil.rmtree(temp_dir)
 
     def test_save_invalid_design_model(self):
         """Test saving an invalid design model fails."""
@@ -626,9 +625,7 @@ class TestSaveDesignModel:
 
         assert loaded["updated_at"] != original_updated_at
 
-        # Cleanup
-        temp_path.unlink()
-        Path(temp_dir).rmdir()
+        shutil.rmtree(temp_dir)
 
     def test_save_creates_parent_directories(self):
         """Test that save_design_model creates parent directories if needed."""
@@ -641,8 +638,4 @@ class TestSaveDesignModel:
         assert temp_path.exists()
         assert temp_path.parent.exists()
 
-        # Cleanup
-        temp_path.unlink()
-        temp_path.parent.rmdir()
-        temp_path.parent.parent.rmdir()
-        Path(temp_dir).rmdir()
+        shutil.rmtree(temp_dir)

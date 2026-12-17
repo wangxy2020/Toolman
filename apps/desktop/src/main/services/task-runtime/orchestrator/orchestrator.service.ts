@@ -6,12 +6,15 @@ import {
 } from '@toolman/shared'
 
 import { logStructured } from '../../structured-log.service'
+import { runTaskAgentLoop, TaskAgentLoopError } from '../agent-loop/task-agent-loop'
 import { ExecutorError, runTaskExecutor } from '../executor/executor.service'
 import { runTaskPlanner } from '../planner/planner.service'
 import { getAgentTask, repairTaskWorkspaceRecord, updateAgentTaskRecord } from '../store'
 import { isTerminalTaskStatus } from '../state-machine'
 import { emitTaskFinished } from '../task-event.service'
 import { prepareTaskToolRuntime } from '../task-runtime-tool-context'
+import { looksLikeSketchUpGoal } from '../planner/plan-repair-goals'
+import { syncTaskTokenLimitFromAssistant } from '../sync-task-token-limit'
 import { syncWorkflowCriteriaOntoTask } from '../workflow-task-criteria'
 
 /** Safety cap for plan → execute → reflect → replan loops (adaptive short plans). */
@@ -101,6 +104,7 @@ export async function runTaskOrchestrator(
   assertTaskOrchestrable(task)
 
   task = syncWorkflowCriteriaOntoTask(task)
+  task = syncTaskTokenLimitFromAssistant(task)
 
   await prepareTaskToolRuntime(task)
 
@@ -108,6 +112,19 @@ export async function runTaskOrchestrator(
   const skipPlan = options.skipPlan ?? data.skipPlan ?? false
 
   logStructured('task-runtime', 'info', `task orchestrator started: ${task.id}`)
+
+  // SketchUp tasks run as a tool-calling agent loop: the model sees each full tool
+  // result and picks the next tool. No fixed plan, no plan rewriters.
+  if (looksLikeSketchUpGoal(`${task.title ?? ''}\n${task.goal ?? ''}`)) {
+    try {
+      return await runTaskAgentLoop(task.id, { workerId, signal: options.signal })
+    } catch (error) {
+      if (error instanceof TaskAgentLoopError) {
+        throw new OrchestratorError(error.message, error.code === 'LOCK_HELD' ? 'INVALID_STATE' : 'INVALID_STATE')
+      }
+      throw error
+    }
+  }
 
   let loops = 0
 

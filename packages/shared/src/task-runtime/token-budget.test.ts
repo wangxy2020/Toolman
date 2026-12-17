@@ -13,13 +13,20 @@ describe('task-runtime token budget', () => {
   it('uses local preset for ollama models', () => {
     expect(inferTaskTokenBudgetPreset('ollama:gemma3:12b')).toBe('local')
     const budget = createTaskTokenBudgetForModel('ollama:gemma3:12b')
-    expect(budget.maxTotalTokens).toBe(TASK_TOKEN_BUDGET_LOCAL.maxTotalTokens)
+    expect(budget.maxSteps).toBe(TASK_TOKEN_BUDGET_LOCAL.maxSteps)
+    expect(budget.maxTotalTokens).toBeUndefined()
   })
 
   it('uses network preset for cloud models', () => {
     expect(inferTaskTokenBudgetPreset('openai:gpt-4o')).toBe('network')
     const budget = createTaskTokenBudgetForModel('openai:gpt-4o')
-    expect(budget.maxTotalTokens).toBe(TASK_TOKEN_BUDGET_NETWORK.maxTotalTokens)
+    expect(budget.maxSteps).toBe(TASK_TOKEN_BUDGET_NETWORK.maxSteps)
+    expect(budget.maxTotalTokens).toBeUndefined()
+  })
+
+  it('keeps a caller-supplied task token limit', () => {
+    const budget = createTaskTokenBudgetForModel('ollama:gemma3:12b', { maxTotalTokens: 80_000 })
+    expect(budget.maxTotalTokens).toBe(80_000)
   })
 })
 

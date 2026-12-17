@@ -35,6 +35,8 @@ export const AssistantSchema = z.object({
       )
       .optional(),
     sessionRoundLimit: z.number().int().min(1).optional(),
+    /** Long-task token cap. Empty means the task is not stopped by a token total. */
+    taskTokenLimit: z.number().int().positive().optional(),
     environmentVariables: z.string().optional(),
     plannerModelId: z.string().min(1).optional(),
     translationLanguages: TranslationLanguagesSchema.optional(),

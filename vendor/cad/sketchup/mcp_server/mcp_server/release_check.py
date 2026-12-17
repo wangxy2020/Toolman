@@ -316,8 +316,8 @@ def wheel_install_check(
         plugins / "su_bridge.rb",
         project / ".agents" / "skills" / "bathroom-planning" / "SKILL.md",
         project / ".claude" / "skills" / "bathroom-planning" / "SKILL.md",
-        project / "imports" / "import_001" / "manifest.json",
-        project / "imports" / "import_001" / "source" / import_source.name,
+        project / ".toolman" / "su" / "imports" / "import_001" / "manifest.json",
+        project / ".toolman" / "su" / "imports" / "import_001" / "source" / import_source.name,
     ]
     if not errors:
         missing_files = [str(path) for path in expected_files if not path.exists()]

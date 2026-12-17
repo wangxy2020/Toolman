@@ -55,17 +55,91 @@ def component_skp_path(component: dict[str, Any]) -> str:
     return str(component["skp_path"])
 
 
-def find_component_by_name(name: str) -> dict[str, Any] | None:
+def find_component_by_name(
+    name: str,
+    project_path: str | None = None,
+    *,
+    exact_only: bool = False,
+) -> dict[str, Any] | None:
     """Find a component by name (supports Chinese and English)."""
-    library = load_library()
+    from mcp_server.tools.local_library_search import load_effective_library
+
+    library, errors = load_effective_library(project_path)
+    if errors:
+        library = load_library()
     name_lower = name.lower()
 
     for component in library.get("components", []):
         if any(name_lower == term.lower() for term in component_search_terms(component)):
             return component
 
+    if exact_only:
+        return None
     results = search_library(name, limit=1, library_data=library)
     return results[0] if results else None
+
+
+LIGHTING_FALLBACK_DIMENSIONS = {
+    "spotlight": {"width": 150.0, "depth": 150.0, "height": 100.0},
+    "recessed_light": {"width": 150.0, "depth": 150.0, "height": 80.0},
+    "ceiling_light": {"width": 300.0, "depth": 300.0, "height": 80.0},
+    "ceiling_light_basic": {"width": 300.0, "depth": 300.0, "height": 80.0},
+    "chandelier": {"width": 800.0, "depth": 800.0, "height": 600.0},
+    "floor_lamp": {"width": 400.0, "depth": 400.0, "height": 1700.0},
+    "table_lamp": {"width": 300.0, "depth": 300.0, "height": 450.0},
+}
+
+CEILING_LIGHTING_TYPES = {
+    "spotlight",
+    "recessed_light",
+    "ceiling_light",
+    "ceiling_light_basic",
+    "chandelier",
+}
+
+
+def lighting_fallback_dimensions(
+    lighting_type: str,
+    dimensions: dict[str, Any] | None = None,
+) -> dict[str, float]:
+    """Return lighting box dimensions, preferring explicit instance sizes."""
+    if isinstance(dimensions, dict):
+        try:
+            width = float(dimensions["width"])
+            depth = float(dimensions["depth"])
+            height = float(dimensions["height"])
+        except (KeyError, TypeError, ValueError):
+            width = depth = height = 0
+        if width > 0 and depth > 0 and height > 0:
+            return {"width": width, "depth": depth, "height": height}
+    preset = LIGHTING_FALLBACK_DIMENSIONS.get(str(lighting_type or "").strip())
+    if preset:
+        return dict(preset)
+    return {"width": 300.0, "depth": 300.0, "height": 80.0}
+
+
+def component_dimensions_payload(component: dict[str, Any]) -> dict[str, float] | None:
+    """Return width/depth/height when the manifest has a usable size."""
+    dimensions = component.get("dimensions")
+    if not isinstance(dimensions, dict):
+        return None
+    try:
+        width = float(dimensions["width"])
+        depth = float(dimensions["depth"])
+        height = float(dimensions["height"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if width <= 0 or depth <= 0 or height <= 0:
+        return None
+    return {"width": width, "depth": depth, "height": height}
+
+
+def component_fallback_name(component: dict[str, Any]) -> str:
+    """Return the procedural fallback recorded on the component, or a box."""
+    assets = component.get("assets")
+    if isinstance(assets, dict) and assets.get("procedural_fallback"):
+        return str(assets["procedural_fallback"])
+    return "box_component"
 
 
 def search_components(query: str, limit: int = 10) -> list[dict[str, Any]]:

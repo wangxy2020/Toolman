@@ -32,7 +32,7 @@ async def test_plan_bathroom_tool_returns_json_text():
 async def test_plan_bathroom_tool_writes_project_files(tmp_path):
     from mcp_server.server import plan_bathroom
 
-    response = await plan_bathroom(project_path=str(tmp_path))
+    response = await plan_bathroom(ceiling_height=2400, project_path=str(tmp_path))
     data = json.loads(response.text)
 
     assert (tmp_path / "design_model.json").exists()
@@ -55,7 +55,7 @@ async def test_plan_bathroom_tool_uses_project_design_rules(tmp_path):
         encoding="utf-8",
     )
 
-    response = await plan_bathroom(project_path=str(tmp_path), depth=1800)
+    response = await plan_bathroom(ceiling_height=2400, project_path=str(tmp_path), depth=1800)
     data = json.loads(response.text)
     toilet_front = next(
         check
@@ -78,7 +78,7 @@ async def test_plan_bathroom_tool_uses_designer_profile(monkeypatch, tmp_path):
     save_design_rules(profile_path, rules)
     monkeypatch.setenv(DESIGNER_PROFILE_ENV, str(profile_path))
 
-    response = await plan_bathroom()
+    response = await plan_bathroom(ceiling_height=2400)
     data = json.loads(response.text)
     toilet_front = next(
         check
@@ -104,7 +104,7 @@ async def test_plan_bathroom_tool_uses_project_fixture_dimensions(tmp_path):
         encoding="utf-8",
     )
 
-    response = await plan_bathroom(project_path=str(tmp_path))
+    response = await plan_bathroom(ceiling_height=2400, project_path=str(tmp_path))
     data = json.loads(response.text)
     vanity = data["design_model"]["components"]["vanity_001"]
 
@@ -126,7 +126,7 @@ async def test_execute_bathroom_plan_tool_uses_trace_executor(monkeypatch):
 
     monkeypatch.setattr(server, "execute_bridge_operations", fake_execute)
 
-    response = await server.execute_bathroom_plan(project_name="execute_fixture")
+    response = await server.execute_bathroom_plan(ceiling_height=2400, project_name="execute_fixture")
     data = json.loads(response.text)
 
     assert data["design_model"]["project_name"] == "execute_fixture"
@@ -157,7 +157,7 @@ async def test_execute_bathroom_plan_tool_uses_project_design_rules(
     )
     monkeypatch.setattr(server, "execute_bridge_operations", fake_execute)
 
-    response = await server.execute_bathroom_plan(project_path=str(tmp_path))
+    response = await server.execute_bathroom_plan(ceiling_height=2400, project_path=str(tmp_path))
     data = json.loads(response.text)
     toilet_front = next(
         check
@@ -209,7 +209,7 @@ async def test_execute_bathroom_plan_tool_syncs_entity_ids_to_project(
 
     monkeypatch.setattr(server, "execute_bridge_operations", fake_execute)
 
-    response = await server.execute_bathroom_plan(project_path=str(tmp_path))
+    response = await server.execute_bathroom_plan(ceiling_height=2400, project_path=str(tmp_path))
     data = json.loads(response.text)
     design_model = read_saved_design_model(tmp_path / "design_model.json")
 

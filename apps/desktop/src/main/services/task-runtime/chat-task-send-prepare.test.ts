@@ -80,4 +80,65 @@ describe('prepareTaskForChatSend', () => {
     ])
     expect(prepared.history.some((step) => step.id.startsWith('old-'))).toBe(false)
   })
+
+  it('clears the previous modeling attempt counter when a failed run is resent', () => {
+    const goal = '工作区中有一份PLY.dwg图纸，按图纸建模。'
+    tasks.set('t2', {
+      id: 't2',
+      title: goal,
+      goal,
+      status: 'failed',
+      history: [
+        {
+          id: 'old-pipeline',
+          kind: 'tool',
+          title: 'toolman_floorplan_model_pipeline',
+          status: 'failed',
+          lane: 'trunk',
+          input: { toolName: 'toolman_floorplan_model_pipeline', argsJson: '{}' },
+          retryCount: 0,
+        },
+      ],
+      metadata: {
+        modelPipelineAttempts: 2,
+        floorplanGeometryReady: false,
+        lastGapKey: '还没有执行 execute_project_model',
+        executorFailureReason: '模型服务出错',
+      },
+      retryCount: 0,
+    } as unknown as AgentTask)
+
+    const prepared = prepareTaskForChatSend('t2', goal)
+
+    expect(prepared.history).toEqual([])
+    expect(prepared.metadata?.modelPipelineAttempts).toBeUndefined()
+    expect(prepared.metadata?.floorplanGeometryReady).toBeUndefined()
+    expect(prepared.metadata?.lastGapKey).toBeUndefined()
+    expect(prepared.metadata?.executorFailureReason).toBeUndefined()
+  })
+
+  it('does not start a floorplan modeling resend with an organize macro from the prior summary', () => {
+    const goal = [
+      '工作区中有一份PLY.dwg图纸，按右下角的平面图建模。',
+      '',
+      '【前序分析摘要】',
+      '✗ organize_project_entities',
+      '文件：/Users/wangxy/su test/design_model.json',
+    ].join('\n')
+    tasks.set('t3', {
+      id: 't3',
+      title: goal,
+      goal,
+      status: 'failed',
+      history: [],
+      metadata: {},
+      retryCount: 0,
+    } as unknown as AgentTask)
+
+    const prepared = prepareTaskForChatSend('t3', goal)
+
+    expect(prepared.history).toEqual([])
+    expect(prepared.metadata?.branchMacroApplied).toBe(false)
+    expect(prepared.metadata?.branchMacroIntent).toBeUndefined()
+  })
 })

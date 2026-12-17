@@ -17,6 +17,13 @@ import {
 import { prepareTaskForChatSend } from './chat-task-send-prepare'
 import { prepareTaskToolRuntime } from './task-runtime-tool-context'
 
+function taskTokenUsage(taskId?: string): { prompt: number; completion: number; total: number } | null {
+  if (!taskId) return null
+  const total = getAgentTask(taskId)?.budget.used.total ?? 0
+  if (!Number.isFinite(total) || total <= 0) return null
+  return { prompt: 0, completion: 0, total: Math.round(total) }
+}
+
 function finalizeAssistantMessage(options: {
   sessionId: string
   assistantMessageId: string
@@ -24,6 +31,7 @@ function finalizeAssistantMessage(options: {
   status: 'completed' | 'failed'
   error?: { code: 'INTERNAL_ERROR'; message: string; retryable: boolean }
   timestamp?: number
+  tokenUsage?: { prompt: number; completion: number; total: number } | null
 }): void {
   const text = options.contentBlocks
     .filter((block): block is Extract<ContentBlock, { type: 'text' }> => block.type === 'text')
@@ -31,12 +39,14 @@ function finalizeAssistantMessage(options: {
     .join('\n\n')
 
   const timestamp = options.timestamp ?? Date.now()
+  const tokenUsage = options.tokenUsage ?? null
 
   getMessageRepository().update(options.assistantMessageId, {
     status: options.status,
     content: text,
     contentBlocks: options.contentBlocks,
     error: options.status === 'failed' ? (options.error ?? null) : null,
+    ...(tokenUsage ? { tokenUsage } : {}),
   })
 
   if (options.status === 'failed' && options.error) {
@@ -54,7 +64,7 @@ function finalizeAssistantMessage(options: {
     sessionId: options.sessionId,
     messageId: options.assistantMessageId,
     contentBlocks: options.contentBlocks,
-    tokenUsage: null,
+    tokenUsage,
     timestamp,
   })
 
@@ -66,12 +76,14 @@ function completeAssistantMessage(options: {
   assistantMessageId: string
   modelId: string
   contentBlocks: ContentBlock[]
+  tokenUsage?: { prompt: number; completion: number; total: number } | null
 }): void {
   finalizeAssistantMessage({
     sessionId: options.sessionId,
     assistantMessageId: options.assistantMessageId,
     contentBlocks: options.contentBlocks,
     status: 'completed',
+    tokenUsage: options.tokenUsage,
   })
 }
 
@@ -122,6 +134,7 @@ function failAssistantMessage(options: {
     status: 'failed',
     error: ipcError,
     timestamp: options.startedAt,
+    tokenUsage: taskTokenUsage(options.taskId) ?? undefined,
   })
 }
 
@@ -243,6 +256,7 @@ async function runTaskOrchestrationWithChat(options: {
         ]
       }
     }
+    const tokenUsage = progress.getTokenUsage() ?? taskTokenUsage(task.id)
     if (task.status === 'failed') {
       const reason = readTaskFailureReason(task) ?? '任务失败'
       finalizeAssistantMessage({
@@ -251,6 +265,7 @@ async function runTaskOrchestrationWithChat(options: {
         contentBlocks,
         status: 'failed',
         error: { code: 'INTERNAL_ERROR', message: reason, retryable: true },
+        tokenUsage,
       })
     } else {
       completeAssistantMessage({
@@ -258,6 +273,7 @@ async function runTaskOrchestrationWithChat(options: {
         assistantMessageId: options.assistantMessageId,
         modelId: options.modelId,
         contentBlocks,
+        tokenUsage,
       })
     }
 
@@ -275,6 +291,7 @@ async function runTaskOrchestrationWithChat(options: {
           assistantMessageId: options.assistantMessageId,
           modelId: options.modelId,
           contentBlocks: buildTaskAssistantContentBlocks(task, thinkingText),
+          tokenUsage: taskTokenUsage(task.id),
         })
         return
       }

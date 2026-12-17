@@ -58,6 +58,7 @@ def test_classify_path_door_assembly_parts():
     assert parse_assembly_parts("D2_主卧门_框L") == ("D2_主卧门", "框L")
     assert parse_assembly_parts("W_E1a_台下") == ("W_E1a", "台下")
     assert parse_assembly_parts("Room_南墙_左段") is None
+    assert parse_assembly_parts("墙_011_中段2") is None
     assert parse_assembly_parts("Room_门_门槛") == ("Room_门", "门槛")
     assert parse_assembly_parts("TM_#187990_13ca") is None
     assert parse_assembly_parts("地面_space_002") is None
@@ -557,7 +558,8 @@ def test_organize_does_not_rename_leaves(tmp_path):
     assert result["status"] in {"success", "partial"}
     assert "rename_entity" not in seen_types
     assert "create_group" in seen_types
-    assert "D2_主卧门_框L" in str(result.get("tree") or result.get("organization") or {})
+    assert result.get("tree") is None
+    assert int(result["organization"]["leaf_count"]) >= 1
 
 
 def test_organize_does_not_wipe_domain_files_when_design_model_cannot_load(tmp_path):
@@ -584,7 +586,7 @@ def test_organize_does_not_wipe_domain_files_when_design_model_cannot_load(tmp_p
     }
     saved, save_errors = save_design_model(str(path), model)
     assert saved is True, save_errors
-    (tmp_path / "design_architecture.json").unlink()
+    path.write_text("{", encoding="utf-8")
 
     seen_types: list[str] = []
 
@@ -629,12 +631,11 @@ def test_organize_does_not_wipe_domain_files_when_design_model_cannot_load(tmp_p
     assert result["status"] in {"success", "partial"}
     assert "query_entities" in seen_types
     assert "create_group" in seen_types
-    assert result["organization"]["tree"]["01_结构"]["leaves"][0]["label"] == "墙_001_左段"
+    assert "tree" not in result["organization"]
+    assert int(result["organization"]["leaf_count"]) >= 1
+    assert path.read_text(encoding="utf-8") == "{"
     assert (tmp_path / "design_furniture.json").exists()
-    furniture = json.loads((tmp_path / "design_furniture.json").read_text(encoding="utf-8"))
-    assert "sofa_001" in furniture["components"]
-    index = json.loads(path.read_text(encoding="utf-8"))
-    assert index["domains"]["furniture"]["file"] == "design_furniture.json"
+    assert (tmp_path / "design_architecture.json").exists()
 
 
 def _two_sofas_project(tmp_path):

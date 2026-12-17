@@ -38,6 +38,25 @@ describe('session-bind', () => {
     expect(update).toHaveBeenCalledWith(sessionId, { metadata: {} })
   })
 
+  it('keeps binding when a completed parse is waiting for confirmation', () => {
+    const update = vi.fn()
+    vi.mocked(getSessionRepository).mockReturnValue({
+      findRowById: vi.fn(() => ({
+        id: sessionId,
+        metadataJson: JSON.stringify({ activeTaskId: taskId }),
+      })),
+      update,
+    } as never)
+    vi.mocked(getAgentTask).mockReturnValue({
+      id: taskId,
+      status: 'completed',
+      metadata: { awaitingFloorplanConfirm: true },
+    } as unknown as AgentTask)
+
+    expect(clearStaleTerminalSessionBinding(sessionId)).toBe(false)
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('keeps binding when task is still running', () => {
     const update = vi.fn()
     vi.mocked(getSessionRepository).mockReturnValue({

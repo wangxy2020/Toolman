@@ -19,7 +19,10 @@ module SuBridge
 
       ALIGNMENT_MODES = ["center", "inner", "outer"].freeze
       MIN_PIECE_LENGTH = 1.0
+      MIN_SIDE_PIECE = 20.0
       DEFAULT_MARKER_THICKNESS = 20.0
+      # Interior leaves are commonly 40–45 mm. Use the drawing thickness when given.
+      DEFAULT_DOOR_LEAF_THICKNESS = 45.0
 
       def self.create(start:, end_point:, height:, thickness:, alignment: "center", options: {}, default_prefix: "Wall")
         validate_params!(start, end_point, height, thickness, alignment)
@@ -367,7 +370,7 @@ module SuBridge
 
       def self.normalize_openings(openings, wall_length, wall_height)
         cursor = 0.0
-        openings.sort_by { |opening| numeric_opening_value(opening, "offset") }.map do |opening|
+        normalized = openings.sort_by { |opening| numeric_opening_value(opening, "offset") }.map do |opening|
           opening_id = opening["opening_id"] || opening[:opening_id]
           raise ::SuBridge::UndoManager::ValidationError, "opening_id required" unless opening_id
 
@@ -410,8 +413,34 @@ module SuBridge
             swing_direction: opening["swing_direction"] || opening[:swing_direction],
             open_side: opening["open_side"] || opening[:open_side] || "normal",
             open_to_space: opening["open_to_space"] || opening[:open_to_space],
+            leaf_thickness_mm: opening["leaf_thickness_mm"] || opening[:leaf_thickness_mm] || opening["leaf_thickness"] || opening[:leaf_thickness],
           }
         end.sort_by { |opening| opening[:offset] }
+        absorb_short_side_piers(normalized, wall_length)
+      end
+
+      # A pier shorter than 20 mm is taken into the opening instead of
+      # becoming a sliver. A longer return stays, so the opening keeps its width.
+      def self.absorb_short_side_piers(openings, wall_length)
+        return openings if openings.empty?
+
+        first = openings.first
+        if first[:offset] > MIN_PIECE_LENGTH && first[:offset] < MIN_SIDE_PIECE
+          first[:width] += first[:offset]
+          first[:offset] = 0.0
+        end
+        openings.each_cons(2) do |left, right|
+          gap = right[:offset] - (left[:offset] + left[:width])
+          if gap > MIN_PIECE_LENGTH && gap < MIN_SIDE_PIECE
+            left[:width] += gap
+          end
+        end
+        last = openings.last
+        tail = wall_length - (last[:offset] + last[:width])
+        if tail > MIN_PIECE_LENGTH && tail < MIN_SIDE_PIECE
+          last[:width] += tail
+        end
+        openings
       end
 
       def self.numeric_opening_value(opening, key, default: nil)
@@ -495,7 +524,7 @@ module SuBridge
         return nil if opening[:infill] == "none"
 
         if opening[:type] == "door"
-          return create_door_marker(origin, direction, opening, thickness, options)
+          return create_door_marker(origin, direction, opening, thickness, alignment, options)
         end
 
         marker_thickness = [DEFAULT_MARKER_THICKNESS, thickness / 4.0].min
@@ -532,19 +561,58 @@ module SuBridge
         )
       end
 
-      def self.create_door_marker(origin, direction, opening, thickness, options)
-        leaf_thickness = [DEFAULT_MARKER_THICKNESS * 2.0, thickness / 2.0].min
+      # Distance from the wall path to the face the door swings toward.
+      def self.door_swing_face_offset(thickness, alignment, open_side)
+        thickness = thickness.to_f
+        align = alignment.to_s
+        toward_normal = open_side.to_s != "opposite"
+        case align
+        when "inner"
+          toward_normal ? thickness : 0.0
+        when "outer"
+          toward_normal ? 0.0 : thickness
+        else
+          thickness / 2.0
+        end
+      end
+
+      # Hinge sits on the swing-side wall face so the leaf stays out of the wall.
+      def self.door_leaf_points(origin, direction, opening, thickness, alignment)
+        normal = Vector3d.new(-direction[1], direction[0], 0)
+        normal_multiplier = opening[:open_side].to_s == "opposite" ? -1.0 : 1.0
+        hinge_distance = if opening[:swing_direction].to_s == "right"
+                         opening[:offset].to_f + opening[:width].to_f
+                         else
+                         opening[:offset].to_f
+                         end
+        face_offset = door_swing_face_offset(thickness, alignment, opening[:open_side])
+        hinge = Vector3d.new(*point_at(origin, direction, hinge_distance, opening[:sill_height]))
+        hinge += normal * normal_multiplier * face_offset
+        leaf_end = hinge + (normal * normal_multiplier * opening[:width].to_f)
+        [hinge, leaf_end]
+      end
+
+      def self.door_leaf_thickness(opening)
+        raw = opening[:leaf_thickness_mm] || opening["leaf_thickness_mm"] || opening[:leaf_thickness] || opening["leaf_thickness"]
+        value = raw.nil? || raw.to_s.strip.empty? ? DEFAULT_DOOR_LEAF_THICKNESS : raw.to_f
+        value.positive? ? value : DEFAULT_DOOR_LEAF_THICKNESS
+      end
+
+      # The leaf solid is centered on the hinge line. Shift it into the opening
+      # so half the leaf thickness does not sit inside the jamb wall.
+      def self.door_leaf_opening_shift(direction, opening, leaf_thickness)
+        interior = opening[:swing_direction].to_s == "right" ? -1.0 : 1.0
+        direction * interior * (leaf_thickness.to_f / 2.0)
+      end
+
+      def self.create_door_marker(origin, direction, opening, thickness, alignment, options)
+        leaf_thickness = door_leaf_thickness(opening)
         return nil if leaf_thickness <= 0
 
-        normal = Vector3d.new(-direction[1], direction[0], 0)
-        normal_multiplier = opening[:open_side] == "opposite" ? -1.0 : 1.0
-        hinge_distance = if opening[:swing_direction] == "right"
-                         opening[:offset] + opening[:width]
-                         else
-                         opening[:offset]
-                         end
-        hinge = Vector3d.new(*point_at(origin, direction, hinge_distance, opening[:sill_height]))
-        leaf_end = hinge + (normal * normal_multiplier * opening[:width])
+        hinge, leaf_end = door_leaf_points(origin, direction, opening, thickness, alignment)
+        shift = door_leaf_opening_shift(direction, opening, leaf_thickness)
+        hinge += shift
+        leaf_end += shift
         marker_name = opening_marker_name(opening, options)
 
         create(
@@ -607,8 +675,12 @@ module SuBridge
         if raw.end_with?("_solid_after")
           return "#{wall_base}_右段"
         end
-        if raw =~ /_solid_\d+_before\z/
-          return "#{wall_base}_左段"
+        # Every solid before an opening used to share「左段」. A wall with two or
+        # more openings then produced several groups with the same Outliner name.
+        if raw =~ /_solid_(\d+)_before\z/
+          index = Regexp.last_match(1).to_i
+          return "#{wall_base}_左段" if index <= 1
+          return "#{wall_base}_中段#{index}"
         end
 
         if opening

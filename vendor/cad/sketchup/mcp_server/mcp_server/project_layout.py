@@ -22,6 +22,10 @@ def normalize_bounds(
     if len(minimum) != 3 or len(maximum) != 3:
         return None, [f"{label} bounds min and max must be 3D points."]
 
+    if any(value is None for value in (minimum[0], minimum[1], maximum[0], maximum[1])):
+        return None, [f"{label} bounds plan coordinates are missing."]
+    if minimum[2] is None or maximum[2] is None:
+        return None, []
     normalized = {
         "min": [float(minimum[0]), float(minimum[1]), float(minimum[2])],
         "max": [float(maximum[0]), float(maximum[1]), float(maximum[2])],
@@ -206,7 +210,8 @@ def point_3d(value: Any, label: str) -> tuple[list[float] | None, list[str]]:
     """Return one normalized 3D point or validation errors."""
     if not isinstance(value, list) or len(value) != 3:
         return None, [f"{label} must be a 3D point."]
-    return [float(value[0]), float(value[1]), float(value[2])], []
+    z = value[2]
+    return [float(value[0]), float(value[1]), None if z is None else float(z)], []
 
 
 def wall_path_length(path: list[list[float]]) -> float:
@@ -255,9 +260,11 @@ def normalized_walls(
                 errors.extend(point_errors)
                 if normalized_point is not None:
                     normalized_path.append(normalized_point)
-        height = float(wall.get("height", 0))
+        height = wall.get("height")
         thickness = float(wall.get("thickness", 0))
-        if height <= 0:
+        if height is None:
+            pass
+        elif not isinstance(height, (int, float)) or float(height) <= 0:
             errors.append(f"wall height must be positive: {wall_id}")
         if thickness <= 0:
             errors.append(f"wall thickness must be positive: {wall_id}")
@@ -307,12 +314,12 @@ def normalized_openings(
             errors.append(f"opening host_wall not found: {host_wall}")
         offset = float(opening.get("offset", -1))
         width = float(opening.get("width", 0))
-        height = float(opening.get("height", 0))
+        height = opening.get("height")
         if offset < 0:
             errors.append(f"opening offset must be non-negative: {opening_id}")
         if width <= 0:
             errors.append(f"opening width must be positive: {opening_id}")
-        if height <= 0:
+        if height is not None and (not isinstance(height, (int, float)) or float(height) <= 0):
             errors.append(f"opening height must be positive: {opening_id}")
         if wall is not None and offset + width > wall["length"] + 0.001:
             errors.append(

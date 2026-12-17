@@ -40,6 +40,22 @@ class TestFindComponentByName:
         result = find_component_by_name("nonexistent_component_xyz")
         assert result is None
 
+    def test_missing_skp_payload_keeps_size_and_fallback(self):
+        from mcp_server.tools.placement_tools import (
+            component_dimensions_payload,
+            component_fallback_name,
+            find_component_by_name,
+            lighting_fallback_dimensions,
+        )
+
+        sofa = find_component_by_name("现代双人沙发")
+        assert sofa is not None
+        assert component_fallback_name(sofa)
+        dimensions = component_dimensions_payload(sofa)
+        assert dimensions is not None
+        assert dimensions["width"] > 0
+        assert lighting_fallback_dimensions("spotlight")["height"] == 100
+
 
 class TestResolveSkpPath:
     """Tests for resolve_skp_path function."""

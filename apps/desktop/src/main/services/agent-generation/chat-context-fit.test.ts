@@ -101,4 +101,18 @@ describe('compactChatMessagesForLongToolLoop', () => {
       expect(okPrev).toBe(true)
     }
   })
+
+  it('returns a copy before the trim round so callers can replace the source array', () => {
+    const messages: ChatMessage[] = [
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: 'hi' },
+    ]
+    const compacted = compactChatMessagesForLongToolLoop(messages, 6)
+    expect(compacted).not.toBe(messages)
+    messages.length = 0
+    expect(compacted).toEqual([
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: 'hi' },
+    ])
+  })
 })

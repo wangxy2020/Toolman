@@ -32,6 +32,7 @@ export type AgentSettingsFormState = {
   sessionRoundLimit: number
   temperature: number
   maxTokens: string
+  taskTokenLimit: string
   environmentVariables: string
   translationLanguages: [TranslationLanguage, TranslationLanguage]
   autoSpeak: boolean
@@ -64,6 +65,7 @@ export function buildAgentSettingsFormState(
     sessionRoundLimit: assistant.parameters.sessionRoundLimit ?? DEFAULT_SESSION_ROUND_LIMIT,
     temperature: assistant.parameters.temperature ?? 0.7,
     maxTokens: assistant.parameters.maxTokens ? String(assistant.parameters.maxTokens) : '',
+    taskTokenLimit: assistant.parameters.taskTokenLimit ? String(assistant.parameters.taskTokenLimit) : '',
     environmentVariables: assistant.parameters.environmentVariables ?? '',
     translationLanguages: normalizeTranslationLanguages(assistant.parameters.translationLanguages),
     autoSpeak: assistant.parameters.autoSpeak ?? false,
@@ -80,6 +82,7 @@ export function buildAgentSettingsParameters(
     temperature: state.temperature,
     topP: assistant.parameters.topP,
     maxTokens: state.maxTokens.trim() ? Number(state.maxTokens) || undefined : undefined,
+    taskTokenLimit: state.taskTokenLimit.trim() ? Number(state.taskTokenLimit) || undefined : undefined,
     workingDirectory: state.workingDirectory || undefined,
     autonomousMode: state.autonomousMode,
     longTaskMode: false,

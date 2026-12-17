@@ -25,6 +25,14 @@ export TOOLMAN_DEV_IDENTITY_ID="${TOOLMAN_DEV_IDENTITY_ID:-00000000-0000-0000-00
 export TOOLMAN_MOBILE_SYNC="${TOOLMAN_MOBILE_SYNC:-1}"
 
 cd "$ROOT_DIR"
+
+# Refuse a second instance on the same user-data-dir (Cursor agents often re-run this script).
+if pgrep -f -- "--user-data-dir=${USER_DATA_DIR}" >/dev/null 2>&1; then
+  echo "Toolman p2p-dev-a 已在运行（user-data-dir=$USER_DATA_DIR）。跳过重复启动，避免双开。"
+  echo "若要重启：先退出现有 Electron 窗口，或 pkill -f \"user-data-dir=${USER_DATA_DIR}\" 后再执行本脚本。"
+  exit 0
+fi
+
 # Repair Electron if a previous interrupted install left path.txt / dist broken.
 bash "$ROOT_DIR/scripts/ensure-electron-binary.sh"
 unset ELECTRON_RUN_AS_NODE

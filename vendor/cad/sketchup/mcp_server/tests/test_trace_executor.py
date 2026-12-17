@@ -15,6 +15,33 @@ class FakeBridge:
 
     def send(self, request):
         self.requests.append(request)
+        if request.get("method") == "execute_operations":
+            operations = (request.get("params") or {}).get("operations") or []
+            stop_on_error = bool((request.get("params") or {}).get("stop_on_error", True))
+            rows = []
+            for index, operation in enumerate(operations):
+                response = self.responses.pop(0)
+                ok = "error" not in response
+                rows.append(
+                    {
+                        "index": index,
+                        "operation_id": operation.get("operation_id"),
+                        "operation_type": operation.get("operation_type"),
+                        "ok": ok,
+                        "result": response.get("result"),
+                        "response": response,
+                    }
+                )
+                if stop_on_error and not ok:
+                    break
+            return {
+                "result": {
+                    "status": "success" if rows and all(row["ok"] for row in rows) else "failed",
+                    "executed_count": len(rows),
+                    "requested_count": len(operations),
+                    "results": rows,
+                }
+            }
         return self.responses.pop(0)
 
     def disconnect(self):
@@ -60,8 +87,10 @@ def test_execute_bridge_operations_sends_operations_in_order():
 
     assert report["status"] == "success"
     assert report["executed_count"] == 2
-    assert bridge.requests[0]["params"]["operation_type"] == "create_wall"
-    assert bridge.requests[1]["params"]["operation_type"] == "place_component"
+    assert bridge.requests[0]["method"] == "execute_operations"
+    batch_ops = bridge.requests[0]["params"]["operations"]
+    assert batch_ops[0]["operation_type"] == "create_wall"
+    assert batch_ops[1]["operation_type"] == "place_component"
     assert bridge.disconnected is False
 
 
@@ -82,6 +111,7 @@ def test_execute_bridge_operations_stops_on_error_by_default():
     assert report["status"] == "failed"
     assert report["executed_count"] == 1
     assert len(bridge.requests) == 1
+    assert bridge.requests[0]["method"] == "execute_operations"
 
 
 def test_failed_batch_is_not_replayed_operation_by_operation():

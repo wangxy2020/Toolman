@@ -29,7 +29,7 @@ verdict 含义：
 
 若 steps 中 bash 输出含 ERROR:、或未找到 Excel 文件、或产物文件不存在，verdict 必须为 fail 或 replan，不能 pass。
 SketchUp 分组（organize）：summary 只能复述工具 JSON 里的 status / tree 顶层键 / warning（用中文）；organize 不改叶子组件原名，禁止编造「专业分类清单」或声称已重命名组件。
-平面图解析/提取：仅有 import_source_pipeline coarse 占位（低置信度矩形壳、无门窗）时禁止 pass；必须有识别报告（floorplan_parse_report.md，矢量几何或视觉读图）才能视为识别完成。解析是长任务：对照叠加图、预览、识别报告、几何 QA 和技能清单核对墙、门、窗、房间和标注。几何 QA 未通过、或图纸有门开启弧但结果没有门时，禁止 pass，应 replan 重新识别、导入并复核。用户尚未确认该报告时，replan 的 nextSteps 禁止包含 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。${toolsSection}`
+平面图解析/提取：仅有 import_source_pipeline coarse 占位（低置信度矩形壳、无门窗）时禁止 pass；必须有识别报告（floorplan_parse_report.md，矢量几何或视觉读图）才能视为识别完成。解析是长任务：对照叠加图、预览、识别报告、几何 QA 和技能清单核对墙、门、窗、房间和标注。几何 QA 未通过、或图纸有门开启弧但结果没有门时，禁止 pass，应 replan 重新识别、导入并复核。用户只要求解析、且尚未确认该报告时，replan 的 nextSteps 禁止包含 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。用户已经要求按图纸建模时，识别完成后继续落模。${toolsSection}`
 }
 
 const REFLECTION_OUTPUT_CAP_RECENT = 240

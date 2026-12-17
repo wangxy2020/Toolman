@@ -25,10 +25,10 @@ def rectangular_room_operations(
     include_door: bool = False,
     include_window: bool = False,
     door_width: float = 900.0,
-    door_height: float = 2100.0,
+    door_height: float | None = None,
     window_width: float = 1200.0,
-    window_height: float = 1200.0,
-    window_sill: float = 900.0,
+    window_height: float | None = None,
+    window_sill: float | None = None,
 ) -> list[dict[str, Any]]:
     """Build four wall ops for a rectangular room shell (mm, Z-up).
 
@@ -63,7 +63,7 @@ def rectangular_room_operations(
         ("north", "北墙", [x1, y1, z0], [x0, y1, z0], None),
     ]
 
-    if include_door:
+    if include_door and isinstance(door_height, (int, float)) and float(door_height) > 0:
         door_w = min(float(door_width), max(600.0, width - 400.0))
         door_h = min(float(door_height), max(1800.0, height - 100.0))
         offset = max(200.0, (width - door_w) / 2.0)
@@ -86,9 +86,15 @@ def rectangular_room_operations(
             ],
         )
 
-    if include_window:
+    if (
+        include_window
+        and isinstance(window_height, (int, float))
+        and float(window_height) > 0
+        and isinstance(window_sill, (int, float))
+        and float(window_sill) >= 0
+    ):
         win_w = min(float(window_width), max(600.0, width - 400.0))
-        win_h = min(float(window_height), max(600.0, height - window_sill - 100.0))
+        win_h = min(float(window_height), max(600.0, height - float(window_sill) - 100.0))
         offset = max(200.0, (width - win_w) / 2.0)
         walls[3] = (
             "north",
@@ -153,10 +159,10 @@ def execute_rectangular_room(
     include_door: bool = False,
     include_window: bool = False,
     door_width: float = 900.0,
-    door_height: float = 2100.0,
+    door_height: float | None = None,
     window_width: float = 1200.0,
-    window_height: float = 1200.0,
-    window_sill: float = 900.0,
+    window_height: float | None = None,
+    window_sill: float | None = None,
     bridge: SocketBridge | None = None,
 ) -> dict[str, Any]:
     """Create a rectangular room via one execute_operations batch when possible."""

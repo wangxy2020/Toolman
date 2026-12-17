@@ -3,8 +3,12 @@
  * Shared detector so tool-runner, evidence, digest, and retry all agree.
  */
 
+/**
+ * MCP tool JSON `status` values that mean the invocation failed (not a useful
+ * review/pass outcome). Keep in sync with vendor/.../mcp_tool_status.py.
+ */
 const SOFT_STATUS_RE =
-  /^(failed|error|geometry_qa_failed|topology_qa_failed|openings_qa_failed|furniture_clearance_failed|visual_compare_failed|cleanup_failed|not_executed|post_execution_audit_failed)$/i
+  /^(failed|error|blocked|blocked_by_qa|geometry_qa_failed|topology_qa_failed|openings_qa_failed|furniture_clearance_failed|visual_compare_failed|cleanup_failed|not_executed|post_execution_audit_failed|incomplete|rejected|invalid)$/i
 
 type SoftFailureJson = {
   error?: unknown
@@ -23,6 +27,11 @@ type SoftFailureJson = {
       detail?: unknown
     }>
   }
+}
+
+function isConstraintValidationResult(parsed: SoftFailureJson & { checked_count?: unknown }): boolean {
+  if (typeof parsed.checked_count !== 'number' || typeof parsed.status !== 'string') return false
+  return ['passed', 'failed', 'no_constraints'].includes(parsed.status.toLowerCase())
 }
 
 export function looksLikeMcpSoftToolFailure(output: string): boolean {
@@ -47,6 +56,9 @@ export function looksLikeMcpSoftToolFailure(output: string): boolean {
     const parsed = JSON.parse(text) as SoftFailureJson
     if (!parsed || typeof parsed !== 'object') return false
     if (typeof parsed.status !== 'string') return false
+    // Source-constraint validation returns status=failed when checks do not pass.
+    // That is a completed validation result, not a failed tool invocation.
+    if (isConstraintValidationResult(parsed)) return false
     // Treat non-success execute_project_model outcomes as step failures so
     // half-built scenes are not marked completed / "建模成功".
     return SOFT_STATUS_RE.test(parsed.status)

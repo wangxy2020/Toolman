@@ -4,6 +4,7 @@ export {
   looksLikeSketchUpCadGoal,
   looksLikeSketchUpContinueExecuteGoal,
   looksLikeSketchUpFloorplanParseGoal,
+  looksLikeSketchUpFloorplanModelGoal,
   looksLikeParsedFurniturePlacementGoal,
   looksLikeWallContourFloorGoal,
   looksLikeSketchUpFloorplanParseOnlyGoal,
@@ -21,6 +22,6 @@ export {
   coerceSketchUpFloorplanParsePlan,
   /** @deprecated Live path does not call this; kept for unit tests only. */
   coerceSketchUpMisroutedPlan,
-  /** Live SketchUp repair: canonical parse, confirm gate, arg patch, execute order. */
+  /** Pass-through; SketchUp live path is agent-loop (kept for API/tests). */
   repairSketchUpCadPlan,
 } from './plan-repair-sketchup.js'

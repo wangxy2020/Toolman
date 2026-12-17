@@ -1,8 +1,16 @@
+/**
+ * LEGACY / support helpers for SketchUp long tasks.
+ *
+ * Live chat + resume path: `runTaskAgentLoop` + tool-guard (no plan rewriting).
+ * `repairSketchUpCadPlan` is a pass-through. Coerce/build* plan builders are
+ * retained for unit tests and recipe helpers (`floorplanParseBashCommand`,
+ * `planWallContourFloors`, `requestedFloorplanSourceForTask`, …).
+ * Do not reintroduce P1–P8 injection on the live path.
+ */
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 import {
-  isBranchOnlyEditMetadata,
   looksLikeSketchUpOrganizeOnly,
   parseToolArgsJsonLenient,
   repairToolArgsJson,
@@ -14,12 +22,16 @@ import { encodeMcpToolName } from '../../mcp-tool-utils'
 import { tryMatchSketchUpBranchEditMacro } from '../branch-edit-macros.js'
 import { readComposedDesignModel } from '../design-model-files.js'
 import {
-  looksLikeExplicitModelConfirm,
+  PARSE_INTERPRETATION_PATH,
+  PARSE_JSON_PATH,
+  PARSE_REPORT_PATH,
+  interpretationCandidates,
+  parseReportCandidates,
+} from '../floorplan-artifacts.js'
+import {
   looksLikeSketchUpCadGoal,
   looksLikeSketchUpContinueExecuteGoal,
   looksLikeSketchUpFloorplanParseGoal,
-  looksLikeParsedFurniturePlacementGoal,
-  looksLikeWallContourFloorGoal,
   wallContourFloorThicknessMm,
   looksLikeSketchUpFloorplanParseOnlyGoal,
   looksLikeSketchUpGoal,
@@ -29,13 +41,12 @@ import {
   findFirstFloorplanRelativePath,
   findFloorplanRelativePathForTask,
 } from './plan-repair-sketchup-floorplan-paths.js'
-import { stripInventedOpeningsOnCadExecute } from './plan-repair-sketchup-openings.js'
 import {
   listPlannerToolNamesForTask,
-  SKETCHUP_BRANCH_FORBIDDEN_TOOLS,
 } from './planner-tool-utils.js'
 import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 import { stringifyToolArgs } from './plan-repair-tools-builders.js'
+import { computeSurfaceContours, type SurfaceIssue } from './surface-contours.js'
 
 export { stripInventedOpeningsOnCadExecute } from './plan-repair-sketchup-openings.js'
 export {
@@ -167,9 +178,9 @@ type VectorInterpretationInfo = {
   relativePath: string
   absolutePath: string
   wallCount: number
-  widthMm: number
-  depthMm: number
-  wallHeightMm: number
+  widthMm?: number
+  depthMm?: number
+  wallHeightMm?: number
 }
 
 /** True when design_model is the MCP coarse 6×4 shell (or far fewer walls than vector parse). */
@@ -383,10 +394,10 @@ export function coerceSketchUpContinueExecutePlan(
             import_id: importId,
             source_interpretation_path:
               interpretation?.relativePath || SOURCE_INTERPRETATION_JSON,
-            wall_height: interpretation?.wallHeightMm ?? 2500,
+            ...(interpretation?.wallHeightMm ? { wall_height: interpretation.wallHeightMm } : {}),
             wall_thickness: 120,
-            width: interpretation?.widthMm,
-            depth: interpretation?.depthMm,
+            ...(interpretation?.widthMm ? { width: interpretation.widthMm } : {}),
+            ...(interpretation?.depthMm ? { depth: interpretation.depthMm } : {}),
             overwrite: true,
           }),
         },
@@ -485,9 +496,9 @@ export function coerceSketchUpContinueExecutePlan(
 }
 
 const PHASE_DIR = 'scripts/su_phases'
-const PARSE_REPORT_MD = `${PHASE_DIR}/floorplan_parse_report.md`
-const PARSE_REPORT_JSON = `${PHASE_DIR}/floorplan_parse.json`
-const SOURCE_INTERPRETATION_JSON = `${PHASE_DIR}/source_interpretation.json`
+const PARSE_REPORT_MD = PARSE_REPORT_PATH
+const PARSE_REPORT_JSON = PARSE_JSON_PATH
+const SOURCE_INTERPRETATION_JSON = PARSE_INTERPRETATION_PATH
 
 /**
  * Floorplan recognition → confirmable report.
@@ -495,7 +506,7 @@ const SOURCE_INTERPRETATION_JSON = `${PHASE_DIR}/source_interpretation.json`
  * Never treats coarse import_source_pipeline as recognition.
  * Full inventory: walls, rooms, furniture (name/size/pos), door geom, MEP layers.
  */
-function resolveFloorplanVectorParseScript(): string {
+function resolveFloorplanVectorParseScriptPath(): string {
   const candidates = [
     join(__dirname, 'floorplan-vector-parse.py'),
     join(__dirname, '..', '..', 'src', 'main', 'services', 'task-runtime', 'planner', 'floorplan-vector-parse.py'),
@@ -517,7 +528,7 @@ function resolveFloorplanVectorParseScript(): string {
     ),
   ]
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return readFileSync(candidate, 'utf8')
+    if (existsSync(candidate)) return candidate
   }
   throw new Error(
     `floorplan-vector-parse.py not found (searched: ${candidates.join(', ')})`,
@@ -530,27 +541,29 @@ export function requestedFloorplanSourceForTask(task?: TaskPlanContext): string 
   return `${task?.goal ?? ''} ${task?.title ?? ''}`.trim()
 }
 
+/** Quote one bash word. Single quotes keep `$()`, backticks, and `$VAR` literal. */
+export function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
 export function floorplanParseBashCommand(
   reportMd = PARSE_REPORT_MD,
   reportJson = PARSE_REPORT_JSON,
   requestedSource = '',
 ): string {
-  const script = resolveFloorplanVectorParseScript()
+  const scriptPath = resolveFloorplanVectorParseScriptPath()
+  const script = readFileSync(scriptPath, 'utf8')
   const marker = '# === TOOLMAN_OUT_PATHS ==='
   if (!script.includes(marker)) {
     throw new Error('floorplan-vector-parse.py missing TOOLMAN_OUT_PATHS marker')
   }
-  const [head, tail] = script.split(marker)
   return [
-    "python3 <<'PY'",
-    head.trimEnd(),
-    marker,
-    `OUT_MD = ${JSON.stringify(reportMd)}`,
-    `OUT_JSON = ${JSON.stringify(reportJson)}`,
-    `REQUESTED_SOURCE = ${JSON.stringify(requestedSource)}`,
-    (tail ?? '').trimStart(),
-    'PY',
-  ].join('\n')
+    `TOOLMAN_SCRIPT_DIR=${shellSingleQuote(dirname(scriptPath))}`,
+    `OUT_MD=${shellSingleQuote(reportMd)}`,
+    `OUT_JSON=${shellSingleQuote(reportJson)}`,
+    `REQUESTED_SOURCE=${shellSingleQuote(requestedSource)}`,
+    `python3 ${shellSingleQuote(scriptPath)}`,
+  ].join(' ')
 }
 
 /**
@@ -658,7 +671,7 @@ export function buildFloorplanParseRepairSteps(task?: TaskPlanContext): TaskPlan
           source_path: sourcePath,
           import_id: importId,
           source_interpretation_path: SOURCE_INTERPRETATION_JSON,
-          wall_height: 2500,
+          ...(typeof interpretationHeight(task) === 'number' ? { wall_height: interpretationHeight(task) } : {}),
           wall_thickness: 120,
           overwrite: true,
         }),
@@ -705,7 +718,7 @@ function taskSearchRoots(task?: TaskPlanContext): string[] {
 
 function floorplanParseReportExistsOnDisk(task?: TaskPlanContext): boolean {
   for (const root of taskSearchRoots(task)) {
-    for (const rel of [PARSE_REPORT_MD, 'floorplan_parse_report.md']) {
+    for (const rel of parseReportCandidates()) {
       const path = join(root, rel)
       if (!existsSync(path)) continue
       try {
@@ -718,9 +731,35 @@ function floorplanParseReportExistsOnDisk(task?: TaskPlanContext): boolean {
   return false
 }
 
+function confirmedWallHeight(raw: {
+  height_mm?: unknown
+  height_source?: unknown
+  project_wall_height?: { confirmed?: unknown; value?: unknown }
+}): number | undefined {
+  const source = String(raw.height_source || '')
+  const height = Number(raw.height_mm)
+  if (
+    Number.isFinite(height) &&
+    height > 0 &&
+    ['drawing_dimension', 'CAD_geometry', 'manual_input', 'project_configuration'].includes(source)
+  ) {
+    return height
+  }
+  const project = raw.project_wall_height
+  const projectHeight = Number(project?.value)
+  if (project?.confirmed === true && Number.isFinite(projectHeight) && projectHeight > 0) {
+    return projectHeight
+  }
+  return undefined
+}
+
+function interpretationHeight(task?: TaskPlanContext): number | undefined {
+  return readVectorInterpretationInfo(task)?.wallHeightMm
+}
+
 function readVectorInterpretationInfo(task?: TaskPlanContext): VectorInterpretationInfo | null {
   for (const root of taskSearchRoots(task)) {
-    for (const rel of [SOURCE_INTERPRETATION_JSON, 'source_interpretation.json']) {
+    for (const rel of interpretationCandidates()) {
       const absolutePath = join(root, rel)
       if (!existsSync(absolutePath)) continue
       try {
@@ -729,6 +768,9 @@ function readVectorInterpretationInfo(task?: TaskPlanContext): VectorInterpretat
           wall_candidates?: unknown[]
           scale?: { width?: unknown; depth?: unknown }
           space_candidates?: Array<{ footprint?: unknown[] }>
+          height_mm?: unknown
+          height_source?: unknown
+          project_wall_height?: { confirmed?: unknown; value?: unknown }
         }
         const walls = Array.isArray(raw.walls)
           ? raw.walls
@@ -736,15 +778,15 @@ function readVectorInterpretationInfo(task?: TaskPlanContext): VectorInterpretat
             ? raw.wall_candidates
             : []
         if (walls.length < 4) continue
-        const widthMm = Number(raw.scale?.width) || 6000
-        const depthMm = Number(raw.scale?.depth) || 4000
+        const widthMm = Number(raw.scale?.width)
+        const depthMm = Number(raw.scale?.depth)
         return {
           relativePath: rel.includes('/') ? rel : SOURCE_INTERPRETATION_JSON,
           absolutePath,
           wallCount: walls.length,
-          widthMm,
-          depthMm,
-          wallHeightMm: 2500,
+          ...(Number.isFinite(widthMm) && widthMm > 0 ? { widthMm } : {}),
+          ...(Number.isFinite(depthMm) && depthMm > 0 ? { depthMm } : {}),
+          ...(confirmedWallHeight(raw) !== undefined ? { wallHeightMm: confirmedWallHeight(raw) } : {}),
         }
       } catch {
         continue
@@ -1206,16 +1248,16 @@ export function patchSketchUpPlanToolArgs(plan: TaskPlan, task?: TaskPlanContext
         // Agents invent right_offset; bridge only accepts position_x from wall start.
         delete patched.right_offset
         if (short === 'create_door') {
-          patched.width = typeof args.width === 'number' ? args.width : 900
-          patched.height = typeof args.height === 'number' ? args.height : 2100
+          if (typeof args.width === 'number') patched.width = args.width
+          if (typeof args.height === 'number') patched.height = args.height
           patched.swing_direction =
             typeof args.swing_direction === 'string' && args.swing_direction.trim()
               ? args.swing_direction
               : 'left'
         } else {
-          patched.width = typeof args.width === 'number' ? args.width : 1200
-          patched.height = typeof args.height === 'number' ? args.height : 1000
-          patched.sill_height = typeof args.sill_height === 'number' ? args.sill_height : 900
+          if (typeof args.width === 'number') patched.width = args.width
+          if (typeof args.height === 'number') patched.height = args.height
+          if (typeof args.sill_height === 'number') patched.sill_height = args.sill_height
         }
         return {
           ...step,
@@ -1297,13 +1339,13 @@ export function patchSketchUpPlanToolArgs(plan: TaskPlan, task?: TaskPlanContext
           ) {
             patched.source_interpretation_path = interpretation.relativePath
           }
-          if (interpretation && typeof args.wall_height !== 'number') {
+          if (interpretation?.wallHeightMm && typeof args.wall_height !== 'number') {
             patched.wall_height = interpretation.wallHeightMm
           }
-          if (interpretation && typeof args.width !== 'number') {
+          if (interpretation?.widthMm && typeof args.width !== 'number') {
             patched.width = interpretation.widthMm
           }
-          if (interpretation && typeof args.depth !== 'number') {
+          if (interpretation?.depthMm && typeof args.depth !== 'number') {
             patched.depth = interpretation.depthMm
           }
           patched.overwrite = args.overwrite !== false
@@ -1356,7 +1398,8 @@ export function patchSketchUpPlanToolArgs(plan: TaskPlan, task?: TaskPlanContext
                 typeof args.project_path === 'string' && args.project_path.trim()
                   ? args.project_path
                   : fallbackProjectPath,
-              clean_before_execute: args.clean_before_execute !== false,
+              // Always clear the scene before floorplan execute — false here stacks overlapping walls.
+              clean_before_execute: true,
             }),
           },
         }
@@ -1397,57 +1440,13 @@ function shortToolName(toolName: string | undefined): string {
   return toolName.includes('__') ? (toolName.split('__').pop() ?? toolName) : toolName
 }
 
-function stripBranchForbiddenImportTools(plan: TaskPlan): TaskPlan {
-  const forbidden = new Set(
-    SKETCHUP_BRANCH_FORBIDDEN_TOOLS.map((name) => name.toLowerCase()),
-  )
-  return {
-    ...plan,
-    steps: plan.steps.filter((step) => {
-      const short = shortToolName(step.tool?.toolName).toLowerCase()
-      return !forbidden.has(short)
-    }),
-  }
-}
+
 
 /**
  * Ensure trunk import extract/review steps carry import_id when a prior step produced one,
  * or when args already have a usable import_id-like field.
  */
-function ensureImportIdOnExtractSteps(plan: TaskPlan): TaskPlan {
-  let lastImportId: string | null = null
-  const steps = plan.steps.map((step) => {
-    if (!step.tool?.toolName) return step
-    const short = shortToolName(step.tool.toolName).toLowerCase()
-    const args = parseToolArgsJsonLenient(step.tool.argsJson || '{}')
-    if (typeof args.import_id === 'string' && args.import_id.trim()) {
-      lastImportId = args.import_id.trim()
-    }
-    if (
-      /^(extract_floorplan_source|review_import_stages|validate_import_source_constraints|review_model_against_import_source)$/.test(
-        short,
-      )
-    ) {
-      if ((!args.import_id || !String(args.import_id).trim()) && lastImportId) {
-        return {
-          ...step,
-          tool: {
-            ...step.tool,
-            argsJson: stringifyToolArgs({ ...args, import_id: lastImportId }),
-          },
-        }
-      }
-    }
-    if (/^(register_import_source|prepare_import_source|import_source_pipeline)$/.test(short)) {
-      // Prefer pipeline which returns import_id; leave as-is but remember placeholder chain.
-      if (typeof args.import_id === 'string' && args.import_id.trim()) {
-        lastImportId = args.import_id.trim()
-      }
-    }
-    return step
-  })
-  return { ...plan, steps }
-}
+
 
 const UNCONFIRMED_FLOORPLAN_EXECUTE_RE =
   /execute_project_model|build_and_execute_rectangular_space|create_rectangular_room/i
@@ -1471,54 +1470,6 @@ export function gateUnconfirmedFloorplanExecute(plan: TaskPlan): TaskPlan {
       ? `${plan.summary}；未确认识别报告前已去掉落模`
       : '未确认识别报告前不落模',
     steps,
-  }
-}
-
-/**
- * A parse-only goal must run the canonical vector parser.
- * Listing the folder and pasting an existing report keeps merged room names
- * (two 次卧 collapsed into one).
- */
-export function buildConfirmedFloorplanExecutePlan(goal: string): TaskPlan {
-  return {
-    goal,
-    summary: '已确认识别报告，执行落模',
-    steps: [
-      {
-        kind: 'tool',
-        title: '围护落模到 SketchUp',
-        description: '确认后的 execute_project_model。',
-        tool: {
-          toolName: 'mcp__sketchup-mcp-server__execute_project_model',
-          argsJson: stringifyToolArgs({ project_path: '.', clean_before_execute: true }),
-        },
-      },
-      {
-        kind: 'tool',
-        title: '按类型整理 Outliner',
-        description: '落模后按类别整理实体。',
-        tool: {
-          toolName: 'mcp__sketchup-mcp-server__organize_project_entities',
-          argsJson: stringifyToolArgs({
-            project_path: '.',
-            scheme: 'by_category',
-            max_depth: 3,
-            include_structure: true,
-            force: true,
-            dry_run: false,
-            use_scene_fallback: true,
-          }),
-        },
-      },
-      {
-        kind: 'tool',
-        title: '场景验收',
-        tool: {
-          toolName: 'mcp__sketchup-mcp-server__get_scene_info',
-          argsJson: stringifyToolArgs({}),
-        },
-      },
-    ],
   }
 }
 
@@ -1609,7 +1560,7 @@ function footprintArea(points: FloorPoint[]): number {
   return Math.abs(sum) / 2
 }
 
-function floorContourSteps(label: string, points: FloorPoint[], thickness: number): TaskPlanStep[] {
+function floorContourSteps(label: string, points: FloorPoint[], thickness: number, spaceId: string): TaskPlanStep[] {
   return [
     {
       kind: 'tool',
@@ -1622,6 +1573,8 @@ function floorContourSteps(label: string, points: FloorPoint[], thickness: numbe
           closed: true,
           layer: 'Floors',
           name: `地面_${label}`,
+          toolman_floor_id: spaceId,
+          toolman_space_id: spaceId,
         }),
       },
     },
@@ -2050,7 +2003,19 @@ function innerContourWithDoorCenters(
   return cleaned
 }
 
-function floorBoxSteps(projectPath: string, thickness: number, task?: TaskPlanContext): TaskPlanStep[] {
+export type WallContourFloorPlan = {
+  steps: TaskPlanStep[]
+  issues: SurfaceIssue[]
+  wallEnclosedCount: number
+  fallbackCount: number
+  contourError?: string
+}
+
+export function planWallContourFloors(
+  projectPath: string,
+  thickness: number,
+  task?: TaskPlanContext,
+): WallContourFloorPlan {
   const model = floorDesignModel(projectPath, task)
   const walls = readFloorWalls(model)
   const doors = readFloorDoors(model)
@@ -2058,6 +2023,10 @@ function floorBoxSteps(projectPath: string, thickness: number, task?: TaskPlanCo
     model?.spaces && typeof model.spaces === 'object'
       ? (model.spaces as Record<string, unknown>)
       : {}
+  const contours = model && walls.length > 0 ? computeSurfaceContours(model) : null
+  const scripted =
+    contours?.status === 'ok' ? contours.floors.filter((floor) => floor.source !== 'footprint_minus_walls') : []
+  const scriptedSpaces = new Set(scripted.map((floor) => floor.space_id))
   const steps: TaskPlanStep[] = [
     {
       kind: 'tool',
@@ -2066,7 +2035,10 @@ function floorBoxSteps(projectPath: string, thickness: number, task?: TaskPlanCo
       tool: {
         toolName: 'mcp__sketchup-mcp-server__query_entities',
         argsJson: stringifyToolArgs({
-          layer: 'Floors',
+          // Name match (not only Floors layer): after organize, husks may sit on Layer0
+          // or nested under assembly groups and still stack on the next rebuild.
+          entity_type: 'group',
+          name_contains: '地面_',
           recursive: true,
           include_components: true,
           limit: 2000,
@@ -2085,17 +2057,112 @@ function floorBoxSteps(projectPath: string, thickness: number, task?: TaskPlanCo
       },
     },
   ]
+  for (const floor of scripted) {
+    const points = cleanFootprint(floor.polygon.map(([x, y]) => ({ x, y })))
+    if (points.length >= 3) steps.push(...floorContourSteps(floor.name, points, thickness, floor.space_id))
+  }
+  let fallbackCount = 0
   for (const [spaceId, raw] of Object.entries(spaces)) {
-    if (!raw || typeof raw !== 'object') continue
+    if (!raw || typeof raw !== 'object' || scriptedSpaces.has(spaceId)) continue
     const space = raw as { name?: unknown; footprint?: unknown }
     const points = readFootprintPoints(space.footprint)
     if (!points) continue
     const cleaned = innerContourWithDoorCenters(cleanFootprint(points), walls, doors)
     if (cleaned.length < 3) continue
     const label = typeof space.name === 'string' && space.name.trim() ? space.name.trim() : spaceId
-    steps.push(...floorContourSteps(label, cleaned, thickness))
+    steps.push(...floorContourSteps(label, cleaned, thickness, spaceId))
+    fallbackCount += 1
   }
-  return steps
+  return {
+    steps,
+    issues: contours?.status === 'ok' ? contours.issues.filter((issue) => !issue.code.startsWith('ceiling_')) : [],
+    wallEnclosedCount: scripted.length,
+    fallbackCount,
+    ...(contours?.status === 'error' ? { contourError: contours.message } : {}),
+  }
+}
+
+export function floorBoxSteps(projectPath: string, thickness: number, task?: TaskPlanContext): TaskPlanStep[] {
+  return planWallContourFloors(projectPath, thickness, task).steps
+}
+
+const CEILING_LAYER = 'Ceilings'
+
+/**
+ * Ceiling zones become solids between their bottom elevation and the storey
+ * height: each outline is drawn at the top and pushed down (push_pull always
+ * extrudes downward).
+ */
+export function planCeilingZones(projectPath: string, task?: TaskPlanContext): {
+  steps: TaskPlanStep[]
+  issues: SurfaceIssue[]
+  ceilingCount: number
+  contourError?: string
+} {
+  const model = floorDesignModel(projectPath, task)
+  const zones = model?.ceiling_zones
+  const hasZones = Boolean(zones && typeof zones === 'object' && Object.keys(zones as object).length > 0)
+  const contours = model && hasZones ? computeSurfaceContours(model) : null
+  const ceilings = contours?.status === 'ok' ? contours.ceilings : []
+  const steps: TaskPlanStep[] = [
+    {
+      kind: 'tool',
+      title: '查找已有吊顶',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__query_entities',
+        argsJson: stringifyToolArgs({
+          entity_type: 'group',
+          layer: CEILING_LAYER,
+          recursive: true,
+          include_components: true,
+          limit: 2000,
+        }),
+      },
+    },
+    {
+      kind: 'tool',
+      title: '删除已有吊顶',
+      tool: {
+        toolName: 'mcp__sketchup-mcp-server__delete_entity',
+        argsJson: stringifyToolArgs({ entity_ids: ['__RESOLVE__'] }),
+      },
+    },
+  ]
+  for (const ceiling of ceilings) {
+    const label = `${ceiling.name}_${ceiling.ceiling_id}`
+    steps.push(
+      {
+        kind: 'tool',
+        title: `绘制吊顶 ${label} 轮廓`,
+        tool: {
+          toolName: 'mcp__sketchup-mcp-server__create_line',
+          argsJson: stringifyToolArgs({
+            points: ceiling.polygon.map(([x, y]) => [x, y, ceiling.top_mm]),
+            closed: true,
+            layer: CEILING_LAYER,
+            name: `吊顶_${label}`,
+            toolman_ceiling_id: ceiling.ceiling_id,
+            ...(ceiling.space_id ? { toolman_space_id: ceiling.space_id } : {}),
+          }),
+        },
+      },
+      {
+        kind: 'tool',
+        title: `拉伸吊顶 ${label}`,
+        description: `从层高 ${ceiling.top_mm} mm 向下拉到底标高 ${ceiling.bottom_mm} mm。`,
+        tool: {
+          toolName: 'mcp__sketchup-mcp-server__push_pull',
+          argsJson: stringifyToolArgs({ entity_ids: ['__RESOLVE__'], distance: ceiling.top_mm - ceiling.bottom_mm }),
+        },
+      },
+    )
+  }
+  return {
+    steps,
+    issues: contours?.status === 'ok' ? contours.issues.filter((issue) => issue.code.startsWith('ceiling_')) : [],
+    ceilingCount: ceilings.length,
+    ...(contours?.status === 'error' ? { contourError: contours.message } : {}),
+  }
 }
 
 export function buildWallContourFloorPlan(
@@ -2121,294 +2188,11 @@ export function buildWallContourFloorPlan(
   }
 }
 
-export function buildCanonicalFloorplanParsePlan(
-  goal: string,
-  task?: TaskPlanContext,
-): TaskPlan {
-  const sourcePath = findFloorplanRelativePathForTask(task)
-  const projectPath = task ? resolveTaskToolWorkingDirectory(task) : '.'
-  const importId = task?.id
-    ? `review_${task.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`
-    : 'review_floorplan'
-  const steps: TaskPlanStep[] = [floorplanParseStep(task)]
-  if (sourcePath) {
-    steps.push({
-      kind: 'tool',
-      title: '生成并校验 design_model.json',
-      description:
-        '读取刚生成的 source_interpretation.json，写入墙体、对齐后的家具/水电候选，执行墙体几何与拓扑 QA，并生成带家具的 design_model_preview.svg。此步骤只准备可审阅数据，不创建 SketchUp 实体。',
-      tool: {
-        toolName: 'mcp__sketchup-mcp-server__import_floorplan_to_model',
-        argsJson: stringifyToolArgs({
-          project_path: projectPath,
-          source_path: sourcePath,
-          import_id: importId,
-          source_interpretation_path: SOURCE_INTERPRETATION_JSON,
-          wall_height: 2500,
-          wall_thickness: 120,
-          overwrite: true,
-        }),
-      },
-    })
-    steps.push(floorplanConstraintStep(task))
-    steps.push({
-      kind: 'tool',
-      title: '复核导入阶段与图纸一致性',
-      description:
-        '调用导入复核，对照识别报告、几何 QA、叠加图和预览，确认墙、门、窗、房间和标注是否齐全。此步骤不创建 SketchUp 实体。',
-      tool: {
-        toolName: 'mcp__sketchup-mcp-server__review_import_stages',
-        argsJson: stringifyToolArgs({
-          project_path: projectPath,
-          import_id: importId,
-        }),
-      },
-    })
-  }
-  return {
-    goal,
-    summary:
-      '平面图识别 → 生成 design_model.json → 几何 QA 与导入复核（等待确认，不执行 SketchUp）',
-    steps,
-  }
-}
-
-function applyCanonicalFloorplanParse(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  const goal = (plan.goal ?? '').trim()
-  if (!looksLikeSketchUpFloorplanParseOnlyGoal(goal)) return plan
-  const canonical = buildCanonicalFloorplanParsePlan(goal || plan.goal, task)
-  const blocked = /execute_project_model|build_and_execute_rectangular_space|create_rectangular_room/i
-  const covered = /floorplan|import_floorplan_to_model|validate_import_source_constraints|review_import_stages|^bash$/i
-  const extras = plan.steps.filter((step) => {
-    const name = step.tool?.toolName ?? ''
-    if (!name || blocked.test(name) || covered.test(name)) return false
-    return /record_import_correction|apply_design_model_correction|capture_design|review_model_against_import_source|fs_read/i.test(
-      name,
-    )
-  })
-  if (extras.length === 0) return canonical
-  return {
-    ...canonical,
-    summary: `${canonical.summary}；保留反思补充的复核步骤`,
-    steps: [...canonical.steps, ...extras],
-  }
-}
-
 /**
- * Live SketchUp plan repair (one path). Does not call coerceSketchUp* rewriters.
- * Parse-only → canonical bash. Confirm → keep/insert execute. Else: gate execute
- * before confirm, patch args, execute before organize, drop fantasy CAD bash,
- * strip import tools on branch-only edits.
+ * SketchUp tasks now run in the tool-calling agent loop with a per-call guard
+ * (agent-loop/tool-guard.ts). Plan-level rewriting no longer runs; the model
+ * chooses every tool itself. Kept as a pass-through for non-SketchUp callers.
  */
-function dropSatisfiedSourceInterpretation(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  if (!readVectorInterpretationInfo(task)) return plan
-  const steps = plan.steps.filter(
-    (step) => !/generate_source_interpretation/i.test(step.tool?.toolName ?? ''),
-  )
-  if (steps.length === plan.steps.length) return plan
-  return { ...plan, steps }
-}
-
-function confirmGoalText(plan: TaskPlan, task?: TaskPlanContext): string {
-  return [plan.goal, task?.goal, task?.title].filter((text) => Boolean(text?.trim())).join('\n')
-}
-
-function ensureExecuteOnConfirmedFloorplan(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  const goal = confirmGoalText(plan, task)
-  if (!looksLikeExplicitModelConfirm(goal)) return plan
-  if (
-    plan.steps.some((step) => /execute_project_model/i.test(step.tool?.toolName ?? ''))
-  ) {
-    return plan
-  }
-  const ready = plan.steps.some((step) =>
-    /import_source_pipeline|import_floorplan_to_model|organize_project_entities/i.test(
-      step.tool?.toolName ?? '',
-    ),
-  )
-  if (!ready) {
-    const confirmed = buildConfirmedFloorplanExecutePlan(plan.goal || goal)
-    return {
-      ...confirmed,
-      goal: plan.goal || confirmed.goal,
-      summary: plan.summary || confirmed.summary,
-    }
-  }
-  const executeStep: TaskPlanStep = {
-    kind: 'tool',
-    title: '围护落模到 SketchUp',
-    description: '确认后的 execute_project_model。',
-    tool: {
-      toolName: 'mcp__sketchup-mcp-server__execute_project_model',
-      argsJson: stringifyToolArgs({ project_path: '.', clean_before_execute: true }),
-    },
-  }
-  const steps = plan.steps.flatMap((step) => {
-    if (/build_and_execute_rectangular_space|create_rectangular_room/i.test(step.tool?.toolName ?? '')) {
-      return [executeStep]
-    }
-    return [step]
-  })
-  if (steps.some((step) => /execute_project_model/i.test(step.tool?.toolName ?? ''))) {
-    return { ...plan, steps }
-  }
-  const organizeIdx = steps.findIndex((step) =>
-    /organize_project_entities/i.test(step.tool?.toolName ?? ''),
-  )
-  if (organizeIdx >= 0) steps.splice(organizeIdx, 0, executeStep)
-  else steps.push(executeStep)
-  return { ...plan, steps }
-}
-
-/**
- * Plain 「画房间」must stay on the rectangular room tool — never execute_project_model,
- * which would rebuild leftover CAD walls from a prior parse.
- */
-function coerceRoomShellAwayFromFloorplanExecute(plan: TaskPlan): TaskPlan {
-  const goal = (plan.goal ?? '').trim()
-  if (!goal) return plan
-  if (
-    looksLikeSketchUpCadGoal(goal) ||
-    looksLikeSketchUpFloorplanParseGoal(goal) ||
-    looksLikeSketchUpContinueExecuteGoal(goal) ||
-    looksLikeExplicitModelConfirm(goal)
-  ) {
-    return plan
-  }
-  const macro = tryMatchSketchUpBranchEditMacro(goal)
-  if (!macro || macro.intent !== 'room_shell') return plan
-  const toolNames = plan.steps.map((step) => step.tool?.toolName ?? '').filter(Boolean)
-  const hasFloorplanExecute = toolNames.some((name) =>
-    /execute_project_model|import_source_pipeline|import_floorplan_to_model/i.test(name),
-  )
-  const hasRoomTool = toolNames.some((name) =>
-    /build_and_execute_rectangular_space|create_rectangular_room/i.test(name),
-  )
-  if (!hasFloorplanExecute && hasRoomTool) return plan
-  return { ...plan, summary: macro.summary, steps: macro.steps }
-}
-
-function appendFloorsAfterExecute(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  const hasExecute = plan.steps.some((step) =>
-    /execute_project_model/i.test(step.tool?.toolName ?? ''),
-  )
-  if (!hasExecute) return plan
-  if (plan.steps.some((step) => /create_line/i.test(step.tool?.toolName ?? ''))) return plan
-  const projectPath = task ? resolveTaskToolWorkingDirectory(task) || '.' : '.'
-  const thickness = wallContourFloorThicknessMm([plan.goal, task?.goal, task?.title].filter(Boolean).join('\n'))
-  const floorSteps = floorBoxSteps(projectPath, thickness, task).filter(
-    (step) => !/get_scene_info/i.test(step.tool?.toolName ?? ''),
-  )
-  if (!floorSteps.some((step) => /create_line/i.test(step.tool?.toolName ?? ''))) return plan
-  const executeIdx = plan.steps.findIndex((step) =>
-    /execute_project_model/i.test(step.tool?.toolName ?? ''),
-  )
-  const steps = [...plan.steps]
-  steps.splice(executeIdx + 1, 0, ...floorSteps)
-  return {
-    ...plan,
-    summary: plan.summary
-      ? `${plan.summary}；墙体落模后按墙内轮廓创建地面`
-      : '墙体落模后按墙内轮廓创建地面',
-    steps,
-  }
-}
-
-export function repairSketchUpCadPlan(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  const furnitureGoal = [plan.goal, task?.goal, task?.title].filter(Boolean).join('\n')
-  if (looksLikeParsedFurniturePlacementGoal(furnitureGoal)) {
-    return buildParsedFurniturePlacementPlan(plan.goal || furnitureGoal, task)
-  }
-  if (looksLikeWallContourFloorGoal(furnitureGoal)) {
-    return buildWallContourFloorPlan(plan.goal || furnitureGoal, task)
-  }
-  let next = applyCanonicalFloorplanParse(plan, task)
-  next = coerceRoomShellAwayFromFloorplanExecute(next)
-  next = dropSatisfiedSourceInterpretation(next, task)
-  next = gateUnconfirmedFloorplanExecute(next)
-  next = ensureExecuteOnConfirmedFloorplan(next, task)
-  next = stripInventedOpeningsOnCadExecute(next)
-  next = ensureExecuteBeforeOrganize(next)
-  next = patchSketchUpPlanToolArgs(next, task)
-  if (planUsesFantasyCadBash(next)) {
-    next = {
-      ...next,
-      steps: next.steps.filter((step) => {
-        if (step.tool?.toolName !== 'bash') return true
-        const args = parseToolArgsJsonLenient(step.tool.argsJson || '{}')
-        const command = typeof args.command === 'string' ? args.command : ''
-        return !looksLikeFantasyCadBash(command)
-      }),
-    }
-  }
-  if (task && isBranchOnlyEditMetadata(task.metadata)) {
-    next = stripBranchForbiddenImportTools(next)
-  } else {
-    next = ensureImportIdOnExtractSteps(next)
-  }
-  next = appendFloorsAfterExecute(next, task)
-  return patchConfirmedModelReviewArgs(next, task)
-}
-
-function patchConfirmedModelReviewArgs(plan: TaskPlan, task?: TaskPlanContext): TaskPlan {
-  const goal = confirmGoalText(plan, task)
-  const confirming =
-    looksLikeExplicitModelConfirm(goal) || looksLikeSketchUpContinueExecuteGoal(goal)
-  if (!confirming) return plan
-  const projectPath = task ? resolveTaskToolWorkingDirectory(task) || '.' : '.'
-  const importId = existingFloorplanImportId(task)
-  const steps = plan.steps.map((step) => {
-    const name = step.tool?.toolName ?? ''
-    if (!/review_model_against_import_source/i.test(name) || !step.tool) return step
-    return {
-      ...step,
-      tool: {
-        ...step.tool,
-        argsJson: stringifyToolArgs({
-          project_path: projectPath,
-          import_id: importId,
-        }),
-      },
-    }
-  })
-  const hasReview = steps.some((step) =>
-    /review_model_against_import_source/i.test(step.tool?.toolName ?? ''),
-  )
-  const hasCapture = steps.some((step) => /capture_design/i.test(step.tool?.toolName ?? ''))
-  const hasExecute = steps.some((step) => /execute_project_model/i.test(step.tool?.toolName ?? ''))
-  if (!hasExecute) return { ...plan, steps }
-  const sceneIdx = steps.findIndex((step) => /get_scene_info/i.test(step.tool?.toolName ?? ''))
-  const insertAt = sceneIdx >= 0 ? sceneIdx : steps.length
-  const added: TaskPlanStep[] = []
-  if (!hasCapture) {
-    added.push({
-      kind: 'tool',
-      title: '截取落模视图',
-      description: '截取当前 SketchUp 视图，供对照图纸复核。',
-      tool: {
-        toolName: 'mcp__sketchup-mcp-server__capture_design',
-        argsJson: stringifyToolArgs({
-          output_path: join(projectPath, 'scripts/su_phases/model_capture.png'),
-          width: 1920,
-          height: 1080,
-        }),
-      },
-    })
-  }
-  if (!hasReview) {
-    added.push({
-      kind: 'tool',
-      title: '对照导入源复核模型',
-      description: '把落模后的墙、洞口和空间对照导入源证据。',
-      tool: {
-        toolName: 'mcp__sketchup-mcp-server__review_model_against_import_source',
-        argsJson: stringifyToolArgs({
-          project_path: projectPath,
-          import_id: importId,
-        }),
-      },
-    })
-  }
-  if (added.length > 0) steps.splice(insertAt, 0, ...added)
-  return { ...plan, steps }
+export function repairSketchUpCadPlan(plan: TaskPlan, _task?: TaskPlanContext): TaskPlan {
+  return plan
 }

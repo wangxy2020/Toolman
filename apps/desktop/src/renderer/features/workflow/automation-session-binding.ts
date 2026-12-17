@@ -185,6 +185,34 @@ export async function syncWorkflowRenameToChatSession(options: {
 }
 
 /**
+ * Keep the workflow task name in sync when the linked automation topic is renamed
+ * on the agent page.
+ */
+export async function syncChatSessionRenameToWorkflow(options: {
+  sessionId: string
+  previousTitle: string
+  nextTitle: string
+  items: readonly LocalWorkflowItem[]
+  renameWorkflow: (id: string, name: string) => Promise<unknown> | unknown
+}): Promise<string | null> {
+  const trimmedNext = options.nextTitle.trim()
+  if (!trimmedNext) return null
+
+  const linked = options.items.find((item) => item.sessionId === options.sessionId)
+  const previous = options.previousTitle.trim()
+  const byTitle =
+    !linked && previous
+      ? options.items.filter((item) => item.name.trim() === previous)
+      : []
+  const item = linked ?? (byTitle.length === 1 ? byTitle[0] : undefined)
+  if (!item) return null
+  if (item.name.trim() === trimmedNext) return item.id
+
+  await options.renameWorkflow(item.id, trimmedNext)
+  return item.id
+}
+
+/**
  * Drop automation chat topics that are not linked to a workflow task or subtask.
  * The agent sidebar lists these sessions, so leftovers show as extra topics.
  */

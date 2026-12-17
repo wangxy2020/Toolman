@@ -5,8 +5,15 @@ import { stripComputerUseImageMarker } from '../computer-use/computer-use.servic
 
 export { sanitizeChatMessagesForToolPairing }
 
-const MAX_TOOL_RESULT_CHARS = 4_000
-const MAX_KEPT_TOOL_ROUNDS = 12
+/** Replace `target` in place. A no-op compact may return the same array. */
+export function replaceChatMessages(target: ChatMessage[], next: ChatMessage[]): void {
+  if (next === target) return
+  target.length = 0
+  target.push(...next)
+}
+
+const MAX_TOOL_RESULT_CHARS = 6_000
+const MAX_KEPT_TOOL_ROUNDS = 20
 
 /** Keep system prompts and the latest user turn (images stay). Drop older conversation. */
 export function compactChatMessagesForContextRetry(messages: ChatMessage[]): ChatMessage[] | null {
@@ -53,7 +60,7 @@ export function compactChatMessagesForLongToolLoop(
   messages: ChatMessage[],
   round: number,
 ): ChatMessage[] {
-  if (round < 8) return messages
+  if (round < 8) return messages.slice()
 
   const system = messages.filter((message) => message.role === 'system')
   const rest = messages.filter((message) => message.role !== 'system')
@@ -66,7 +73,20 @@ export function compactChatMessagesForLongToolLoop(
       ? startOfToolBatch(rest, toolIndexes[toolIndexes.length - MAX_KEPT_TOOL_ROUNDS]!)
       : 0
 
-  const trimmed = rest.slice(keepFrom).map((message, index, arr) => {
+  const sliced = rest.slice(keepFrom)
+  let lastImage = -1
+  for (let index = sliced.length - 1; index >= 0; index -= 1) {
+    const message = sliced[index]
+    if (
+      message?.role === 'user' &&
+      Array.isArray(message.content) &&
+      message.content.some((part) => part.type === 'image_url')
+    ) {
+      lastImage = index
+      break
+    }
+  }
+  const trimmed = sliced.map((message, index, arr) => {
     if (message.role === 'tool') {
       return { ...message, content: summarizeToolContent(message.content) }
     }
@@ -74,7 +94,8 @@ export function compactChatMessagesForLongToolLoop(
       message.role === 'user' &&
       Array.isArray(message.content) &&
       message.content.some((part) => part.type === 'image_url') &&
-      index < arr.length - 3
+      index !== lastImage &&
+      index < arr.length - 6
     ) {
       return { role: 'user' as const, content: '[先前桌面截图已省略以节省上下文]' }
     }

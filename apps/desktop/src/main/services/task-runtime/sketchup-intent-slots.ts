@@ -7,6 +7,11 @@ import {
   resolveDelta,
   tryMatchSketchUpBranchEditMacro,
 } from './branch-edit-macros'
+import {
+  looksLikeSketchUpFloorplanModelGoal,
+  looksLikeSketchUpFloorplanParseOnlyGoal,
+  sketchUpUserIntentText,
+} from './planner/plan-repair-goals'
 
 export const SKETCHUP_SLOT_TEMPLATE_IDS = [
   'translate',
@@ -238,7 +243,16 @@ export function tryHeuristicSketchUpSlotFill(userText: string): SketchUpSlotVali
   // Macros already cover the common paths; only fill when macro missed.
   if (tryMatchSketchUpBranchEditMacro(userText)) return null
 
-  const text = userText.trim()
+  // Prior-run digests mention organize_project_entities. The sentence the user
+  // just sent is the modeling request, not an Outliner edit.
+  if (
+    looksLikeSketchUpFloorplanModelGoal(userText) ||
+    looksLikeSketchUpFloorplanParseOnlyGoal(userText)
+  ) {
+    return null
+  }
+
+  const text = sketchUpUserIntentText(userText)
   if (!text) return null
 
   if (/整理|分组|群组|organize/i.test(text) && /组件|实体|模型|outliner/i.test(text)) {

@@ -75,15 +75,22 @@ export function formatMessageTime(timestamp: number): string {
 }
 
 export function formatUserTokens(message: Message): string {
-  if (message.tokenUsage) return `Tokens: ${message.tokenUsage.total}`
+  if (message.tokenUsage && message.tokenUsage.total > 0) return `Tokens: ${message.tokenUsage.total}`
+  if (isTaskProgressThinkingText(getMessageText(message))) return 'Tokens: 统计中…'
   const text = getMessageText(message)
   return `Tokens: ${Math.max(1, Math.ceil(text.length / 4))}`
 }
 
 export function formatAssistantTokens(message: Message): string {
-  if (message.tokenUsage) {
-    return `Tokens: ${message.tokenUsage.total} ↑${message.tokenUsage.prompt} ↓${message.tokenUsage.completion}`
+  if (message.tokenUsage && message.tokenUsage.total > 0) {
+    const { prompt, completion, total } = message.tokenUsage
+    // Cumulative long-task totals often only fill `total`.
+    if ((prompt ?? 0) > 0 || (completion ?? 0) > 0) {
+      return `Tokens: ${total} ↑${prompt} ↓${completion}`
+    }
+    return `Tokens: ${total}`
   }
+  if (isTaskProgressThinkingText(getMessageText(message))) return 'Tokens: 统计中…'
   const text = getMessageText(message)
   const completion = Math.max(1, Math.ceil(text.length / 4))
   return `Tokens: ${completion} ↓${completion}`

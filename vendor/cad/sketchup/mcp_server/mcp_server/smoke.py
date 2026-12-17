@@ -302,8 +302,20 @@ def run_smoke(
     if execution_plan_check:
         result["project_execution_plan"] = execution_plan_check.get("details", {})
 
-    plan = plan_bathroom_project(project_name=root.name)
-    plan_ok = bool(plan["validation_report"]["valid"]) and len(plan["bridge_operations"]) > 0
+    ceiling_height = None
+    try:
+        design_model, _model_errors = load_design_model(str(find_design_model_path(root)))
+        raw_ceiling = ((design_model or {}).get("metadata") or {}).get("ceiling_height")
+        if isinstance(raw_ceiling, (int, float)) and raw_ceiling > 0:
+            ceiling_height = float(raw_ceiling)
+    except Exception:
+        ceiling_height = None
+    if ceiling_height is None:
+        plan = {"validation_report": {"valid": False}, "bridge_operations": []}
+        plan_ok = False
+    else:
+        plan = plan_bathroom_project(ceiling_height=ceiling_height, project_name=root.name)
+        plan_ok = bool(plan["validation_report"]["valid"]) and len(plan["bridge_operations"]) > 0
     result["headless_plan"] = {
         "valid": plan["validation_report"]["valid"],
         "bridge_operation_count": len(plan["bridge_operations"]),
@@ -319,19 +331,26 @@ def run_smoke(
                     root,
                     execute_fn=execute_bridge_operations,
                 )
-                execution_report = execution_result.get("execution_report", {})
-                result["bridge_execution"] = execution_report
+                execution_report = execution_result.get("execution_report") or {}
+                execution_status = execution_report.get("status") or execution_result.get("status")
+                executed_count = execution_report.get("executed_count")
+                if executed_count is None:
+                    executed_count = execution_result.get("operation_count")
+                result["bridge_execution"] = execution_report or {
+                    "status": execution_status,
+                    "executed_count": executed_count,
+                }
                 result["checks"].append(
                     check_result(
                         "bridge_execution",
-                        execution_report.get("status") == "success",
+                        execution_status == "success",
                         {
-                            "status": execution_report.get("status"),
-                            "executed_count": execution_report.get("executed_count"),
+                            "status": execution_status,
+                            "executed_count": executed_count,
                         },
                     )
                 )
-                if execution_report.get("status") == "success":
+                if execution_status == "success":
                     sync_report = execution_result.get("execution_sync", {})
                     result["execution_sync"] = sync_report
                     result["checks"].append(

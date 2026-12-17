@@ -1,6 +1,7 @@
 """FastMCP entry point for SketchUp Agent Harness MCP server."""
 
 import json
+import os
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,6 +73,7 @@ from mcp_server.tools.bathroom_planner import (
     plan_bathroom_project,
     save_bathroom_plan,
 )
+from mcp_server.tools.scene_verify import verify_scene_against_design_model as _verify_scene
 from mcp_server.tools.project_executor import (
     bridge_operation_for_component_instance,
     build_project_execution_plan,
@@ -89,6 +91,21 @@ from mcp_server.tools.organize_entities import (
     organize_project_entities as organize_project_entities_impl,
 )
 from mcp_server.project_init import init_project
+def _json_ok(payload: Any, status: str = "ok") -> TextContent:
+    """Structured MCP result: status first, JSON body."""
+    if isinstance(payload, dict):
+        body = {"status": payload.get("status", status), **{k: v for k, v in payload.items() if k != "status"}}
+    else:
+        body = {"status": status, "result": payload}
+    return TextContent(type="text", text=json.dumps(body, ensure_ascii=False, default=str))
+
+
+def _json_error(message: Any) -> TextContent:
+    return TextContent(
+        type="text",
+        text=json.dumps({"status": "error", "message": str(message)}, ensure_ascii=False, default=str),
+    )
+
 from mcp_server.tools.import_pipeline import (
     extract_floorplan_source as extract_floorplan_source_file,
     generate_source_interpretation as generate_source_interpretation_file,
@@ -1303,7 +1320,7 @@ async def get_bridge_info() -> TextContent:
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+            return _json_error(response['error']['message'])
         result = response.get("result", {})
         return TextContent(
             type="text",
@@ -1337,9 +1354,9 @@ async def get_scene_info() -> TextContent:
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+            return _json_error(response['error']['message'])
         result = response.get("result", {})
-        return TextContent(type="text", text=str(result.get("scene_info", {})))
+        return _json_ok(result.get("scene_info", {}))
     finally:
         bridge.disconnect()
 
@@ -1914,7 +1931,7 @@ async def import_source_pipeline(
     width: float | None = None,
     depth: float | None = None,
     mode: str = "coarse",
-    wall_height: float = 2800,
+    wall_height: float | None = None,
     wall_thickness: float = 120,
     overwrite: bool = False,
 ) -> TextContent:
@@ -1955,12 +1972,15 @@ async def import_floorplan_to_model(
     source_interpretation_path: str | None = None,
     area_tolerance_ratio: float = 0.35,
     negative_space_overlap_tolerance_m2: float = 0.05,
-    wall_height: float = 2800,
+    wall_height: float | None = None,
     wall_thickness: float = 120,
     overwrite: bool = False,
     sheet_role: str = "architectural",
 ) -> TextContent:
-    """Import a floor plan source directly into editable design_model.json truth."""
+    """Import a floor plan source directly into editable design_model.json truth.
+
+    wall_height is used only when the caller or a confirmed source provides it.
+    """
     try:
         result = import_floorplan_to_model_file(
             project_path,
@@ -2290,10 +2310,10 @@ async def review_model_against_import_source(
         )
         return TextContent(
             type="text",
-            text=json.dumps(result, ensure_ascii=False, indent=2),
+            text=json.dumps(result, ensure_ascii=False, indent=2, default=str),
         )
     except Exception as e:
-        return TextContent(type="text", text=f"Import source review failed: {str(e)}")
+        return _json_error(f"Import source review failed: {e}")
 
 
 @mcp.tool()
@@ -2306,10 +2326,10 @@ async def review_import_stages(
         result = review_import_stages_file(project_path, import_id)
         return TextContent(
             type="text",
-            text=json.dumps(result, ensure_ascii=False, indent=2),
+            text=json.dumps(result, ensure_ascii=False, indent=2, default=str),
         )
     except Exception as e:
-        return TextContent(type="text", text=f"Import stage review failed: {str(e)}")
+        return _json_error(f"Import stage review failed: {e}")
 
 
 @mcp.tool()
@@ -2441,7 +2461,7 @@ async def init_design_project(
         )
         return TextContent(type="text", text=json.dumps(result, ensure_ascii=False, default=str))
     except Exception as e:
-        return TextContent(type="text", text=f"Error: {e}")
+        return _json_error(e)
 
 
 @mcp.tool()
@@ -2449,7 +2469,7 @@ async def build_and_execute_rectangular_space(
     project_path: str,
     width: float,
     depth: float,
-    height: float = 2400,
+    height: float,
     origin_x: float = 0,
     origin_y: float = 0,
     origin_z: float = 0,
@@ -2489,7 +2509,7 @@ async def build_and_execute_rectangular_space(
             text=json.dumps(result, ensure_ascii=False, default=str),
         )
     except Exception as e:
-        return TextContent(type="text", text=f"Error: {e}")
+        return _json_error(e)
 
 
 @mcp.tool()
@@ -2498,7 +2518,7 @@ async def set_project_space(
     space_id: str,
     width: float,
     depth: float,
-    height: float = 2400,
+    height: float,
     space_type: str = "other",
     origin_x: float = 0,
     origin_y: float = 0,
@@ -2772,8 +2792,8 @@ async def create_wall(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -2792,10 +2812,10 @@ async def create_rectangular_room(
     include_door: bool = False,
     include_window: bool = False,
     door_width: float = 900.0,
-    door_height: float = 2100.0,
+    door_height: float | None = None,
     window_width: float = 1200.0,
-    window_height: float = 1200.0,
-    window_sill: float = 900.0,
+    window_height: float | None = None,
+    window_sill: float | None = None,
 ) -> TextContent:
     """Create a rectangular room shell (4 walls) in one batch when possible.
 
@@ -2830,7 +2850,7 @@ async def create_rectangular_room(
             )
         return TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
     except Exception as e:
-        return TextContent(type="text", text=f"Error: {e}")
+        return _json_error(e)
 
 
 @mcp.tool()
@@ -2867,7 +2887,7 @@ async def execute_bridge_operation_batch(
             )
         return TextContent(type="text", text=json.dumps(result, ensure_ascii=False))
     except Exception as e:
-        return TextContent(type="text", text=f"Error: {e}")
+        return _json_error(e)
 
 
 @mcp.tool()
@@ -2876,6 +2896,10 @@ async def create_line(
     closed: bool = True,
     layer: str | None = None,
     name: str | None = None,
+    toolman_floor_id: str | None = None,
+    toolman_ceiling_id: str | None = None,
+    toolman_space_id: str | None = None,
+    toolman_source_id: str | None = None,
 ) -> TextContent:
     """Draw a line loop. A closed loop becomes a face that push_pull can extrude."""
     bridge = SocketBridge()
@@ -2891,13 +2915,17 @@ async def create_line(
                     "closed": closed,
                     "layer": layer,
                     "name": name,
+                    "toolman_floor_id": toolman_floor_id,
+                    "toolman_ceiling_id": toolman_ceiling_id,
+                    "toolman_space_id": toolman_space_id,
+                    "toolman_source_id": toolman_source_id,
                 },
                 "rollback_on_failure": True,
             },
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+            return _json_error(response['error']['message'])
         return TextContent(type="text", text=json.dumps(response.get("result", {}), ensure_ascii=False))
     finally:
         bridge.disconnect()
@@ -2920,7 +2948,7 @@ async def push_pull(entity_ids: list[str], distance: float) -> TextContent:
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+            return _json_error(response['error']['message'])
         return TextContent(type="text", text=json.dumps(response.get("result", {}), ensure_ascii=False))
     finally:
         bridge.disconnect()
@@ -2943,8 +2971,8 @@ async def create_face(vertices: list[list[float]], layer: str | None = None) -> 
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -2985,8 +3013,8 @@ async def create_box(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -2999,6 +3027,7 @@ async def place_component(
     position_z: float = 0,
     rotation: float = 0,
     scale: float = 1,
+    project_path: str | None = None,
 ) -> TextContent:
     """Place a furniture component from the component library.
 
@@ -3007,37 +3036,47 @@ async def place_component(
         position_x, position_y, position_z: Position in mm
         rotation: Rotation angle in degrees
         scale: Scale factor (1.0 = default size)
+        project_path: Optional project root so a registered local .skp can be used
     """
     bridge = SocketBridge()
     try:
         bridge.connect()
 
-        # First find the component in library
-        component = placement_tools.find_component_by_name(component_name)
+        # Project library wins over the packaged seed library.
+        component = placement_tools.find_component_by_name(component_name, project_path)
         if not component:
-            return TextContent(type="text", text=f"Error: Component not found: {component_name}")
+            return _json_error(f'Component not found: {component_name}')
+
+        raw_skp = placement_tools.component_skp_path(component)
+        skp_path = placement_tools.resolve_skp_path(raw_skp)
+        if project_path and skp_path and not Path(skp_path).expanduser().is_absolute():
+            skp_path = str((Path(project_path).expanduser().resolve() / skp_path).resolve())
+        dimensions = placement_tools.component_dimensions_payload(component)
+        payload = {
+            "skp_path": skp_path,
+            "position": [position_x, position_y, position_z],
+            "rotation": rotation,
+            "scale": scale,
+            "component_id": component["id"],
+            "name": component.get("name") or component_name,
+            "procedural_fallback": placement_tools.component_fallback_name(component),
+        }
+        if dimensions:
+            payload["dimensions"] = dimensions
 
         request = JsonRpcRequest(
             method="execute_operation",
             params={
                 "operation_id": f"place_{id(place_component)}",
                 "operation_type": "place_component",
-                "payload": {
-                    "skp_path": placement_tools.resolve_skp_path(
-                        placement_tools.component_skp_path(component)
-                    ),
-                    "position": [position_x, position_y, position_z],
-                    "rotation": rotation,
-                    "scale": scale,
-                    "component_id": component["id"],
-                },
+                "payload": payload,
                 "rollback_on_failure": True,
             }
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -3083,8 +3122,8 @@ async def apply_material(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -3121,8 +3160,8 @@ async def apply_style(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -3132,8 +3171,8 @@ async def place_lighting(
     lighting_type: str,
     position_x: float,
     position_y: float,
+    ceiling_height: float,
     position_z: float = 0,
-    ceiling_height: float = 2400,
     mount_height: float = 2000,
     rotation: float = 0,
 ) -> TextContent:
@@ -3150,6 +3189,12 @@ async def place_lighting(
     try:
         bridge.connect()
 
+        library_component = placement_tools.find_component_by_name(lighting_type, exact_only=True)
+        dimensions = placement_tools.lighting_fallback_dimensions(
+            lighting_type,
+            placement_tools.component_dimensions_payload(library_component) if library_component else None,
+        )
+        anchor = "ceiling" if lighting_type in placement_tools.CEILING_LIGHTING_TYPES else "floor"
         request = JsonRpcRequest(
             method="execute_operation",
             params={
@@ -3157,18 +3202,23 @@ async def place_lighting(
                 "operation_type": "place_lighting",
                 "payload": {
                     "lighting_type": lighting_type,
+                    "name": (library_component or {}).get("name") or lighting_type,
+                    "layer": "Lighting",
                     "position": [position_x, position_y, position_z],
                     "ceiling_height": ceiling_height,
                     "mount_height": mount_height,
                     "rotation": rotation,
+                    "procedural_fallback": "box_light",
+                    "dimensions": dimensions,
+                    "anchor": anchor,
                 },
                 "rollback_on_failure": True,
             }
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -3238,8 +3288,8 @@ async def set_camera_view(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {}).get("view_info", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}).get("view_info", {}))
     finally:
         bridge.disconnect()
 
@@ -3264,6 +3314,9 @@ async def capture_design(
     Returns:
         Capture info including base64 image if requested.
     """
+    parent = os.path.dirname(os.path.abspath(output_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     bridge = SocketBridge()
     try:
         bridge.connect()
@@ -3285,7 +3338,7 @@ async def capture_design(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+            return _json_error(response['error']['message'])
 
         result = response.get("result", {})
         capture_info = result.get("capture_info", {})
@@ -3300,7 +3353,8 @@ async def capture_design(
             except Exception as e:
                 capture_info["image_base64_error"] = str(e)
 
-        return TextContent(type="text", text=str(capture_info))
+        capture_info.setdefault("output_path", output_path)
+        return _json_ok(capture_info)
     finally:
         bridge.disconnect()
 
@@ -3357,7 +3411,7 @@ async def capture_project_snapshot(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+            return _json_error(response['error']['message'])
 
         result = response.get("result", {})
         capture_info = result.get("capture_info", {})
@@ -3406,6 +3460,8 @@ async def compare_floorplan_to_screenshot(
     """
     try:
         report = compare_floorplan_files(drawing_path, screenshot_path)
+        report["advisory_only"] = True
+        report["note"] = "边缘密度比对仅供参考；落模是否正确以场景对账和看图为准。"
         return TextContent(
             type="text",
             text=json.dumps(report, ensure_ascii=False),
@@ -3830,12 +3886,12 @@ async def cleanup_model(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
+            return _json_error(response['error']['message'])
 
         result = response.get("result", {})
         cleanup_info = result.get("cleanup_info", {})
 
-        return TextContent(type="text", text=str(cleanup_info))
+        return _json_ok(cleanup_info)
     finally:
         bridge.disconnect()
 
@@ -3846,7 +3902,7 @@ async def create_door(
     position_x: float = 1000,
     position_y: float = 0,
     width: float = 900,
-    height: float = 2100,
+    height: float | None = None,
     swing_direction: str = "left",
     offset: float | None = None,
     left_offset: float | None = None,
@@ -3858,13 +3914,15 @@ async def create_door(
         position_x: Position along the wall from start in mm (default 1000)
         position_y: Position from wall face in mm (default 0)
         width: Door width in mm (default 900mm)
-        height: Door height in mm (default 2100mm)
+        height: Door height in mm. Required; missing height is not filled.
         swing_direction: "left" or "right" swing
         offset / left_offset: Aliases for position_x when agents omit it
 
     Returns:
         JSON string with entity_id and spatial_delta of created door.
     """
+    if not isinstance(height, (int, float)) or float(height) <= 0:
+        return _json_error("Door height is required and must be positive.")
     along = next(
         (float(v) for v in (left_offset, offset, position_x) if v is not None),
         1000.0,
@@ -3890,8 +3948,8 @@ async def create_door(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -3902,8 +3960,8 @@ async def create_window(
     position_x: float = 1000,
     position_y: float = 0,
     width: float = 1200,
-    height: float = 1000,
-    sill_height: float = 900,
+    height: float | None = None,
+    sill_height: float | None = None,
     offset: float | None = None,
     left_offset: float | None = None,
 ) -> TextContent:
@@ -3914,13 +3972,17 @@ async def create_window(
         position_x: Position along the wall from start in mm (default 1000)
         position_y: Position from wall face in mm (default 0)
         width: Window width in mm (default 1200mm)
-        height: Window height in mm (default 1000mm)
-        sill_height: Height from floor to windowsill in mm (default 900mm)
+        height: Window height in mm. Required; missing height is not filled.
+        sill_height: Height from floor to windowsill in mm. Required; missing sill is not filled.
         offset / left_offset: Aliases for position_x when agents omit it
 
     Returns:
         JSON string with entity_id and spatial_delta of created window.
     """
+    if not isinstance(height, (int, float)) or float(height) <= 0:
+        return _json_error("Window height is required and must be positive.")
+    if not isinstance(sill_height, (int, float)) or float(sill_height) < 0:
+        return _json_error("Window sill height is required.")
     along = next(
         (float(v) for v in (left_offset, offset, position_x) if v is not None),
         1000.0,
@@ -3946,8 +4008,8 @@ async def create_window(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -3997,8 +4059,8 @@ async def create_stairs(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -4890,12 +4952,34 @@ async def execute_project_model(
             include_scene_info=include_scene_info,
             execute_fn=execute_bridge_operations,
         )
+        plan_status = str((plan or {}).get("status", "")).lower() if isinstance(plan, dict) else ""
+        if plan_status in {"success", "completed", "passed", "executed", "ok", "partial_success"}:
+            # Floors, ceilings, and grouping are not in the scene yet. The model
+            # pipeline verifies once after those steps.
+            plan["scene_reconciliation"] = {
+                "status": "deferred",
+                "reason": "场景核对在地面、吊顶和分组完成之后进行",
+            }
         return TextContent(
             type="text",
-            text=json.dumps(plan, ensure_ascii=False, indent=2),
+            text=json.dumps(plan, ensure_ascii=False, indent=2, default=str),
         )
     except Exception as e:
-        return TextContent(type="text", text=f"Project execution failed: {str(e)}")
+        return _json_error(f"Project execution failed: {e}")
+
+
+
+@mcp.tool()
+async def verify_scene_against_design_model(project_path: str) -> TextContent:
+    """Check that SketchUp entities match design_model walls, components and floors.
+
+    Returns status (passed/failed/error), missing, extra and bbox_mismatch.
+    """
+    try:
+        result = _verify_scene(project_path)
+        return TextContent(type="text", text=json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    except Exception as e:  # noqa: BLE001
+        return _json_error(e)
 
 
 @mcp.tool()
@@ -4944,10 +5028,10 @@ async def list_local_library_categories(project_path: str | None = None) -> Text
 
 @mcp.tool()
 async def plan_bathroom(
+    ceiling_height: float,
     project_name: str = "bathroom_mvp",
     width: float = 2000,
     depth: float = 1800,
-    ceiling_height: float = 2400,
     project_path: str | None = None,
 ) -> TextContent:
     """Plan a small bathroom without requiring a live SketchUp bridge.
@@ -4976,10 +5060,10 @@ async def plan_bathroom(
 
 @mcp.tool()
 async def execute_bathroom_plan(
+    ceiling_height: float,
     project_name: str = "bathroom_mvp",
     width: float = 2000,
     depth: float = 1800,
-    ceiling_height: float = 2400,
     project_path: str | None = None,
     stop_on_error: bool = True,
 ) -> TextContent:
@@ -4993,6 +5077,11 @@ async def execute_bathroom_plan(
             rules=project_rules_or_default(project_path),
         )
         if project_path:
+            from mcp_server.tools.modeling_preconditions import modeling_gate_block
+
+            blocked = modeling_gate_block(project_path)
+            if blocked is not None:
+                return TextContent(type="text", text=json.dumps(blocked, ensure_ascii=False, indent=2))
             plan["written_files"] = save_bathroom_plan(project_path, plan)
         plan["execution_report"] = execute_bridge_operations(
             plan["bridge_operations"],
@@ -5371,13 +5460,37 @@ async def get_warehouse_model_info(warehouse_url: str) -> TextContent:
 
 
 @mcp.tool()
+async def boolean_operation(
+    target_id: str,
+    tool_id: str,
+    operation: str,
+) -> TextContent:
+    """Boolean two solid groups or component instances. operation is union, difference, or intersection.
+
+    difference keeps target minus tool. Dimensions in the result bbox are millimeters.
+    """
+    from mcp_server.tools.entity_ops import _send_operation, dumps_result
+
+    try:
+        if operation not in {"union", "difference", "intersection"}:
+            return _json_error("operation must be union, difference, or intersection")
+        result = _send_operation(
+            "boolean_operation",
+            {"target_id": target_id, "tool_id": tool_id, "operation": operation},
+        )
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(exc)
+
+
+@mcp.tool()
 async def query_entities(
     entity_type: str | None = None,
     layer: str | None = None,
     name_contains: str | None = None,
     limit: int = 100,
     recursive: bool = True,
-    include_components: bool = False,
+    include_components: bool = True,
 ) -> TextContent:
     """Query scene entities with optional filters (layer / type / name substring)."""
     from mcp_server.tools.entity_ops import dumps_result, query_entities as _query
@@ -5393,7 +5506,7 @@ async def query_entities(
         )
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
-        return TextContent(type="text", text=f"Error: {exc}")
+        return _json_error(exc)
 
 
 @mcp.tool()
@@ -5417,7 +5530,7 @@ async def resolve_entities(
         )
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
-        return TextContent(type="text", text=f"Error: {exc}")
+        return _json_error(exc)
 
 
 @mcp.tool()
@@ -5439,7 +5552,7 @@ async def rename_entity(
         result = _rename(entity_ids=ids, name=name, rename_definition=rename_definition)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
-        return TextContent(type="text", text=f"Error: {exc}")
+        return _json_error(exc)
 
 
 @mcp.tool()
@@ -5451,7 +5564,7 @@ async def delete_entity(entity_ids: list[str]) -> TextContent:
         result = _delete(entity_ids=entity_ids)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
-        return TextContent(type="text", text=f"Error: {exc}")
+        return _json_error(exc)
 
 
 @mcp.tool()
@@ -5463,7 +5576,7 @@ async def set_layer(entity_ids: list[str], layer: str) -> TextContent:
         result = _set_layer(entity_ids=entity_ids, layer=layer)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
-        return TextContent(type="text", text=f"Error: {exc}")
+        return _json_error(exc)
 
 
 @mcp.tool()
@@ -5475,7 +5588,7 @@ async def create_group(entity_ids: list[str], name: str | None = None) -> TextCo
         result = _group(entity_ids=entity_ids, name=name)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
-        return TextContent(type="text", text=f"Error: {exc}")
+        return _json_error(exc)
 
 
 @mcp.tool()
@@ -5487,7 +5600,7 @@ async def measure_clearance(entity_id_a: str, entity_id_b: str) -> TextContent:
         result = _measure(entity_id_a=entity_id_a, entity_id_b=entity_id_b)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
-        return TextContent(type="text", text=f"Error: {exc}")
+        return _json_error(exc)
 
 
 @mcp.tool()
@@ -5525,8 +5638,8 @@ async def move_entity(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -5572,8 +5685,8 @@ async def rotate_entity(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -5616,8 +5729,8 @@ async def scale_entity(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 
@@ -5657,8 +5770,8 @@ async def copy_entity(
         )
         response = bridge.send(request.to_dict())
         if "error" in response:
-            return TextContent(type="text", text=f"Error: {response['error']['message']}")
-        return TextContent(type="text", text=str(response.get("result", {})))
+            return _json_error(response['error']['message'])
+        return _json_ok(response.get("result", {}))
     finally:
         bridge.disconnect()
 

@@ -17,6 +17,14 @@ if [[ ! -f "$CHANNEL_CONFIG" ]]; then
 fi
 
 cd "$ROOT_DIR"
+
+# Refuse a second instance on the same user-data-dir (Cursor agents often re-run this script).
+if pgrep -f -- "--user-data-dir=${USER_DATA_DIR}" >/dev/null 2>&1; then
+  echo "Toolman p2p-dev-b 已在运行（user-data-dir=$USER_DATA_DIR）。跳过重复启动，避免双开。"
+  echo "若要重启：先退出现有 Electron 窗口，或 pkill -f \"user-data-dir=${USER_DATA_DIR}\" 后再执行本脚本。"
+  exit 0
+fi
+
 bash "$ROOT_DIR/scripts/ensure-electron-binary.sh"
 unset ELECTRON_RUN_AS_NODE
 node "$ROOT_DIR/scripts/write-build-provenance.mjs"

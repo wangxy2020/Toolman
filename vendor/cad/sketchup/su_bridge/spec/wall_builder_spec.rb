@@ -163,6 +163,75 @@ RSpec.describe SuBridge::Entities::WallBuilder do
     end
   end
 
+  describe ".piece_display_name" do
+    let(:options) { { "name" => "墙_011", "wall_id" => "wall_011" } }
+
+    it "gives each solid between openings its own Outliner name" do
+      names = [
+        described_class.piece_display_name("wall_011_solid_1_before", options),
+        described_class.piece_display_name("wall_011_solid_2_before", options),
+        described_class.piece_display_name("wall_011_solid_3_before", options),
+        described_class.piece_display_name("wall_011_solid_after", options),
+      ]
+
+      expect(names).to eq(%w[墙_011_左段 墙_011_中段2 墙_011_中段3 墙_011_右段])
+      expect(names.uniq).to eq(names)
+    end
+  end
+
+  describe ".door_leaf_points" do
+    it "starts the leaf on the swing-side face instead of inside the wall" do
+      origin = Geom::Point3d.new(0, 0, 0)
+      direction = Geom::Vector3d.new(0, 1, 0)
+      opening = { offset: 500.0, width: 900.0, sill_height: 0.0, swing_direction: "left", open_side: "normal" }
+
+      hinge, leaf_end = described_class.door_leaf_points(origin, direction, opening, 200.0, "center")
+
+      # Wall direction +Y, left normal is -X.
+      expect(hinge.x).to eq(-100.0)
+      expect(hinge.y).to eq(500.0)
+      expect(leaf_end.x).to eq(-1000.0)
+      expect(leaf_end.y).to eq(500.0)
+    end
+
+    it "shifts the leaf into the opening so its thickness stays out of the jamb" do
+      direction = described_class::Vector3d.new(0, 1, 0)
+      left = described_class.door_leaf_opening_shift(direction, { swing_direction: "left" }, 60.0)
+      right = described_class.door_leaf_opening_shift(direction, { swing_direction: "right" }, 60.0)
+
+      expect(left.x).to eq(0.0)
+      expect(left.y).to eq(30.0)
+      expect(right.y).to eq(-30.0)
+    end
+
+    it "uses the drawn leaf thickness instead of half the wall" do
+      expect(described_class.door_leaf_thickness({ leaf_thickness_mm: 60.0 })).to eq(60.0)
+      expect(described_class.door_leaf_thickness({})).to eq(45.0)
+    end
+
+    it "uses the opposite face when the door opens the other way" do
+      origin = Geom::Point3d.new(0, 0, 0)
+      direction = Geom::Vector3d.new(1, 0, 0)
+      opening = { offset: 200.0, width: 800.0, sill_height: 0.0, swing_direction: "right", open_side: "opposite" }
+
+      hinge, leaf_end = described_class.door_leaf_points(origin, direction, opening, 400.0, "center")
+
+      expect(hinge.x).to eq(1000.0)
+      expect(hinge.y).to eq(-200.0)
+      expect(leaf_end.x).to eq(1000.0)
+      expect(leaf_end.y).to eq(-1000.0)
+    end
+  end
+
+  describe ".absorb_short_side_piers" do
+    it "takes a 10 mm leftover pier into the opening" do
+      openings = [{ offset: 3510.0, width: 1140.0 }]
+      described_class.absorb_short_side_piers(openings, 4660.0)
+      expect(openings[0][:offset]).to eq(3510.0)
+      expect(openings[0][:width]).to eq(1150.0)
+    end
+  end
+
   describe ".apply_end_cuts" do
     let(:vertices) { described_class.calculate_vertices([0, 0, 0], [1000, 0, 0], 2800, 200, "center") }
 

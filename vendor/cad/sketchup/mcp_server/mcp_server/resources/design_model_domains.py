@@ -16,6 +16,8 @@ DOMAIN_FILES = {
     "ceiling": "design_ceiling.json",
     "mep": "design_mep.json",
     "elevations": "design_elevations.json",
+    "finishes": "design_finishes.json",
+    "presentation": "design_presentation.json",
 }
 
 DOMAIN_KEYS = {
@@ -24,6 +26,8 @@ DOMAIN_KEYS = {
     "ceiling": ("lighting", "ceiling_zones"),
     "mep": ("mep",),
     "elevations": ("elevations",),
+    "finishes": ("finishes",),
+    "presentation": ("presentation",),
 }
 
 DOMAIN_TITLES = {
@@ -32,6 +36,8 @@ DOMAIN_TITLES = {
     "ceiling": "天花布置",
     "mep": "水电暖通",
     "elevations": "立面/剖面",
+    "finishes": "材质",
+    "presentation": "表现",
 }
 
 INDEX_KEYS = (
@@ -40,12 +46,13 @@ INDEX_KEYS = (
     "created_at",
     "updated_at",
     "metadata",
-    "import_sessions",
     "quality_flags",
     "semantic_anchors",
     "layers",
     "execution",
 )
+
+IMPORT_SESSIONS_RELATIVE = Path(".toolman") / "su" / "import_sessions.json"
 
 ELEVATION_MARK_KEYS = (
     "door_height_marks",
@@ -129,6 +136,8 @@ def domain_has_content(model: dict[str, Any], domain: str) -> bool:
         return mep_has_content(model.get("mep"))
     if domain == "elevations":
         return elevations_have_content(model.get("elevations"))
+    if domain in {"finishes", "presentation"}:
+        return _nonempty_mapping(model.get(domain))
     return False
 
 
@@ -158,6 +167,9 @@ def domain_counts(model: dict[str, Any], domain: str) -> dict[str, int]:
         items = mep.get("items") if isinstance(mep.get("items"), list) else []
         points = [key for key, value in mep.items() if key not in {"summary", "note", "items"} and value]
         return {"item_count": len(items) + len(points)}
+    if domain in {"finishes", "presentation"}:
+        payload = model.get(domain)
+        return {"item_count": len(payload) if isinstance(payload, dict) else 0}
     marks = 0
     elevations = model.get("elevations") if isinstance(model.get("elevations"), dict) else {}
     mark_map = elevations.get("marks") if isinstance(elevations.get("marks"), dict) else elevations
@@ -351,6 +363,8 @@ def compose_design_model(index: dict[str, Any], project_root: Path) -> tuple[dic
         ("openings", {}),
         ("mep", {}),
         ("elevations", {}),
+        ("finishes", {}),
+        ("presentation", {}),
     ):
         if key not in model or model.get(key) is None:
             model[key] = copy.deepcopy(default)
@@ -424,18 +438,67 @@ def load_composed_design_model(path: str | Path) -> tuple[dict[str, Any] | None,
         return None, [f"IO error reading file: {error}"]
     if not isinstance(data, dict):
         return None, ["Design model must be a dictionary"]
-    if is_design_model_index(data):
-        return compose_design_model(data, file_path.parent)
-    return data, []
+    index = is_design_model_index(data)
+    if index:
+        composed, errors = compose_design_model(data, file_path.parent)
+        if composed is None:
+            return None, errors
+        data = composed
+    return attach_import_sessions(data, file_path.parent, prefer_sidecar=index), []
+
+
+def import_sessions_path(project_root: str | Path) -> Path:
+    return Path(project_root) / IMPORT_SESSIONS_RELATIVE
+
+
+def attach_import_sessions(
+    model: dict[str, Any],
+    project_root: str | Path,
+    *,
+    prefer_sidecar: bool = True,
+) -> dict[str, Any]:
+    """Import sessions live beside the parse artifacts, not inside the index."""
+    inline = model.get("import_sessions")
+    if not prefer_sidecar and isinstance(inline, dict) and inline:
+        return model
+    path = import_sessions_path(project_root)
+    if not path.is_file():
+        return model
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return model
+    sessions = payload.get("import_sessions") if isinstance(payload, dict) else None
+    if isinstance(sessions, dict):
+        model["import_sessions"] = sessions
+    elif isinstance(payload, dict):
+        model["import_sessions"] = payload
+    return model
+
+
+def write_import_sessions(project_root: str | Path, sessions: Any) -> None:
+    path = import_sessions_path(project_root)
+    if not isinstance(sessions, dict):
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"import_sessions": sessions}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def save_split_design_model(path: str | Path, data: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Write the index plus one file per discipline that actually has content."""
     file_path = Path(path)
     try:
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        index, payloads = split_design_model(data)
-        write_domain_files(file_path.parent, payloads)
+        payload = copy.deepcopy(data)
+        sessions = payload.pop("import_sessions", None)
+        index, domains = split_design_model(payload)
         file_path.write_text(json.dumps(index, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        write_domain_files(file_path.parent, domains)
+        if isinstance(sessions, dict):
+            write_import_sessions(file_path.parent, sessions)
         return True, []
     except OSError as error:
         return False, [f"IO error writing file: {error}"]

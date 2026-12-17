@@ -8,9 +8,9 @@ export type SketchUpPlaybookId = 'parse' | 'confirm_execute' | 'branch_edit' | '
 const PLAYBOOKS: Record<SketchUpPlaybookId, string> = {
   parse: [
     '【SketchUp playbook: parse】',
-    '- 本轮只写 floorplan_parse_report.md / .json / source_interpretation.json（候选几何）。',
+    '- 先写识别报告和 source_interpretation（候选几何），再写入 design_model。',
     '- source_interpretation 不是权威；禁止把 coarse import / 6×4 壳当识别完成。',
-    '- 禁止 execute_project_model / build_and_execute_rectangular_space / create_rectangular_room。',
+    '- 用户只要求解析时，禁止 execute_project_model / build_and_execute_rectangular_space / create_rectangular_room。',
     '- requested_mode=standard 若 actual_mode=coarse（imported_quality_gap / modeling_allowed=false）→ 未完成识别。',
     '- 光栅 OCR 报告 parse_level=ocr_inventory 不等于矢量几何；needs_vision 时禁止报落模完成。',
   ].join('\n'),
@@ -41,18 +41,16 @@ export function selectSketchUpPlaybookIds(goal: string): SketchUpPlaybookId[] {
   const text = goal.trim()
   if (!text) return []
   const ids: SketchUpPlaybookId[] = []
-  if (
-    /确认|确定|落模|执行项目模型|固化项目模型|继续落模|按解析.*建模/i.test(text) &&
+  const asksToModel =
+    /确认|确定|建模|落模|执行项目模型|固化项目模型|继续落模|按解析.*建模/i.test(text) &&
     !/仅识别|只要报告|不要建模/i.test(text)
-  ) {
-    ids.push('confirm_execute')
-  }
   if (
     /平面图|户型|图纸|dwg|dxf|\.pdf|识别|解析|floor\s*plan/i.test(text) &&
-    !ids.includes('confirm_execute')
+    (!asksToModel || /建模|落模/.test(text))
   ) {
     ids.push('parse')
   }
+  if (asksToModel) ids.push('confirm_execute')
   if (
     (/(?:建|创建|搭|画).{0,40}(?:矩形)?(?:房间|空间)|四面墙|整房|矩形房/i.test(text) ||
       (/(?:房间|空间)/.test(text) && /\d/.test(text) && /宽|深|长|高|[x×*]/.test(text))) &&

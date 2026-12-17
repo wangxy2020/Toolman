@@ -15,6 +15,7 @@ import {
 
 import { getSessionRepository } from '../../db/repos'
 import { getAssistantRow } from '../assistant.service'
+import { readAssistantTaskTokenLimit } from './sync-task-token-limit'
 import { logStructured } from '../structured-log.service'
 import {
   inferTaskBudgetPresetForModels,
@@ -94,8 +95,10 @@ export function createTask(input: unknown): AgentTask {
     explicitExecutorModelId: data.executorModelId,
     assistantId: data.assistantId,
   })
+  const taskTokenLimit = readAssistantTaskTokenLimit(data.assistantId)
   const budget = createDefaultTaskTokenBudget(
     inferTaskBudgetPresetForModels(plannerModelId, executorModelId),
+    taskTokenLimit ? { maxTotalTokens: taskTokenLimit } : undefined,
   )
 
   const task = createAgentTaskRecord({
@@ -155,10 +158,9 @@ export function listTasks(input: unknown): TaskListOutput {
       listAgentTasksByAssistant(data.assistantId, fetchLimit),
     )
   } else if (data.sessionId) {
-    items = mergeTasksByRecency(
-      listAgentTasksBySession(data.sessionId, fetchLimit),
-      listAgentTasksByWorkspace(data.workspaceId, fetchLimit),
-    )
+    // A session list must stay on this conversation. Merging the whole workspace
+    // would attach a leftover modeling task from another chat.
+    items = listAgentTasksBySession(data.sessionId, fetchLimit)
   } else if (data.assistantId) {
     items = listAgentTasksByAssistant(data.assistantId, fetchLimit)
   } else {

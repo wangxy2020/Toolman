@@ -102,6 +102,7 @@ async def test_set_project_space_rejects_invalid_space_type(tmp_path):
         space_type="unsupported",
         width=4000,
         depth=5000,
+        height=2800,
     )
 
     assert response.text.startswith("Project space failed: space_type must be one of:")

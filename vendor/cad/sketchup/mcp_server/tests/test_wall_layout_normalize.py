@@ -6,12 +6,16 @@ from mcp_server.tools.wall_geometry_qa import assess_wall_geometry
 from mcp_server.tools.wall_layout_normalize import (
     align_orthogonal_wall_butts,
     align_orthogonal_wall_butts_stable,
+    close_orthogonal_l_corners,
+    drop_degenerate_walls,
     drop_thickness_spanning_stubs,
     remove_collinear_contained_wall_segments,
     fit_import_spaces_to_walls,
     normalize_imported_wall_layout,
     resolve_hosted_opening_overlaps,
     shift_openings_for_moved_wall_starts,
+    extend_hosts_to_fit_openings,
+    absorb_short_opening_piers,
 )
 
 
@@ -57,6 +61,37 @@ def test_openings_stay_put_when_host_start_is_trimmed():
     shifted = shift_openings_for_moved_wall_starts(before, after, openings)
 
     assert shifted["door"]["offset"] == 840.0
+
+
+def test_trimmed_host_grows_back_to_keep_the_source_opening():
+    walls = {"w": _wall([[0, 0, 0], [0, 430, 0]])}
+    openings = {"window": {"type": "window", "host_wall": "w", "offset": 0.0, "width": 480.0}}
+
+    grown, fitted = extend_hosts_to_fit_openings(walls, openings)
+
+    assert fitted["window"]["width"] == 480.0
+    assert grown["w"]["path"][-1][1] == 480.0
+    assert grown["w"]["opening_fit_ends"] == ["end"]
+
+
+def test_forty_millimetre_pier_does_not_widen_the_door():
+    walls = {"w": _wall([[0, 0, 0], [3710, 0, 0]])}
+    openings = {"door": {"type": "door", "host_wall": "w", "offset": 2820.0, "width": 850.0}}
+
+    absorbed = absorb_short_opening_piers(walls, openings)
+
+    assert absorbed["door"]["width"] == 850.0
+    assert absorbed["door"]["offset"] == 2820.0
+
+
+def test_short_pier_beside_an_opening_is_absorbed():
+    walls = {"w": _wall([[0, 0, 0], [4660, 0, 0]])}
+    openings = {"passage": {"type": "opening", "host_wall": "w", "offset": 3510.0, "width": 1140.0}}
+
+    absorbed = absorb_short_opening_piers(walls, openings)
+
+    assert absorbed["passage"]["offset"] == 3510.0
+    assert absorbed["passage"]["width"] == 1150.0
 
 
 def test_partially_overlapping_openings_are_trimmed_not_dropped():
@@ -126,7 +161,8 @@ def test_side_by_side_copies_collapse_to_one_plan_at_origin():
     ys_all = [point[1] for wall in normalized.values() for point in wall["path"]]
     # South double-line collapses to y=100; E/W butt to that face so min Y is the
     # south centerline (not the pre-butt outer y=0).
-    assert min(xs) == 0.0
+    # Through walls extend to the outer face of the 120 mm corner walls.
+    assert min(xs) == -60.0
     assert min(ys_all) == 100.0
     assert max(xs) < 10000
     assert next_openings["door"]["host_wall"] in south_ids
@@ -141,7 +177,8 @@ def test_single_room_at_origin_is_unchanged():
     }
     normalized, openings = normalize_imported_wall_layout(walls, {})
     assert set(normalized) == set(walls)
-    assert normalized["south"]["path"] == walls["south"]["path"]
+    # South owns the corners and reaches the outer face of the 120 mm side walls.
+    assert normalized["south"]["path"] == [[-60.0, 0.0, 0.0], [4060.0, 0.0, 0.0]]
     assert openings == {}
 
 
@@ -262,8 +299,8 @@ def test_collinear_abutting_segments_stitch_into_one():
     ]
     assert len(southish) == 1
     xs = [normalized[southish[0]]["path"][0][0], normalized[southish[0]]["path"][1][0]]
-    assert min(xs) == 0.0
-    assert max(xs) == 5000.0
+    assert min(xs) == -60.0
+    assert max(xs) == 5060.0
 
 
 def test_orthogonal_l_corner_short_butts_long():
@@ -301,6 +338,42 @@ def test_orthogonal_rectangle_ew_sit_between_sn():
     west_ys = sorted([aligned["west"]["path"][0][1], aligned["west"]["path"][1][1]])
     assert east_ys == [60.0, 4940.0]
     assert west_ys == [60.0, 4940.0]
+
+
+def test_l_corner_through_wall_fills_outer_corner():
+    walls = {
+        "south": _wall([[0, 0, 0], [5000, 0, 0]], thickness=200.0),
+        "east": _wall([[5000, 0, 0], [5000, 3000, 0]], thickness=200.0),
+    }
+    aligned = align_orthogonal_wall_butts(walls)
+    closed = close_orthogonal_l_corners(aligned)
+    south_xs = sorted([closed["south"]["path"][0][0], closed["south"]["path"][1][0]])
+    assert south_xs == [0.0, 5100.0]
+    east_ys = sorted([closed["east"]["path"][0][1], closed["east"]["path"][1][1]])
+    assert east_ys == [100.0, 3000.0]
+    again = close_orthogonal_l_corners(closed)
+    assert again["south"]["path"] == closed["south"]["path"]
+
+
+def test_collinear_corner_close_stays_put_on_second_pass():
+    # Two 50mm pieces meet a 120mm crossing wall. The first close parks them
+    # on opposite faces, 120mm apart. A second close must not pull them
+    # through the joint.
+    walls = {
+        "cross": _wall([[2740, 4210, 0], [2740, 3750, 0]], thickness=120.0),
+        "left": _wall([[1200, 4185, 0], [2680, 4185, 0]], thickness=50.0),
+        "right": _wall([[2800, 4185, 0], [3390, 4185, 0]], thickness=50.0),
+    }
+    closed = close_orthogonal_l_corners(walls)
+    again = close_orthogonal_l_corners(closed)
+    assert again["left"]["path"] == closed["left"]["path"]
+    assert again["right"]["path"] == closed["right"]["path"]
+    assert again["cross"]["path"] == closed["cross"]["path"]
+    assert assess_wall_geometry(again)["passed"] is True
+    left_end = max(again["left"]["path"][0][0], again["left"]["path"][1][0])
+    right_start = min(again["right"]["path"][0][0], again["right"]["path"][1][0])
+    assert left_end <= 2680.0
+    assert right_start >= 2800.0
 
 
 def test_t_junction_branch_butts_main():
@@ -365,6 +438,30 @@ def test_drop_thickness_spanning_stubs_clears_false_b():
     assert assess_wall_geometry(kept)["passed"] is True
 
 
+def test_dedupe_keeps_long_wall_when_a_short_parallel_only_covers_part():
+    from mcp_server.tools.wall_layout_normalize import dedupe_parallel_wall_solids
+
+    walls = {
+        "east": _wall([[6360.0, 1290.0, 0.0], [6360.0, 12410.0, 0.0]], thickness=200.0),
+        "stray": _wall([[6355.0, 10640.0, 0.0], [6355.0, 13400.0, 0.0]], thickness=220.0),
+    }
+    kept, _ = dedupe_parallel_wall_solids(walls)
+    assert "east" in kept
+    assert kept["east"]["path"][0][1] == 1290.0
+
+
+def test_dedupe_drops_a_short_solid_covered_by_the_long_wall():
+    from mcp_server.tools.wall_layout_normalize import dedupe_parallel_wall_solids
+
+    walls = {
+        "short": _wall([[200.0, 0.0, 0.0], [1000.0, 0.0, 0.0]], thickness=200.0),
+        "long": _wall([[0.0, 0.0, 0.0], [4000.0, 0.0, 0.0]], thickness=200.0),
+    }
+    kept, openings = dedupe_parallel_wall_solids(walls)
+    assert set(kept) == {"long"}
+    assert openings == {}
+
+
 def test_dedupe_parallel_wall_solids_drops_double_line_bodies():
     from mcp_server.tools.wall_layout_normalize import dedupe_parallel_wall_solids
 
@@ -391,6 +488,17 @@ def test_remove_only_fully_contained_collinear_import_segments():
     )
     assert set(kept) == {"long", "partial", "protected"}
     assert removed == {"contained": "long"}
+
+
+def test_drop_degenerate_walls_removes_zero_length_caps():
+    walls = {
+        "host": _wall([[3490.0, 1290.0, 0.0], [3490.0, 5160.0, 0.0]], thickness=200.0),
+        "cap": _wall([[3490.0, 5060.0, 0.0], [3490.0, 5060.0, 0.0]], thickness=120.0),
+    }
+    openings = {"door": {"host_wall": "cap", "offset": 0.0, "width": 700.0}}
+    kept, kept_openings = drop_degenerate_walls(walls, openings)
+    assert set(kept) == {"host"}
+    assert kept_openings == {}
 
 
 def test_drop_wall_outline_end_cap_between_parallel_faces():

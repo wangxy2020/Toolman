@@ -88,6 +88,18 @@ describe('splitTranslationSegments', () => {
     expect(tableSegment).not.toContain('A'.repeat(100))
   })
 
+  it('splits long prose that is followed by a GFM pipe table', () => {
+    const prose = `${'Clause text. '.repeat(160)}`.trim()
+    const table = ['| Item | Amount |', '| --- | --- |', '| Fee | 100 |', '| Tax | 20 |'].join('\n')
+    const source = `${prose}\n\n${table}`
+    expect(source.length).toBeGreaterThan(MAX_SEGMENT_CHARS)
+    const segments = splitTranslationSegments(source)
+    expect(segments.length).toBeGreaterThan(1)
+    expect(segments.some((segment) => segment.includes('| Item | Amount |'))).toBe(true)
+    expect(segments.some((segment) => segment.includes('Clause text.'))).toBe(true)
+    expect(segments.join('\n')).toContain('| Fee | 100 |')
+  })
+
   it('preserves leading prose and does not repeat the table', () => {
     const prose = `${'A'.repeat(1200)}\n\n${'B'.repeat(1200)}`
     const table =

@@ -18,10 +18,10 @@ from design_model_io import read_saved_design_model
 
 def test_plan_bathroom_project_generates_valid_contracts():
     result = plan_bathroom_project(
+        ceiling_height=2400,
         project_name="bathroom_mvp",
         width=2000,
         depth=1800,
-        ceiling_height=2400,
     )
 
     is_valid_model, model_errors = validate_design_model(result["design_model"])
@@ -38,7 +38,7 @@ def test_plan_bathroom_project_generates_valid_contracts():
 
 
 def test_plan_bathroom_project_returns_bridge_operation_trace():
-    result = plan_bathroom_project()
+    result = plan_bathroom_project(ceiling_height=2400)
     operations = result["bridge_operations"]
 
     operation_types = [operation["operation_type"] for operation in operations]
@@ -57,7 +57,7 @@ def test_plan_bathroom_project_returns_bridge_operation_trace():
 
 
 def test_plan_bathroom_project_reports_invalid_small_room():
-    result = plan_bathroom_project(width=1400, depth=1300)
+    result = plan_bathroom_project(ceiling_height=2400, width=1400, depth=1300)
 
     assert result["validation_report"]["valid"] is False
     failed = [
@@ -77,7 +77,7 @@ def test_plan_bathroom_project_uses_fixture_dimension_rules():
         "height": 850,
     }
 
-    result = plan_bathroom_project(rules=rules)
+    result = plan_bathroom_project(ceiling_height=2400, rules=rules)
     vanity = result["design_model"]["components"]["vanity_001"]
 
     assert vanity["dimensions"] == {
@@ -91,11 +91,13 @@ def test_plan_bathroom_project_uses_fixture_dimension_rules():
 
 def test_plan_bathroom_project_rejects_non_positive_dimensions():
     with pytest.raises(ValueError, match="positive"):
-        plan_bathroom_project(width=0)
+        plan_bathroom_project(ceiling_height=2400, width=0)
+    with pytest.raises(TypeError):
+        plan_bathroom_project()
 
 
 def test_save_bathroom_plan_writes_project_files(tmp_path):
-    result = plan_bathroom_project(project_name="saved_bathroom")
+    result = plan_bathroom_project(ceiling_height=2400, project_name="saved_bathroom")
     written = save_bathroom_plan(tmp_path, result)
 
     design_model = read_saved_design_model(tmp_path / "design_model.json")

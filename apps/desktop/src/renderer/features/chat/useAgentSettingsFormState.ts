@@ -30,6 +30,7 @@ export function useAgentSettingsFormState(assistant: Assistant, displayModelId: 
   const [sessionRoundLimit, setSessionRoundLimit] = useState(initial.sessionRoundLimit)
   const [temperature, setTemperature] = useState(initial.temperature)
   const [maxTokens, setMaxTokens] = useState(initial.maxTokens)
+  const [taskTokenLimit, setTaskTokenLimit] = useState(initial.taskTokenLimit)
   const [environmentVariables, setEnvironmentVariables] = useState(initial.environmentVariables)
   const [translationLanguages, setTranslationLanguages] = useState(initial.translationLanguages)
   const [autoSpeak, setAutoSpeak] = useState(initial.autoSpeak)
@@ -58,6 +59,7 @@ export function useAgentSettingsFormState(assistant: Assistant, displayModelId: 
     setSessionRoundLimit(next.sessionRoundLimit)
     setTemperature(next.temperature)
     setMaxTokens(next.maxTokens)
+    setTaskTokenLimit(next.taskTokenLimit)
     setEnvironmentVariables(next.environmentVariables)
     setTranslationLanguages(next.translationLanguages)
     setAutoSpeak(next.autoSpeak)
@@ -86,6 +88,7 @@ export function useAgentSettingsFormState(assistant: Assistant, displayModelId: 
     sessionRoundLimit,
     temperature,
     maxTokens,
+    taskTokenLimit,
     environmentVariables,
     translationLanguages,
     autoSpeak,
@@ -115,6 +118,7 @@ export function useAgentSettingsFormState(assistant: Assistant, displayModelId: 
     setSessionRoundLimit,
     setTemperature,
     setMaxTokens,
+    setTaskTokenLimit,
     setEnvironmentVariables,
     setTranslationLanguages,
     setAutoSpeak,

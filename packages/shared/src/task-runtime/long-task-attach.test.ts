@@ -84,6 +84,22 @@ describe('resolveLongTaskAttachment', () => {
     expect(result.goal).toBe('沙发左移 20cm')
   })
 
+  it('continues the same parse task when the user confirms', () => {
+    const result = resolveLongTaskAttachment({
+      userText: '确认',
+      priorAssistantText: '识别完成，落模前请确认 2 项',
+      hasSketchUpMcp: true,
+      activeTask: {
+        id: '550e8400-e29b-41d4-a716-446655440099',
+        status: 'completed',
+      },
+    })
+    expect(result.attach).toBe(true)
+    expect(result.continueIntent).toBe(true)
+    expect(result.preferExistingTaskId).toBe('550e8400-e29b-41d4-a716-446655440099')
+    expect(result.reuseSessionTask).toBe(true)
+  })
+
   it('starts a fresh SketchUp task for full rebuild after completed model', () => {
     const result = resolveLongTaskAttachment({
       userText: '按平面图重新建模',
