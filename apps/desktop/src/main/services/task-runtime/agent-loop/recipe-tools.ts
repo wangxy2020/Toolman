@@ -1,10 +1,10 @@
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 import type { ToolDefinition } from '@toolman/model-gateway'
-import type { AgentTask, TaskPlanStep } from '@toolman/shared'
+import { isTaskToolStepRecord, parseTaskToolStepInput, type AgentTask, type TaskPlanStep } from '@toolman/shared'
 
 import type { HeadlessToolOutcome } from '../../agent-generation/headless-tool-loop'
 import { executeToolCall } from '../../tool-executor.service'
@@ -17,11 +17,13 @@ import {
   planCeilingZones,
   planWallContourFloors,
   requestedFloorplanSourceForTask,
+  resolveFloorplanParseSource,
 } from '../planner/plan-repair-sketchup'
 import type { SurfaceIssue } from '../planner/surface-contours'
 import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 import { evaluateCompletionGate } from './completion-gate'
 import { RECIPE_TOOL_NAMES } from './recipe-tool-names'
+import { readSkillById } from './stage-skills'
 import { compileBriefModel } from './brief-model'
 import {
   classifyFinishEntity,
@@ -32,12 +34,25 @@ import {
   type FinishSurface,
 } from './finishes'
 import { buildMepLayout, pipeBox } from './mep-layout'
+import {
+  describePlanScope,
+  isWholeDrawingPlan,
+  type PlanCandidate,
+  planCandidatesForModel,
+  type PlanScope,
+  readPlanCandidates,
+  resolvePlanScope,
+} from './plan-selection'
 import { planRoomCameras, requiredPresentationRooms } from './presentation'
 import { planWalkthrough, WALKTHROUGH_FPS, WALKTHROUGH_PATH } from './walkthrough'
 
-export { isRecipeTool, RECIPE_TOOL_NAMES } from './recipe-tool-names'
+export { RECIPE_TOOL_NAMES } from './recipe-tool-names'
 
 const execFileAsync = promisify(execFile)
+
+const PLAN_PARAM_DESCRIPTION =
+  '图纸里有多张平面时，指定按哪张建模：填 plans 里的 id（如 plan_3）或位置（如 右下）。plans 会标出每张平面的墙段数、是否与墙体所取平面布局相同（same_layout_as_selected）和整张解析从中取了什么（used_for）。布局相同的平面仍按整张图纸解析，墙线用最干净的一份，家具取自指定平面；布局不同时只解析指定平面。之后省略 plan 会沿用上次的指定，填「全部」恢复自动'
+const PLAN_ONLY_PARAM_DESCRIPTION = '与 plan 一起用：true 时只用指定平面自己的线条解析，裁掉其他平面。默认 false'
 
 export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
   {
@@ -45,11 +60,13 @@ export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
     function: {
       name: RECIPE_TOOL_NAMES.parsePipeline,
       description:
-        '先产出解析初稿：DWG/DXF 做矢量量测，图片只做盘点和 OCR。图片在模型写入墙体之前停在 needs_vision。有墙体后再 import、review、validate。量测结果需要看图核对；修正后再调用一次以重新导入和复核。',
+        '解析图纸并导入为 design_model：DWG/DXF 做矢量量测，图片只做盘点和 OCR（在写入墙体之前停在 needs_vision）。有墙体后依次 import、review、validate，返回结果和 next_step。review / validate 的差异是参考，由你判断要不要修；下一步（落模、修正识别、或交给用户确认）由你按用户要求决定。',
       parameters: {
         type: 'object',
         properties: {
           source: { type: 'string', description: '要解析的图纸文件名或相对路径；省略时按任务消息中的文件名选择' },
+          plan: { type: 'string', description: PLAN_PARAM_DESCRIPTION },
+          plan_only: { type: 'boolean', description: PLAN_ONLY_PARAM_DESCRIPTION },
         },
       },
     },
@@ -59,8 +76,19 @@ export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
     function: {
       name: RECIPE_TOOL_NAMES.modelPipeline,
       description:
-        '按 design_model 依次清场落模、地面、吊顶、家具、分组、核对和截图。失败返回 needs_model 时先修数据或清错实体，再再次调用本工具；不要用零散 create_wall 叠墙。用户要求按图纸建模时使用。',
-      parameters: { type: 'object', properties: {} },
+        '按 design_model 依次落模：先清场建墙和门窗，再地面、天花，有家具时放家具，然后分组、核对、截图。调用本工具即表示确认按当前 design_model 落模。失败返回 needs_model 时按 failed_stage 和 next_step 处理后再调用；不要用零散 create_wall 叠墙。',
+      parameters: {
+        type: 'object',
+        properties: {
+          include_mep: { type: 'boolean', description: '同时放置开关、插座、灯位和水电点。默认 false' },
+          include_presentation: { type: 'boolean', description: '同时生成室内机位截图和游览视频。默认 false' },
+          user_requirements: {
+            type: 'string',
+            description: '用户对这次落模提出的尺寸和材质要求（原话或整理后的中文，如“层高 2800，白墙，原木地板”）。没有就省略',
+          },
+          force_rebuild: { type: 'boolean', description: '本任务已落模后仍要清场重建时设为 true' },
+        },
+      },
     },
   },
   {
@@ -73,6 +101,8 @@ export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
         type: 'object',
         properties: {
           source: { type: 'string', description: '要解析的图纸文件名或相对路径；省略时按任务消息中的文件名选择' },
+          plan: { type: 'string', description: PLAN_PARAM_DESCRIPTION },
+          plan_only: { type: 'boolean', description: PLAN_ONLY_PARAM_DESCRIPTION },
         },
       },
     },
@@ -82,7 +112,7 @@ export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
     function: {
       name: RECIPE_TOOL_NAMES.floors,
       description:
-        '按墙体围合的内轮廓创建地面（门洞处按墙中心划分），用 create_line + push_pull 向下 50mm，不重建墙体。墙体没有围合的空间退回空间轮廓并在 issues 中列出。',
+        '在墙和门窗落模之后，沿墙内轮廓创建地面（门洞和落地洞口处延伸到墙中心线，与相邻房间地面在此分界），用 create_line + push_pull 向下 50mm，不重建墙体。墙体没有围合的空间退回空间轮廓并在 issues 中列出。本任务导入的墙还没写入场景时返回 needs_walls。',
       parameters: {
         type: 'object',
         properties: {
@@ -96,7 +126,7 @@ export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
     function: {
       name: RECIPE_TOOL_NAMES.ceilings,
       description:
-        '按 design_model.ceiling_zones 创建吊顶实体：轮廓画在层高处，向下拉到吊顶底标高。整间吊顶取该房间的地面轮廓。返回 passed / needs_confirmation / no_zones / failed 和 issues。',
+        '在墙落模之后，按各房间创建天花：沿墙内表面，门洞处也停在墙内表面（与地面不同），厚 8 mm，顶面在墙顶。返回 passed / needs_confirmation / no_zones / needs_walls / failed 和 issues。',
       parameters: { type: 'object', properties: {} },
     },
   },
@@ -132,8 +162,13 @@ export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
     function: {
       name: RECIPE_TOOL_NAMES.finishes,
       description:
-        '按 design_model.finishes 给墙、地、顶和家具上材质。没有记录时，从用户原话读取白墙、原木地板或风格。上完后回查实体材质，不一致则失败。',
-      parameters: { type: 'object', properties: {} },
+        '按 design_model.finishes 给墙、地、顶和家具上材质。没有记录时，按 user_requirements 里的材质描述（如白墙、原木地板）写入。上完后回查实体材质，不一致则失败。',
+      parameters: {
+        type: 'object',
+        properties: {
+          user_requirements: { type: 'string', description: '用户的材质要求，例如“白墙，原木地板，浅灰吊顶”' },
+        },
+      },
     },
   },
   {
@@ -273,7 +308,7 @@ export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
       parameters: {
         type: 'object',
         properties: {
-          path: { type: 'string', description: '相对工作目录的图片路径（png/jpg/webp）' },
+          path: { type: 'string', description: '相对工作目录的图片路径（png/jpg/webp/svg，svg 会先转成图片）' },
           purpose: { type: 'string', description: '看图目的，例如“核对门的位置”' },
         },
         required: ['path'],
@@ -283,12 +318,33 @@ export const SKETCHUP_RECIPE_TOOL_DEFS: ToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: RECIPE_TOOL_NAMES.readSkill,
+      description: '读取技能目录里某个技能的全文（做法、步骤、注意事项）。',
+      parameters: {
+        type: 'object',
+        properties: { name: { type: 'string', description: '技能名，见系统提示里的技能目录' } },
+        required: ['name'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: RECIPE_TOOL_NAMES.finish,
-      description: '声明任务完成并触发完成门槛检查。门槛未通过时返回缺口列表，需要继续修复。',
+      description:
+        '结束本轮任务。程序会列出本任务已开始但没做完的项（open_items）；有未完成项又没写 open_items_reason 时返回 blocked。',
       parameters: {
         type: 'object',
         properties: {
-          summary: { type: 'string', description: '给用户的中文完成说明' },
+          summary: { type: 'string', description: '给用户的中文结果说明' },
+          open_items_reason: {
+            type: 'string',
+            description: '还有未完成项、但你判断不需要做时，写明原因（会告诉用户）',
+          },
+          awaiting_confirmation: {
+            type: 'boolean',
+            description: '需要用户先确认（例如确认识别结果再落模）时设为 true',
+          },
         },
         required: ['summary'],
       },
@@ -305,17 +361,70 @@ function countCollection(value: unknown): number {
 }
 
 async function runVectorParse(task: AgentTask, args: Record<string, unknown>): Promise<HeadlessToolOutcome> {
-  const requested = typeof args.source === 'string' && args.source.trim() ? args.source.trim() : requestedFloorplanSourceForTask(task)
-  const command = floorplanParseBashCommand(undefined, undefined, requested)
+  const requested = resolveFloorplanParseSource(
+    task,
+    typeof args.source === 'string' && args.source.trim() ? args.source.trim() : requestedFloorplanSourceForTask(task),
+  )
   const cwd = root(task)
-  try {
-    const { stdout, stderr } = await execFileAsync('/bin/bash', ['-lc', command], {
+  const plan = typeof args.plan === 'string' ? args.plan.trim() : ''
+  const planOnly = args.plan_only === true
+  const run = async (scope: PlanScope) => {
+    const { stdout, stderr } = await execFileAsync('/bin/bash', ['-lc', floorplanParseBashCommand(undefined, undefined, requested, scope)], {
       cwd,
       maxBuffer: 16 * 1024 * 1024,
       timeout: 10 * 60_000,
     })
-    const text = [stdout, stderr].filter(Boolean).join('\n').trim()
-    return { result: text || '脚本执行完成，无输出' }
+    return [stdout, stderr].filter(Boolean).join('\n').trim()
+  }
+  try {
+    let scope: PlanScope = {}
+    let candidate: PlanCandidate | null = null
+    let reused = false
+    let wholeSheet: PlanCandidate[] = []
+    const previous = readPlanCandidates(cwd, requested)
+    if (plan && !isWholeDrawingPlan(plan)) {
+      let known = previous
+      // A restricted run only lists its own plan; the whole drawing is needed to pick another.
+      if (!known || known.restricted || known.candidates.length === 0) {
+        await run({})
+        known = readPlanCandidates(cwd, requested)
+      }
+      wholeSheet = known?.candidates ?? []
+      const resolved = resolvePlanScope(wholeSheet, plan, planOnly)
+      if (!resolved) {
+        return {
+          result: JSON.stringify({
+            status: 'unknown_plan',
+            plan,
+            plans: planCandidatesForModel(wholeSheet),
+            message: '没有找到这张平面。按 plans 里的 id 或位置重新指定；图纸只有一张平面时不填 plan。',
+          }),
+        }
+      }
+      scope = resolved.scope
+      candidate = resolved.candidate
+    } else if (!plan && previous && (previous.scope.region || previous.scope.focus)) {
+      scope = previous.scope
+      reused = true
+      wholeSheet = previous.restricted ? [] : previous.candidates
+      const region = scope.region ?? scope.focus
+      candidate = wholeSheet.find((item) => item.region === region) ?? null
+    }
+    const text = await run(scope)
+    const listed = readPlanCandidates(cwd, requested)
+    if (!scope.region && listed) wholeSheet = listed.candidates
+    if (scope.focus) candidate = wholeSheet.find((item) => item.region === scope.focus) ?? candidate
+    const plans = wholeSheet.length > 1 ? planCandidatesForModel(wholeSheet) : null
+    const scopeNote = describePlanScope(scope, candidate, wholeSheet, reused)
+    const tail = [
+      scopeNote,
+      plans && !scope.region && !scope.focus ? `图纸里有 ${plans.length} 张平面：${JSON.stringify(plans)}` : '',
+      plans && (scope.region || scope.focus) ? `平面列表：${JSON.stringify(plans)}` : '',
+    ]
+      .filter(Boolean)
+      .map((line) => `\n${line}`)
+      .join('')
+    return { result: `${text || '脚本执行完成，无输出'}${tail}` }
   } catch (error) {
     const err = error as { stdout?: string; stderr?: string; message?: string }
     return {
@@ -840,7 +949,34 @@ async function dropFlatDuplicateHusks(
   }
 }
 
+/**
+ * Floors and ceilings follow the wall faces in the scene. When this task imported
+ * a drawing and has not written those walls yet, building surfaces first leaves
+ * slabs with no walls around them.
+ */
+export function wallsMissingFromScene(task: Pick<AgentTask, 'history'>): string | null {
+  let importAt = -1
+  let executeAt = -1
+  task.history.forEach((step, index) => {
+    if (!isTaskToolStepRecord(step) || step.status !== 'completed') return
+    const name = parseTaskToolStepInput(step.input).toolName
+    const short = (name.includes('__') ? (name.split('__').pop() ?? name) : name).toLowerCase()
+    if (short === 'import_floorplan_to_model' || name === RECIPE_TOOL_NAMES.parsePipeline) importAt = index
+    if (short !== 'execute_project_model') return
+    const text = step.output?.text ?? ''
+    if (/"status"\s*:\s*"success"/.test(text) && !/"raw_count"\s*:\s*0\b/.test(text) && !/"created"\s*:\s*0\b/.test(text)) {
+      executeAt = index
+    }
+  })
+  if (importAt < 0 || executeAt > importAt) return null
+  return '本任务导入的墙和门窗还没有写入 SketchUp。地面和天花沿墙面生成，先调用 toolman_floorplan_model_pipeline（或 execute_project_model）建墙和门窗。'
+}
+
 async function runFloors(task: AgentTask, args: Record<string, unknown>, context: ToolExecutionContext): Promise<HeadlessToolOutcome> {
+  const wallsMissing = wallsMissingFromScene(task)
+  if (wallsMissing) {
+    return { result: JSON.stringify({ status: 'needs_walls', floors_created: 0, reason: wallsMissing }) }
+  }
   const thickness = typeof args.thickness_mm === 'number' && args.thickness_mm > 0 ? args.thickness_mm : 50
   const plan = planWallContourFloors(root(task) || '.', thickness, task)
   const expected = plan.wallEnclosedCount + plan.fallbackCount
@@ -1151,13 +1287,17 @@ async function runMep(task: AgentTask, context: ToolExecutionContext): Promise<H
   }
 }
 
-async function runFinishes(task: AgentTask, context: ToolExecutionContext): Promise<HeadlessToolOutcome> {
+async function runFinishes(
+  task: AgentTask,
+  args: Record<string, unknown>,
+  context: ToolExecutionContext,
+): Promise<HeadlessToolOutcome> {
   const modelPath = join(root(task), 'design_model.json')
   const model = readComposedDesignModel(modelPath)
   if (!model) return { result: JSON.stringify({ status: 'failed', reason: '没有可读的 design_model' }) }
   let finishes = readFinishRecord(model.finishes)
   if (!finishes) {
-    finishes = parseFinishesFromText(`${task.goal ?? ''} ${task.title ?? ''}`)
+    finishes = parseFinishesFromText(typeof args.user_requirements === 'string' ? args.user_requirements : '')
     if (finishes) {
       model.finishes = finishes
       writeSplitDesignModel(modelPath, model)
@@ -1235,9 +1375,16 @@ async function runFinishes(task: AgentTask, context: ToolExecutionContext): Prom
 
 async function runCeilings(task: AgentTask, context: ToolExecutionContext): Promise<HeadlessToolOutcome> {
   const model = readComposedDesignModel(join(root(task), 'design_model.json'))
+  const spaces = model?.spaces
   const zones = model?.ceiling_zones
-  if (!zones || typeof zones !== 'object' || Object.keys(zones).length === 0) {
+  const hasSpaces = Boolean(spaces && typeof spaces === 'object' && Object.keys(spaces).length > 0)
+  const hasZones = Boolean(zones && typeof zones === 'object' && Object.keys(zones).length > 0)
+  if (!hasSpaces && !hasZones) {
     return { result: JSON.stringify({ status: 'no_zones', ceilings_created: 0 }) }
+  }
+  const wallsMissing = wallsMissingFromScene(task)
+  if (wallsMissing) {
+    return { result: JSON.stringify({ status: 'needs_walls', ceilings_created: 0, reason: wallsMissing }) }
   }
   const plan = planCeilingZones(root(task) || '.', task)
   const wipe = await wipeLayerGroups('Ceilings', context, mcpPrefix(plan.steps))
@@ -1414,9 +1561,24 @@ function recordCorrections(task: AgentTask, args: Record<string, unknown>): Head
     return match ? Math.max(max, Number(match[1])) : max
   }, 0)
   const removeIds = new Set(Array.isArray(args.remove_ids) ? args.remove_ids.map(String) : [])
-  corrections = corrections.filter((item) => !removeIds.has(String(item.id)))
+  const wallPathLength = (values: unknown): number => {
+    const path = values && typeof values === 'object' ? (values as { path?: unknown }).path : null
+    if (!Array.isArray(path) || path.length < 2) return 0
+    const valid = path.every(
+      (pt) => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(Number(pt[0])) && Number.isFinite(Number(pt[1])),
+    )
+    if (!valid) return 0
+    const first = path[0] as unknown[]
+    const last = path[path.length - 1] as unknown[]
+    return Math.hypot(Number(last[0]) - Number(first[0]), Number(last[1]) - Number(first[1]))
+  }
+  // Older zero-length add_wall entries were replayed on every parse.
+  corrections = corrections.filter(
+    (item) => !removeIds.has(String(item.id)) && !(item.op === 'add_wall' && wallPathLength(item.values) < 10),
+  )
   const rejected: Array<{ index: number; reason: string }> = []
   const added: string[] = []
+  const replaced: string[] = []
   const incoming = Array.isArray(args.corrections) ? args.corrections : []
   incoming.forEach((raw, index) => {
     const item = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null
@@ -1424,6 +1586,14 @@ function recordCorrections(task: AgentTask, args: Record<string, unknown>): Head
     if (!item || !CORRECTION_OPS.has(op)) {
       rejected.push({ index, reason: `不支持的 op：${op || '空'}` })
       return
+    }
+    if (op.startsWith('set_') || op.startsWith('remove_')) {
+      const key = JSON.stringify(item.match ?? {})
+      corrections = corrections.filter((old) => {
+        const same = old.op === op && JSON.stringify(old.match ?? {}) === key
+        if (same) replaced.push(String(old.id))
+        return !same
+      })
     }
     if (
       op !== 'add_wall' &&
@@ -1436,6 +1606,12 @@ function recordCorrections(task: AgentTask, args: Record<string, unknown>): Head
     ) {
       rejected.push({ index, reason: `${op} 需要 match 定位已有对象` })
       return
+    }
+    if (op === 'add_wall') {
+      if (wallPathLength(item.values) < 10) {
+        rejected.push({ index, reason: 'add_wall 需要至少两个不同坐标的 path（长度 ≥ 10mm）' })
+        return
+      }
     }
     next += 1
     const id = `corr_${String(next).padStart(3, '0')}`
@@ -1457,6 +1633,7 @@ function recordCorrections(task: AgentTask, args: Record<string, unknown>): Head
       status: rejected.length > 0 && added.length === 0 && removeIds.size === 0 ? 'error' : 'recorded',
       added,
       removed: [...removeIds],
+      ...(replaced.length ? { replaced } : {}),
       rejected,
       total: corrections.length,
       next: '调用 toolman_floorplan_parse_pipeline 重新解析；结果里的 corrections_applied 会显示每条修正是否命中（applied / not_found）。',
@@ -1570,25 +1747,47 @@ const IMAGE_MIME: Record<string, string> = {
   '.webp': 'image/webp',
 }
 
+const SVG_RENDER_DIR = '.toolman/su/view_cache'
+
+/** SVG previews are rasterised with macOS `sips`; the PNG is reused until the SVG changes. */
+function renderSvgToPng(base: string, svgPath: string): string | { error: string } {
+  if (process.platform !== 'darwin') return { error: '本机无法把 SVG 转成图片，请查看同目录的 png 预览' }
+  const outDir = join(base, SVG_RENDER_DIR)
+  const out = join(outDir, `${relative(base, svgPath).replace(/[\\/]/g, '__')}.png`)
+  try {
+    if (existsSync(out) && statSync(out).mtimeMs >= statSync(svgPath).mtimeMs) return out
+    mkdirSync(outDir, { recursive: true })
+    execFileSync('/usr/bin/sips', ['-s', 'format', 'png', svgPath, '--out', out], { timeout: 30_000, stdio: 'ignore' })
+    return existsSync(out) ? out : { error: 'SVG 转图片失败' }
+  } catch (error) {
+    return { error: `SVG 转图片失败：${(error as Error).message}` }
+  }
+}
+
 function viewImage(task: AgentTask, args: Record<string, unknown>): HeadlessToolOutcome {
   const rel = typeof args.path === 'string' ? args.path.trim() : ''
   if (!rel) return { result: JSON.stringify({ status: 'error', message: '缺少 path' }) }
   const base = resolve(root(task))
-  const path = resolve(isAbsolute(rel) ? rel : join(base, rel))
+  let path = resolve(isAbsolute(rel) ? rel : join(base, rel))
   const inside = relative(base, path)
   if (!inside || inside.startsWith('..') || isAbsolute(inside)) {
     return { result: JSON.stringify({ status: 'error', message: '只能查看当前任务工作区内的图片' }) }
+  }
+  if (!existsSync(path)) return { result: JSON.stringify({ status: 'missing', path: rel }) }
+  if (extname(path).toLowerCase() === '.svg') {
+    const rendered = renderSvgToPng(base, path)
+    if (typeof rendered !== 'string') return { result: JSON.stringify({ status: 'error', path: rel, message: rendered.error }) }
+    path = rendered
   }
   const mime = IMAGE_MIME[extname(path).toLowerCase()]
   if (!mime) {
     return {
       result: JSON.stringify({
         status: 'error',
-        message: '只能直接查看 png/jpg/webp。DWG/DXF 先运行矢量解析并查看叠加图；PDF 先转为图片。',
+        message: '只能查看 png/jpg/webp/svg。DWG/DXF 先运行矢量解析并查看叠加图；PDF 先转为图片。',
       }),
     }
   }
-  if (!existsSync(path)) return { result: JSON.stringify({ status: 'missing', path: rel }) }
   const size = statSync(path).size
   if (size > 6_000_000) return { result: JSON.stringify({ status: 'error', message: '图片超过 6MB，先缩小再查看' }) }
   const dataUrl = `data:${mime};base64,${readFileSync(path).toString('base64')}`
@@ -1623,7 +1822,7 @@ export async function executeRecipeTool(
     case RECIPE_TOOL_NAMES.ceilings:
       return runCeilings(task, context)
     case RECIPE_TOOL_NAMES.finishes:
-      return runFinishes(task, context)
+      return runFinishes(task, args, context)
     case RECIPE_TOOL_NAMES.mep:
       return runMep(task, context)
     case RECIPE_TOOL_NAMES.presentation:
@@ -1640,13 +1839,21 @@ export async function executeRecipeTool(
       return readModel(task, args)
     case RECIPE_TOOL_NAMES.viewImage:
       return viewImage(task, args)
+    case RECIPE_TOOL_NAMES.readSkill: {
+      const name = String(args.name ?? '')
+      const body = readSkillById(task, name)
+      return {
+        result: body
+          ? body
+          : JSON.stringify({ status: 'error', message: `没有名为「${name}」的技能，见系统提示里的技能目录` }),
+      }
+    }
     case RECIPE_TOOL_NAMES.finish: {
       const gate = evaluateCompletionGate(task)
       return {
         result: JSON.stringify({
-          status: gate.ok ? 'passed' : 'blocked',
-          awaiting_confirm: gate.awaitingConfirm,
-          gaps: gate.gaps,
+          status: gate.ok ? 'finished' : 'blocked',
+          open_items: gate.gaps,
         }),
       }
     }

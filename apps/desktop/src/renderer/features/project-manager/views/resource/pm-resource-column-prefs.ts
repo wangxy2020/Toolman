@@ -15,7 +15,7 @@ export type ResourceToggleColumn = (typeof RESOURCE_TOGGLE_COLUMNS)[number]
 
 export type ResourceColumnVisibility = Record<ResourceToggleColumn, boolean>
 
-export const DEFAULT_RESOURCE_COLUMN_VISIBILITY: ResourceColumnVisibility = {
+const DEFAULT_RESOURCE_COLUMN_VISIBILITY: ResourceColumnVisibility = {
   type: true,
   name: true,
   spec: true,

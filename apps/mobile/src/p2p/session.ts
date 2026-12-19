@@ -55,10 +55,6 @@ export function rememberLastSeq(workspaceId: string, seq: number): void {
   }
 }
 
-export function getLiveSession(workspaceId: string): LiveMeshSession | undefined {
-  return sessions.get(workspaceId)
-}
-
 export function hasLiveSession(workspaceId: string): boolean {
   const session = sessions.get(workspaceId)
   return Boolean(session && session.pc.connectionState !== 'closed')

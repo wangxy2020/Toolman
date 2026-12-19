@@ -4,7 +4,7 @@ import { resolveDefaultDocProcessorProviderId } from './provider.service'
 
 const SYSTEM_KB_NAMES = new Set(['默认文件夹', '默认网络文件夹', '默认本地文件'])
 
-export interface WorkspaceDocProcessorContext {
+interface WorkspaceDocProcessorContext {
   enhanced: boolean
   ocrKbId?: string
   providerId: string | null

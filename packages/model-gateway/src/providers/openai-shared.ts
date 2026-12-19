@@ -133,10 +133,14 @@ export function mergeExtraBody(
   model: string,
   paramsExtra?: Record<string, unknown>,
 ): Record<string, unknown> {
+  // Ollama's /v1 endpoint ignores `think`; only reasoning_effort turns thinking off there.
+  const noThinking =
+    config.type === 'ollama' && paramsExtra?.think === false && paramsExtra.reasoning_effort === undefined
   return {
     ...resolveDeepSeekExtraBody(config, model),
     ...resolveOllamaExtraBody(config, model),
     ...paramsExtra,
+    ...(noThinking ? { reasoning_effort: 'none' } : {}),
   }
 }
 

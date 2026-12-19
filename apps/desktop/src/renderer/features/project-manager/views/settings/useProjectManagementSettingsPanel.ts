@@ -24,7 +24,7 @@ import {
 } from '../schedule/pm-gantt-prefs'
 import { clearPmPlanAppliedProject } from '../../ProjectPlanAgentApplyBar'
 
-export type SettingsTab = 'gantt' | 'calendar' | 'projects'
+type SettingsTab = 'gantt' | 'calendar' | 'projects'
 
 export interface ProjectManagementSettingsPanelProps {
   workspaceId: string

@@ -11,7 +11,7 @@ import {
 
 type TaskPlanContext = Pick<import('@toolman/shared').AgentTask, 'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot'>
 
-export function buildDirectoryListingWriteTool(outputPath: string): TaskPlanToolStep {
+function buildDirectoryListingWriteTool(outputPath: string): TaskPlanToolStep {
   return buildDirectoryListingBashTool(outputPath)
 }
 

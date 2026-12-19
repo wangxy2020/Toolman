@@ -25,6 +25,7 @@ import {
 import {
   mergeConfig,
   mergePresetModels,
+  preserveModelOrder,
   parseConfig,
   persistApiKey,
   providerHasApiKey,
@@ -257,8 +258,11 @@ export async function fetchProviderModels(input: unknown) {
     })
   })
 
-  const models = mergePresetModels(presets, fetched, existingById).filter(
-    (model) => !isDeprecatedDeepSeekModelId(model.id),
+  const models = preserveModelOrder(
+    existing,
+    mergePresetModels(presets, fetched, existingById).filter(
+      (model) => !isDeprecatedDeepSeekModelId(model.id),
+    ),
   )
 
   if (persist) {

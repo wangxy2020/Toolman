@@ -102,6 +102,29 @@ def object_permission(kind: str, item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _generated_preview_source(project: Path, interpretation: dict[str, Any]) -> bool:
+    parse = _load(work_file(project, "floorplan_parse.json"))
+    source = interpretation.get("source") if isinstance(interpretation.get("source"), dict) else {}
+    vision = interpretation.get("vision") if isinstance(interpretation.get("vision"), dict) else {}
+    vision_source = vision.get("source") if isinstance(vision.get("source"), dict) else {}
+    files = vision_source.get("files") if isinstance(vision_source.get("files"), list) else []
+    text = " ".join(
+        str(value)
+        for value in (parse.get("source_file"), source.get("path"), source.get("source_file"), *files)
+        if value
+    )
+    return "su_phases" in text or "floorplan_wall_overlay" in text
+
+
+def _design_model_ready(project: Path) -> bool:
+    index = _load(project / "design_model.json")
+    metadata = index.get("metadata") if isinstance(index.get("metadata"), dict) else {}
+    qa = metadata.get("geometry_qa") if isinstance(metadata.get("geometry_qa"), dict) else {}
+    architecture = _load(project / "design_architecture.json")
+    walls = architecture.get("walls") if isinstance(architecture.get("walls"), dict) else index.get("walls")
+    return isinstance(walls, dict) and len(walls) > 0 and qa.get("passed") is True
+
+
 def validate_modeling_preconditions(
     project_path: str | Path,
     interpretation: dict[str, Any] | None = None,
@@ -156,6 +179,13 @@ def validate_modeling_preconditions(
         hard.append("review_required")
     legacy = not loaded and not quality
     execute = legacy or (not hard and allowed_status in {"ready", "partial", "review_required"})
+    # Once the user asked for modeling, design_model is the truth to build. Parse
+    # doubts stay in `reasons` for the agent; they do not refuse the build.
+    if not execute and confirmed and _design_model_ready(project):
+        execute = True
+        hard = []
+        if _generated_preview_source(project, loaded):
+            reasons = [reason for reason in reasons if reason not in {"scale_unreliable", "quality_blocked", "unresolved_conflicts"}]
     partial_only = allowed_status == "partial" or any(
         item.get("modeling_status") != "ready"
         for group in permissions.values()

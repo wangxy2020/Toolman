@@ -12,7 +12,7 @@ export type AppView =
 
 export type ModuleView = Exclude<AppView, 'agent' | 'settings'>
 
-export const MODULE_VIEWS: ModuleView[] = [
+const MODULE_VIEWS: ModuleView[] = [
   'knowledge',
   'notes',
   'workflow',

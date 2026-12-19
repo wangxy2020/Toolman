@@ -9,7 +9,7 @@ import type { MatrixView } from './ProjectManagementFilesPanelMatrixView'
 import { ProjectManagementFilesPanelMatrixHeader } from './ProjectManagementFilesPanelMatrixHeader'
 import { ProjectManagementFilesPanelMatrixBody } from './ProjectManagementFilesPanelMatrixBody'
 
-export interface ProjectManagementFilesPanelMatrixProps {
+interface ProjectManagementFilesPanelMatrixProps {
   state: ProjectManagementFilesPanelState
 }
 

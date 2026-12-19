@@ -55,7 +55,7 @@ export function assertWorkspaceMemberAccess(workspaceId: string): P2pWorkspaceMe
   return getActiveWorkspaceMember(workspaceId)
 }
 
-export function assertCanWriteWorkspace(workspaceId: string): P2pWorkspaceMemberRow {
+function assertCanWriteWorkspace(workspaceId: string): P2pWorkspaceMemberRow {
   const member = assertWorkspaceMemberAccess(workspaceId)
   if (!canWriteWorkspace(member.role)) {
     throw new P2pPermissionError('只读成员无法执行此操作')

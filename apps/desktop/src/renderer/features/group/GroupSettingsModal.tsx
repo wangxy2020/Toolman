@@ -5,11 +5,6 @@ import { GroupSettingsStorageTab } from './GroupSettingsStorageTab'
 import type { GroupSettingsModalProps } from './group-settings-modal-types'
 import { useGroupSettingsModal } from './useGroupSettingsModal'
 
-export type {
-  GroupSettingsModalProps,
-  GroupSettingsSyncStatusProps,
-} from './group-settings-modal-types'
-
 export function GroupSettingsModal(props: GroupSettingsModalProps) {
   const modal = useGroupSettingsModal(props)
   const {

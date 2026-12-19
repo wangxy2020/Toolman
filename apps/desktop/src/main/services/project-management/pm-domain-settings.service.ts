@@ -49,7 +49,7 @@ function writeStore(store: SettingsStore): void {
   writeFileSync(settingsPath(), JSON.stringify(store, null, 2), 'utf8')
 }
 
-export function getPmDomainSettings(workspaceId: string, domain: PmDomain): PmDomainSettings {
+function getPmDomainSettings(workspaceId: string, domain: PmDomain): PmDomainSettings {
   const store = readStore()
   return (
     store[settingsKey(workspaceId, domain)] ?? {

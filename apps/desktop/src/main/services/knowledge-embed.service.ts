@@ -11,7 +11,7 @@ import { getDatabase } from '../bootstrap/database'
 import { getKnowledgeBaseRepository } from '../db/repos'
 import { getProviderConfig } from './provider.service'
 
-export interface ResolvedEmbedConfig {
+interface ResolvedEmbedConfig {
   embedOptions: EmbedOptions
   embedModel: string
   embedDimension: number
@@ -28,26 +28,26 @@ function parseJson<T>(value: string, schema: { parse: (input: unknown) => T }, f
   }
 }
 
-export function normalizeEmbedModelId(modelId: string): string {
+function normalizeEmbedModelId(modelId: string): string {
   if (LEGACY_EMBED_MODEL_IDS.has(modelId)) {
     return DEFAULT_KNOWLEDGE_EMBED_CONFIG.embedModelId
   }
   return modelId
 }
 
-export function normalizeEmbedDimension(modelId: string, dimension: number): number {
+function normalizeEmbedDimension(modelId: string, dimension: number): number {
   if (modelId === 'bge-m3:latest' && dimension === 768) {
     return DEFAULT_KNOWLEDGE_EMBED_CONFIG.embedDimension
   }
   return dimension
 }
 
-export interface ResolvedRerankConfig {
+interface ResolvedRerankConfig {
   rerankOptions: RerankOptions
   rerankModel: string
 }
 
-export function resolveWorkspaceProvider(
+function resolveWorkspaceProvider(
   workspaceId: string,
   preferredProviderId?: string | null,
 ) {
@@ -172,7 +172,7 @@ export function resolveChunkConfig(kbId: string, workspaceId: string) {
   return parseJson(kb.chunkConfigJson, KnowledgeChunkConfigSchema, DEFAULT_KNOWLEDGE_CHUNK_CONFIG)
 }
 
-export const DEFAULT_KB_SCORE_THRESHOLD = 0.3
+const DEFAULT_KB_SCORE_THRESHOLD = 0.3
 
 export function resolveKbScoreThreshold(
   embedConfigJson: string,
@@ -218,7 +218,7 @@ export function resolveRerankConfig(workspaceId: string, kbId: string): Resolved
   }
 }
 
-export interface ResolvedDocProcessorConfig {
+interface ResolvedDocProcessorConfig {
   enhanced: boolean
 }
 

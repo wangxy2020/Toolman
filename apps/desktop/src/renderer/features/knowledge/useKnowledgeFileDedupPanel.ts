@@ -18,8 +18,6 @@ import {
 } from './knowledge-dedup-utils'
 import { deleteDedupFiles } from './knowledge-dedup-operations'
 
-export type { DedupScanProgress, DedupScanState } from './knowledge-dedup-types'
-
 export function useKnowledgeFileDedupPanel({
   workspaceId,
   folderPath,

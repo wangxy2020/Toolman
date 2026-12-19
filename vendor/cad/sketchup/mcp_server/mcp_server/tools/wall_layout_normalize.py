@@ -905,6 +905,14 @@ def extend_hosts_to_fit_openings(
         if length <= tolerance:
             continue
         ux, uy = (x1 - x0) / length, (y1 - y0) / length
+        # Growing into a neighbouring wall stacks the opening's sill and header
+        # inside that wall; the opening is narrowed to the face instead.
+        if grow_start > tolerance:
+            grow_start = _free_run(walls, wall_id, (x0, y0), (-ux, -uy), grow_start)
+        if grow_end > tolerance:
+            grow_end = _free_run(walls, wall_id, (x1, y1), (ux, uy), grow_end)
+        if grow_start <= tolerance and grow_end <= tolerance:
+            continue
         path = [list(point) if isinstance(point, (list, tuple)) else point for point in wall.get("path") or []]
         if len(path) < 2:
             continue
@@ -932,14 +940,68 @@ def extend_hosts_to_fit_openings(
         if not isinstance(opening, dict):
             next_openings[opening_id] = opening
             continue
-        shift = start_shift.get(str(opening.get("host_wall") or ""), 0.0)
-        if shift <= tolerance:
+        host = str(opening.get("host_wall") or "")
+        shift = start_shift.get(host, 0.0)
+        offset = float(opening.get("offset") or 0.0) + shift
+        width = float(opening.get("width") or 0.0)
+        host_ends = _endpoints(next_walls[host].get("path")) if isinstance(next_walls.get(host), dict) else None
+        host_length = _length(*host_ends) if host_ends is not None else None
+        if host not in start_extend and host not in end_extend:
+            next_openings[opening_id] = opening
+            continue
+        if offset < 0:
+            width += offset
+            offset = 0.0
+        if host_length is not None and offset + width > host_length:
+            width = host_length - offset
+        if width <= tolerance:
             next_openings[opening_id] = opening
             continue
         moved = dict(opening)
-        moved["offset"] = round(float(opening.get("offset") or 0.0) + shift, 1)
+        moved["offset"] = round(offset, 1)
+        moved["width"] = round(width, 1)
         next_openings[opening_id] = moved
     return next_walls, next_openings
+
+
+def _inside_wall_body(wall: dict[str, Any], point: tuple[float, float], margin: float = 0.5) -> bool:
+    from mcp_server.tools.wall_solid_geometry import wall_offsets
+
+    ends = _endpoints(wall.get("path"))
+    if ends is None:
+        return False
+    (ax, ay), (bx, by) = ends
+    length = _length((ax, ay), (bx, by))
+    if length <= 1e-9:
+        return False
+    try:
+        left, right = wall_offsets(float(wall.get("thickness") or 0), wall.get("alignment"))
+    except (TypeError, ValueError):
+        return False
+    vx, vy = (bx - ax) / length, (by - ay) / length
+    dx, dy = point[0] - ax, point[1] - ay
+    along = dx * vx + dy * vy
+    across = -dx * vy + dy * vx
+    return margin < along < length - margin and -right + margin < across < left - margin
+
+
+def _free_run(
+    walls: dict[str, Any],
+    host_id: str,
+    end: tuple[float, float],
+    outward: tuple[float, float],
+    wanted: float,
+) -> float:
+    """How far a wall end can grow before it enters another wall's body."""
+    others = [wall for wall_id, wall in walls.items() if wall_id != host_id and isinstance(wall, dict)]
+    step = 1.0
+    run = 0.0
+    while run + step <= wanted + 1e-9:
+        probe = (end[0] + outward[0] * (run + step), end[1] + outward[1] * (run + step))
+        if any(_inside_wall_body(wall, probe) for wall in others):
+            break
+        run += step
+    return run
 
 
 def absorb_short_opening_piers(

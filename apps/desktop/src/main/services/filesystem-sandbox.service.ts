@@ -34,7 +34,8 @@ export class FilesystemSandbox {
 
     const parent = resolve(normalized, '..')
     if (!existsSync(parent)) {
-      throw new Error('路径超出工作目录范围')
+      this.assertInsideRoot(resolve(this.rootReal, relative(this.root, normalized)))
+      throw new Error(`路径不存在：${normalized}`)
     }
     const parentReal = realpathSync.native(parent)
     this.assertInsideRoot(parentReal)

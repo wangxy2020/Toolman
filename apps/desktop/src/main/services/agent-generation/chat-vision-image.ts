@@ -3,7 +3,7 @@ import type { ChatContentPart, ChatMessage } from '@toolman/model-gateway'
 
 /** Long-side cap for images sent to local VL models (32K ctx overflows on original phone photos). */
 export const CHAT_VISION_MAX_SIDE = 1024
-export const CHAT_VISION_JPEG_QUALITY = 80
+const CHAT_VISION_JPEG_QUALITY = 80
 
 function parseDataUrl(dataUrl: string): { mimeType: string; buffer: Buffer } | null {
   const marker = ';base64,'

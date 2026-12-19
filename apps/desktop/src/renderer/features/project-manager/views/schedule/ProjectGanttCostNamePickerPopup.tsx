@@ -19,7 +19,7 @@ import {
 import type { Props } from './pm-gantt-task-grid-utils'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export interface ProjectGanttCostNamePickerPopupProps {
+interface ProjectGanttCostNamePickerPopupProps {
   gridProps: Props
   state: GanttTaskGridState
 }

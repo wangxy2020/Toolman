@@ -12,7 +12,7 @@ import { getOrCreateDeviceId } from '../storage/secure'
 import { loadTrialQuota, saveTrialQuota } from '../storage/trialLlmQuota'
 import { sanitizeApiKey } from './apiHeaders'
 
-export const HOSTED_TRIAL_LLM_PROXY_URL = 'https://www.toolman.work/api/llm/chat'
+const HOSTED_TRIAL_LLM_PROXY_URL = 'https://www.toolman.work/api/llm/chat'
 
 export function shouldUseTrialLlm(config: Pick<ModelConfig, 'apiKey'>): boolean {
   return !hasUserConfiguredApiKey(sanitizeApiKey(config.apiKey ?? ''))

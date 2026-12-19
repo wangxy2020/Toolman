@@ -15,7 +15,7 @@ import type { PmCostRow, PmCostType } from '../cost/pm-cost-catalog'
 import type { PmFeatureRow } from '../files/pm-features-catalog'
 import type { PmResourceRow } from '../resource/pm-resource-catalog'
 
-export type ProjectInfoVariant = 'schedule' | 'resource' | 'cost' | 'features'
+type ProjectInfoVariant = 'schedule' | 'resource' | 'cost' | 'features'
 export type InfoTab =
   | 'overview'
   | 'schedule'
@@ -25,7 +25,7 @@ export type InfoTab =
   | 'domain'
   | 'statistics'
   | 'advanced'
-export type DomainTabKind = 'schedule' | 'resource' | 'cost' | 'placeholder'
+type DomainTabKind = 'schedule' | 'resource' | 'cost' | 'placeholder'
 
 export function resolveInfoDomain(
   isCreate: boolean,
@@ -64,7 +64,6 @@ export const PM_COST_ESTIMATE_TYPES = [
   'constructionBudget',
   'costBudget',
 ] as const satisfies readonly PmCostType[]
-export const PM_COST_ESTIMATE_TYPE_SET = new Set<PmCostType>(PM_COST_ESTIMATE_TYPES)
 
 /** 价格 → 成本 cards. Excludes 概预算 types and 资金. */
 export const PM_COST_INFO_COST_CARD_TYPES = [

@@ -67,7 +67,7 @@ export type ScheduledRange = {
 }
 
 /** True when `ancestorId` appears on `nodeId`'s parent chain. */
-export function isAncestorOf(
+function isAncestorOf(
   ancestorId: string,
   nodeId: string,
   byId: Map<string, PmWorkItem>,

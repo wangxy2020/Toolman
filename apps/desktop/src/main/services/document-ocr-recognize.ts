@@ -389,7 +389,7 @@ export async function ocrImageBuffer(
   return recognizeImageBuffer(buffer, mimeType, workspaceId, kbId)
 }
 
-export async function ocrPdfPagePng(
+async function ocrPdfPagePng(
   png: Buffer | Uint8Array | ArrayBuffer | { type?: string; data?: number[] },
   pageNumber: number,
   totalPages: number,

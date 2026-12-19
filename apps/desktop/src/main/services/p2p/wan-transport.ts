@@ -3,8 +3,8 @@ import { constants, gunzipSync, gzipSync } from 'node:zlib'
 /** 压缩后 SDP 参数目标体积（字节），用于控制二维码密度 */
 export const WAN_COMPRESSED_SDP_TARGET_BYTES = 150
 
-export const WAN_PAYLOAD_PREFIX = 'z1.'
-export const WAN_RAW_PAYLOAD_PREFIX = 'r1.'
+const WAN_PAYLOAD_PREFIX = 'z1.'
+const WAN_RAW_PAYLOAD_PREFIX = 'r1.'
 
 const AUDIO_VIDEO_MEDIA_RE = /^m=(audio|video)\b/i
 
@@ -27,7 +27,7 @@ const WAN_SDP_KEEP_PREFIXES = [
   'a=end-of-candidates',
 ] as const
 
-export interface WanInviteBundle {
+interface WanInviteBundle {
   t: string
   d: string
 }
@@ -59,7 +59,7 @@ export function filterWanSdpMedia(sdp: string): string {
 }
 
 /** 仅保留广域网打洞 / DataChannel 建立所需 SDP 行 */
-export function minifyWanSdpEssentials(sdp: string): string {
+function minifyWanSdpEssentials(sdp: string): string {
   const filtered = filterWanSdpMedia(sdp)
   const kept = filtered
     .split(/\r?\n/)
@@ -74,11 +74,11 @@ export function minifyWanSdpEssentials(sdp: string): string {
   return normalized
 }
 
-export function gzipCompressWanPayload(data: Buffer): Buffer {
+function gzipCompressWanPayload(data: Buffer): Buffer {
   return gzipSync(data, { level: constants.Z_BEST_COMPRESSION })
 }
 
-export function gzipDecompressWanPayload(data: Buffer): Buffer {
+function gzipDecompressWanPayload(data: Buffer): Buffer {
   return gunzipSync(data)
 }
 

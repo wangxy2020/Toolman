@@ -13,8 +13,6 @@ import { AssistantLibSettingsDangerTab } from './AssistantLibSettingsDangerTab'
 import { AssistantLibSettingsSyncTab } from './AssistantLibSettingsSyncTab'
 import { useAssistantLibSettingsDialog } from './hooks/useAssistantLibSettingsDialog'
 
-export { useAssistantLibSettingsDialog } from './hooks/useAssistantLibSettingsDialog'
-
 type Props = {
   workspaceId: string
   sessions: Session[]

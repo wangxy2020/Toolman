@@ -76,11 +76,6 @@ export async function detectJavaRuntime(
   }
 }
 
-/** Test helper — drop cached java -version probes. */
-export function clearJavaRuntimeCache(): void {
-  javaRuntimeCache.clear()
-}
-
 export function resolveJavaHeapOptions(maxHeapMb = 768): NodeJS.ProcessEnv {
   const flag = `-Xmx${maxHeapMb}m`
   const existing = normalizeJavaToolOptions(process.env.JAVA_TOOL_OPTIONS)

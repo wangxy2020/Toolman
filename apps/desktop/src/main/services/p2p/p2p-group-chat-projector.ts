@@ -16,7 +16,7 @@ import {
   removeGroupChatMessage,
 } from './p2p-group-chat-store'
 
-export interface ProjectGroupChatEventOptions {
+interface ProjectGroupChatEventOptions {
   /** When true, skip renderer IPC broadcasts (replay / tests). */
   suppressBroadcast?: boolean
 }

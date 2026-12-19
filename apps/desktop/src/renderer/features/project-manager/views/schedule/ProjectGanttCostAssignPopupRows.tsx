@@ -26,7 +26,7 @@ import {
 import type { GanttAssignTypeFilter } from './pm-gantt-prefs-assign'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export type ProjectGanttCostAssignPopupRowsProps = {
+type ProjectGanttCostAssignPopupRowsProps = {
   t: GanttTaskGridState['t']
   itemId: string
   popupItemId: string | undefined

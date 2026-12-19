@@ -8,7 +8,6 @@ import type { ProjectSidebarMenuKey } from './projectSidebar'
 import {
   clampProgressPercent,
   chunkRows,
-  interpolate,
   kpi,
   projectOverviewFlags,
   projectOverviewProgressCopy,
@@ -17,8 +16,6 @@ import {
   type ProjectInsightCard,
   type ProjectKpiCard,
   type ProjectStatsModel,
-  type ProjectStatsSection,
-  type ProjectStatsTrend,
 } from './projectStats-helpers'
 import {
   costInsights,
@@ -37,14 +34,11 @@ export type {
   ProjectInsightCard,
   ProjectKpiCard,
   ProjectStatsModel,
-  ProjectStatsSection,
-  ProjectStatsTrend,
 }
 export type { EpcProjectRecord }
 export {
   clampProgressPercent,
   chunkRows,
-  interpolate,
   projectOverviewFlags,
   projectOverviewProgressCopy,
   projectSettlementRate,

@@ -56,7 +56,7 @@ function shouldAllowVisionOcrFallback(): boolean {
   return isDocumentOcrEnabled()
 }
 
-export function buildDocumentParseResultFromPlainText(
+function buildDocumentParseResultFromPlainText(
   plainText: string,
   totalPages: number,
   backend: PdfParserBackend,

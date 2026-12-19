@@ -25,9 +25,9 @@ export const McpMarketManifestSchema = z.object({
   files: z.array(z.string().min(1)).min(1),
 })
 
-export type McpMarketManifest = z.infer<typeof McpMarketManifestSchema>
+type McpMarketManifest = z.infer<typeof McpMarketManifestSchema>
 
-export interface McpMarketInstallInput {
+interface McpMarketInstallInput {
   manifest: Record<string, unknown>
   packagePath: string
   resourceId: string

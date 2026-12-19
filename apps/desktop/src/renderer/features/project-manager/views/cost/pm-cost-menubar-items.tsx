@@ -20,7 +20,7 @@ import type { CostMenuAction } from './ProjectCostMenuBar'
 
 const ICON_SIZE = 16
 
-export type CostMenuBarItem = {
+type CostMenuBarItem = {
   key: CostMenuAction
   title: string
   label: ReactNode

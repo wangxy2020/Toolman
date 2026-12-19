@@ -13,7 +13,7 @@ vi.mock('../task-workspace.service', () => ({
   resolveTaskToolWorkingDirectory: vi.fn(() => root),
 }))
 
-import { evaluateCompletionGate } from './completion-gate'
+import { evaluateCompletionGate, verifyMismatchRepeated } from './completion-gate'
 
 function step(toolName: string, text: string): TaskStepRecord {
   return {
@@ -53,6 +53,44 @@ function task(history: TaskStepRecord[], goal: string, metadata: Record<string, 
 }
 
 describe('completion gate', () => {
+  it('reports an unparsed drawing in the workspace whatever the user wrote', () => {
+    rmSync(join(root, 'design_model.json'), { force: true })
+    const listed: TaskStepRecord = { ...step('fs_list', '[file] plan.dwg'), input: { toolName: 'fs_list', argsJson: '{}' } }
+    writeFileSync(join(root, 'plan.dwg'), 'dwg')
+    try {
+      for (const goal of ['工作区中有一张平面图，按照图纸创建墙、门窗、地面和天花的SketchUp模型。', '你好', '解析这张平面图']) {
+        const gate = evaluateCompletionGate(task([listed], goal))
+        expect(gate.ok).toBe(false)
+        expect(gate.gaps.join(' ')).toContain('toolman_floorplan_parse_pipeline')
+      }
+    } finally {
+      rmSync(join(root, 'plan.dwg'), { force: true })
+    }
+    expect(evaluateCompletionGate(task([listed], '你好')).ok).toBe(true)
+  })
+
+  it('reports a passed parse as not yet written to SketchUp', () => {
+    writeFileSync(join(root, 'scripts/su_phases/floorplan_parse_report.md'), '# 识别报告\n')
+    rmSync(join(root, 'scripts/su_phases/source_interpretation.json'), { force: true })
+    rmSync(join(root, 'scripts/su_phases/floorplan_parse.json'), { force: true })
+    writeFileSync(
+      join(root, 'design_model.json'),
+      JSON.stringify({ walls: { w1: {}, w2: {} }, openings: {}, metadata: { geometry_qa: { passed: true } } }),
+    )
+    const gate = evaluateCompletionGate(
+      task(
+        [
+          step('toolman_floorplan_parse_pipeline', '{"status":"passed"}'),
+          step('review_import_stages', '{"status":"complete"}'),
+          step('validate_import_source_constraints', '{"status":"passed"}'),
+        ],
+        '解析这张平面图',
+        { floorplanVisionReviewed: true },
+      ),
+    )
+    expect(gate.gaps).toEqual(['识别已通过：design_model 有 2 面墙，还没有写入 SketchUp（toolman_floorplan_model_pipeline）'])
+  })
+
   it('keeps a parse open when review is needs_review', () => {
     writeFileSync(join(root, 'scripts/su_phases/floorplan_parse_report.md'), '# 识别报告\n墙 12\n')
     writeFileSync(
@@ -71,7 +109,6 @@ describe('completion gate', () => {
     )
     expect(gate.ok).toBe(false)
     expect(gate.gaps.join(' ')).toContain('needs_review')
-    expect(gate.awaitingConfirm).toBe(false)
   })
 
   it('fails constraint validation and zero doors when swing arcs exist', () => {
@@ -225,6 +262,8 @@ describe('completion gate', () => {
   })
 
   it('does not finish a drawing-to-model task after parse alone', () => {
+    rmSync(join(root, 'scripts/su_phases/source_interpretation.json'), { force: true })
+    rmSync(join(root, 'scripts/su_phases/floorplan_parse.json'), { force: true })
     writeFileSync(join(root, 'scripts/su_phases/floorplan_parse_report.md'), '# 识别报告\n墙 12\n')
     writeFileSync(
       join(root, 'design_model.json'),
@@ -243,8 +282,7 @@ describe('completion gate', () => {
       ),
     )
     expect(gate.ok).toBe(false)
-    expect(gate.awaitingConfirm).toBe(false)
-    expect(gate.gaps.join('\n')).toMatch(/execute_project_model|建模/)
+    expect(gate.gaps.join('\n')).toMatch(/还没有写入 SketchUp|execute_project_model/)
   })
 
   it('reports SketchUp bridge down instead of asking to rewrite design_model', () => {
@@ -412,7 +450,8 @@ describe('completion gate', () => {
     const open = evaluateCompletionGate(task(history, '解析这张平面图'))
     expect(open.ok).toBe(false)
     expect(open.gaps.join('\n')).toMatch(/toolman_view_image/)
-    expect(open.gaps.join('\n')).toMatch(/洞口待确认/)
+    expect(open.gaps.join('\n')).toMatch(/洞口.*没有核对/)
+    expect(open.gaps.join('\n')).toMatch(/还没有写入 SketchUp/)
     expect(open.gaps.join('\n')).toMatch(/家具/)
 
     const stale = evaluateCompletionGate(
@@ -501,6 +540,73 @@ describe('completion gate', () => {
     expect(missing.gaps.join('\n')).toContain('toolman_apply_finishes')
   })
 
+  it('does not treat floors or grouping from before the latest execute as still present', () => {
+    writeFileSync(join(root, 'scripts/su_phases/model_capture.png'), 'png')
+    writeFileSync(
+      join(root, 'design_model.json'),
+      JSON.stringify({ walls: { w1: {} }, spaces: { s1: {} } }),
+    )
+    const gate = evaluateCompletionGate(
+      task(
+        [
+          step('toolman_wall_contour_floors', '{"status":"passed","floors_created":8,"floors_expected":8}'),
+          step('toolman_ceiling_zones', '{"status":"passed","ceilings_created":8}'),
+          step('execute_project_model', '{"status":"success"}'),
+          step('organize_project_entities', '{"status":"success"}'),
+          step(
+            'verify_scene_against_design_model',
+            '{"status":"failed","missing":[{"name":"地面_*"},{"name":"吊顶_*"}],"counts":{"scene_floors":0}}',
+          ),
+          step('execute_project_model', '{"status":"success"}'),
+        ],
+        '按解析结果建模',
+        { floorplanModelVisionReviewed: true },
+      ),
+    )
+    expect(gate.ok).toBe(false)
+    expect(gate.gaps.join('\n')).toContain('还没有按墙内轮廓创建地面')
+    expect(gate.gaps.join('\n')).toContain('还没有调用 organize_project_entities')
+    expect(gate.gaps.join('\n')).toContain('再调用 execute_project_model 会清掉已有几何')
+  })
+
+  it('lists floors and grouping before verify and capture after walls are written', () => {
+    writeFileSync(
+      join(root, 'design_model.json'),
+      JSON.stringify({ walls: { w1: {} }, spaces: { s1: {} } }),
+    )
+    const gate = evaluateCompletionGate(
+      task([step('execute_project_model', '{"status":"success"}')], '按解析结果建模'),
+    )
+    const text = gate.gaps.join('\n')
+    expect(text).toContain('还没有按墙内轮廓创建地面')
+    expect(text).toContain('还没有调用 organize_project_entities')
+    expect(text).not.toContain('还没有调用 verify_scene_against_design_model')
+    expect(text).not.toContain('还没有调用 capture_design')
+  })
+
+  it('does not treat an empty execute as walls already written', () => {
+    writeFileSync(join(root, 'scripts/su_phases/model_capture.png'), 'png')
+    writeFileSync(join(root, 'design_model.json'), JSON.stringify({ walls: { wall_001: {} }, spaces: { s1: {} } }))
+    const gate = evaluateCompletionGate(
+      task(
+        [
+          step('execute_project_model', '{"status":"success","geometry_qa":{"raw_count":0},"execution_qa":{"created":0}}'),
+          step('import_floorplan_to_model', '{"status":"imported","import_id":"import_081"}'),
+          step(
+            'verify_scene_against_design_model',
+            '{"status":"failed","missing":[{"name":"墙_001"}],"counts":{"design_walls":26,"scene_floors":8}}',
+          ),
+        ],
+        '按图纸建模，包括墙、地、门窗',
+        { floorplanModelVisionReviewed: true },
+      ),
+    )
+    expect(gate.ok).toBe(false)
+    // The import ran after the empty execute, so the open facts are about that import.
+    expect(gate.gaps.join('\n')).toContain('review_import_stages')
+    expect(gate.gaps.join('\n')).not.toContain('地面')
+  })
+
   it('requires the ceiling recipe when the design model has ceiling zones', () => {
     writeFileSync(join(root, 'scripts/su_phases/model_capture.png'), 'png')
     writeFileSync(
@@ -533,5 +639,36 @@ describe('completion gate', () => {
     )
     expect(done.gaps.join('\n')).not.toContain('吊顶配方')
     expect(done.gaps.join('\n')).not.toContain('场景核对必须')
+  })
+
+  it('does not demand floorplan modeling for a standalone window request', () => {
+    const gate = evaluateCompletionGate(
+      task(
+        [step('create_window', '{"status":"success","entity_id":"win_1"}')],
+        '按上面的信息，在sketchup中创建一个动态窗。\n\n【前序分析摘要】\n按平面图建模。',
+      ),
+    )
+    expect(gate.gaps.join('\n')).not.toContain('execute_project_model')
+    expect(gate.gaps.join('\n')).not.toContain('review_import_stages')
+  })
+
+  it('stops asking for repairs once two scene checks report the same mismatch', () => {
+    const mismatch = '{"status":"failed","missing":[{"kind":"ceiling","id":"ceiling_001","name":"吊顶_ceiling_001"}],"bbox_mismatch":[]}'
+    const once = verifyMismatchRepeated(task([step('verify_scene_against_design_model', mismatch)], '建模'))
+    expect(once).toBe(false)
+    const twice = task(
+      [
+        step('verify_scene_against_design_model', mismatch),
+        step('toolman_ceiling_zones', '{"status":"passed"}'),
+        step('verify_scene_against_design_model', mismatch),
+      ],
+      '建模',
+    )
+    expect(verifyMismatchRepeated(twice)).toBe(true)
+    const changed = task(
+      [...twice.history, step('verify_scene_against_design_model', '{"status":"failed","missing":[],"bbox_mismatch":[{"name":"墙_001"}]}')],
+      '建模',
+    )
+    expect(verifyMismatchRepeated(changed)).toBe(false)
   })
 })

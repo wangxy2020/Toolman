@@ -1,7 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react'
 import { canWriteWorkspace } from '@toolman/shared'
 import type {
-  GroupActivity,
   GroupChatMessage,
   GroupMember,
   GroupSharedItem,
@@ -272,4 +271,3 @@ export function useGroupChatMessages({
   }
 }
 
-export type { GroupActivity }

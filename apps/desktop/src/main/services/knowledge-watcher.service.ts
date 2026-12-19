@@ -194,7 +194,7 @@ export function stopAllKnowledgeWatchers() {
   }
 }
 
-export function registerKnowledgeWatchTarget(target: WatchTarget) {
+function registerKnowledgeWatchTarget(target: WatchTarget) {
   startWatcher(target)
 }
 

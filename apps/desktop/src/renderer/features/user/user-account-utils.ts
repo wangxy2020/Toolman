@@ -17,7 +17,7 @@ export const USER_TYPE_LABELS = {
   super_admin: '超级管理员',
 } as const
 
-export type UserTypeKey = keyof typeof USER_TYPE_LABELS
+type UserTypeKey = keyof typeof USER_TYPE_LABELS
 
 function authUserTypeLabelKey(
   userType: AuthSession['userType'],

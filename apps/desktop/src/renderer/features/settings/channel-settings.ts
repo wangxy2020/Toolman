@@ -1,7 +1,7 @@
 const STORAGE_KEY = 'toolman:channel-configs'
 
 /** @deprecated 仅用于一次性迁移到主进程存储 */
-export interface LegacyChannelConfig {
+interface LegacyChannelConfig {
   id: string
   platform: import('@toolman/shared').ChannelPlatformId
   enabled: boolean

@@ -248,7 +248,7 @@ export function normalizeResourceCatalogRows(
 }
 
 /** Fill missing/blank pricing units from type conventions. */
-export function applyDefaultPricingUnits(
+function applyDefaultPricingUnits(
   rows: readonly PmResourceRow[],
 ): { rows: PmResourceRow[]; changed: boolean } {
   let changed = false

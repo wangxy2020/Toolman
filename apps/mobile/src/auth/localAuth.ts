@@ -1,10 +1,9 @@
-export { isCommunityModerator, resolveCommunityRole } from './localAuth-role'
+export { isCommunityModerator } from './localAuth-role'
 export { loadAuthStore, type AuthResult } from './localAuth-store'
 export {
   establishExternalSession,
   loginWithAccount,
   logoutLocal,
-  persistSessionCredentials,
   registerWithAccount,
 } from './localAuth-session'
 export {
@@ -15,4 +14,3 @@ export {
   setSubscriptionSku,
   updateDisplayName,
 } from './localAuth-account'
-export { parseAccountInput, isCnEmailAccountInput, cnPrimaryActionLabel } from './account-utils'

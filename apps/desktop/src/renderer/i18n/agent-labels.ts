@@ -2,7 +2,6 @@ import type { PermissionMode } from '../features/chat/agent-settings-constants'
 import {
   MCP_SERVERS,
   PREAUTH_TOOLS,
-  type PermissionMode as PM,
 } from '../features/chat/agent-settings-constants'
 import type { TranslateFn } from './I18nProvider'
 
@@ -45,4 +44,3 @@ export function getAgentSettingsTabs(t: TranslateFn): { id: string; label: strin
   ]
 }
 
-export type { PM as PermissionMode }

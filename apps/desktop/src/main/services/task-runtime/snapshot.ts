@@ -5,7 +5,7 @@ import { TaskSnapshotSchema, type AgentTask, type TaskSnapshot } from '@toolman/
 
 import { ensureTaskWorkspaceLayout, getTaskWorkspacePaths } from './task-workspace.service'
 
-export function writeTaskSnapshot(task: AgentTask): TaskSnapshot {
+function writeTaskSnapshot(task: AgentTask): TaskSnapshot {
   const { taskRoot, snapshotPath } = getTaskWorkspacePaths(task)
   ensureTaskWorkspaceLayout(taskRoot)
 

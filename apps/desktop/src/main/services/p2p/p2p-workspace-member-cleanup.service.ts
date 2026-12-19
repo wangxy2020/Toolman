@@ -46,7 +46,7 @@ function softDeleteAssistantWithSessions(assistantId: string): void {
     .run()
 }
 
-export async function cleanupP2pWorkspaceMemberLocalState(p2pWorkspaceId: string): Promise<void> {
+async function cleanupP2pWorkspaceMemberLocalState(p2pWorkspaceId: string): Promise<void> {
   const personalWorkspace = getDefaultWorkspace()
   if (!personalWorkspace) return
 

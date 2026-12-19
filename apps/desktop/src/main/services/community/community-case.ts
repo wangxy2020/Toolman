@@ -6,7 +6,7 @@ function toCamelCase(key: string): string {
   return key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
 }
 
-export function mapKeysDeep(value: unknown, keyFn: (key: string) => string): unknown {
+function mapKeysDeep(value: unknown, keyFn: (key: string) => string): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => mapKeysDeep(item, keyFn))
   }

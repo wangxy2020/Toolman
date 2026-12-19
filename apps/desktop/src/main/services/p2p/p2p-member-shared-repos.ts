@@ -36,7 +36,7 @@ export function getMemberRepo(): P2pMemberRepository {
   return new P2pMemberRepository(getDatabase())
 }
 
-export function getPeerRepo(): P2pPeerRepository {
+function getPeerRepo(): P2pPeerRepository {
   return new P2pPeerRepository(getDatabase())
 }
 

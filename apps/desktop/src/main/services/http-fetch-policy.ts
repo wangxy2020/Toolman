@@ -1,6 +1,6 @@
 import { isIP } from 'node:net'
 
-export class HttpFetchPolicyError extends Error {
+class HttpFetchPolicyError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'HttpFetchPolicyError'

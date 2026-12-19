@@ -58,7 +58,7 @@ export function listActiveAgentShareListings(workspaceId: string): P2pMailboxSha
   return listings
 }
 
-export function buildAgentShareListingWires(workspaceId: string): RemoteWorkspaceEventWire[] {
+function buildAgentShareListingWires(workspaceId: string): RemoteWorkspaceEventWire[] {
   const latestSeq = Math.max(getWorkspaceLatestSeq(workspaceId), 1)
   const sourceDeviceId = getP2pDeviceInfo().deviceId
   return listActiveAgentShareListings(workspaceId).map((listing) => ({

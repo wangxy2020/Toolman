@@ -30,7 +30,7 @@ export interface DocxWorkingCopy {
 const DOCX_THOROUGH_EDIT_KEYWORDS =
   /审查|审阅|批注|修订|修改|纠错|优化|润色|校对|review|comment|audit|annotate/i
 
-export const DOCX_PARAGRAPH_REWRITE_KEYWORDS =
+const DOCX_PARAGRAPH_REWRITE_KEYWORDS =
   /整段(?:重写|替换|改写|修改)|段落(?:重写|改写|替换)|重写(?:该|此|本|那一)?段|按列表(?:重写|改写)|列表化|重组(?:该|此|本)?段(?:落)?|重组结构|全文重写|rewrite\s+(?:the\s+)?paragraph|full\s+paragraph/i
 
 export const DOCX_MIN_EDITS_BEFORE_FINISH = 3

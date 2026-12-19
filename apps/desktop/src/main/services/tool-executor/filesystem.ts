@@ -12,7 +12,7 @@ import { join, relative, resolve } from 'node:path'
 import type { ToolExecutionContext } from './types'
 import { sandboxFor } from './types'
 
-export async function walkFiles(
+async function walkFiles(
   sandbox: ReturnType<typeof sandboxFor>,
   root: string,
   matcher: (filePath: string) => boolean,
@@ -53,7 +53,7 @@ export async function walkFiles(
   }
 }
 
-export function globToRegExp(pattern: string): RegExp {
+function globToRegExp(pattern: string): RegExp {
   const normalized = pattern.replace(/\\/g, '/')
   if (normalized === '**' || normalized === '**/*' || normalized === '**/**') {
     return /^.*$/

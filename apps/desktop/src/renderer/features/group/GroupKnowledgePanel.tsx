@@ -9,8 +9,6 @@ import { resolveConfirmDeleteTitle } from './group-knowledge-panel-utils'
 import { useGroupKnowledgePanel } from './useGroupKnowledgePanel'
 import type { GroupKnowledgePanelProps } from './group-knowledge-panel-types'
 
-export type { GroupKnowledgePanelProps } from './group-knowledge-panel-types'
-
 export function GroupKnowledgePanel(props: GroupKnowledgePanelProps) {
   const {
     onOpenNote,

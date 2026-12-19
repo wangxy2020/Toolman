@@ -11,7 +11,7 @@ export function costSectionCurrencyKey(sectionKey: string): string {
   return `section:${sectionKey || '__empty__'}`
 }
 
-export function readCostCurrenciesMap(
+function readCostCurrenciesMap(
   metadata: Record<string, unknown> | null | undefined,
 ): Record<string, string> {
   if (!metadata) return {}
@@ -24,7 +24,7 @@ export function readCostCurrenciesMap(
   return result
 }
 
-export function readUnsetCostCurrency(
+function readUnsetCostCurrency(
   metadata: Record<string, unknown> | null | undefined,
 ): string {
   if (!metadata) return DEFAULT_COST_CURRENCY

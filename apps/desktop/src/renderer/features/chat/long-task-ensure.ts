@@ -6,7 +6,7 @@ import {
   type AgentTask,
 } from '@toolman/shared'
 
-export type EnsureLongTaskInput = {
+type EnsureLongTaskInput = {
   workspaceId: string
   sessionId: string
   assistantId?: string

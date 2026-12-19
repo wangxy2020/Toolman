@@ -1,6 +1,6 @@
 import type { Message } from '@toolman/shared'
 
-export const MESSAGE_SCROLL_NEAR_BOTTOM_THRESHOLD_PX = 96
+const MESSAGE_SCROLL_NEAR_BOTTOM_THRESHOLD_PX = 96
 
 export function isScrollContainerNearBottom(
   element: HTMLElement,

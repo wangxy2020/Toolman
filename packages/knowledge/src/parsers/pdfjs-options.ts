@@ -8,7 +8,7 @@ function withTrailingSlash(dir: string): string {
   return normalized.endsWith('/') ? normalized : `${normalized}/`
 }
 
-export function resolvePdfjsPackageRoot(): string {
+function resolvePdfjsPackageRoot(): string {
   try {
     return dirname(require.resolve('pdfjs-dist/package.json'))
   } catch {

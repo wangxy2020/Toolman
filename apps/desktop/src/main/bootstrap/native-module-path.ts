@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-export const NAPI_TRIPLE_BY_PLATFORM: Record<string, string> = {
+const NAPI_TRIPLE_BY_PLATFORM: Record<string, string> = {
   'darwin-arm64': 'darwin-arm64',
   'darwin-x64': 'darwin-x64',
   'win32-x64': 'win32-x64-msvc',
@@ -10,7 +10,7 @@ export const NAPI_TRIPLE_BY_PLATFORM: Record<string, string> = {
   'linux-arm64': 'linux-arm64-gnu',
 }
 
-export function resolvePlatformTriple(): string {
+function resolvePlatformTriple(): string {
   const key = `${process.platform}-${process.arch}`
   const triple = NAPI_TRIPLE_BY_PLATFORM[key]
   if (!triple) {

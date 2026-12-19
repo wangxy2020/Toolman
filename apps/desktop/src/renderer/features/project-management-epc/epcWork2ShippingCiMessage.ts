@@ -16,24 +16,18 @@ import {
   work2RequiresDiagnosticAnalysis
 } from './epcWork2ShippingCiReportUtils'
 
-export {
-  EPC_WORK2_SHIPPING_CI_COMMAND_DESCRIPTION,
-  EPC_WORK2_SHIPPING_CI_COMMAND_TEMPLATE,
-  EPC_WORK2_SHIPPING_CI_REPORT_TITLE
-} from '@toolman/shared'
-
 const COMMAND_PATTERN = /^epc\s+shipping\s+ci\s+to\s+progress\s+ci\s+and\s+ipc\s*$/i
 
-export const normalizeEpcWork2CommandInput = (command: string): string =>
+const normalizeEpcWork2CommandInput = (command: string): string =>
   command.trim().split('\n')[0]?.trim().replace(/^\//, '') ?? ''
 
-export const isEpcWork2ShippingCiCommand = (text: string): boolean =>
+const isEpcWork2ShippingCiCommand = (text: string): boolean =>
   COMMAND_PATTERN.test(normalizeEpcWork2CommandInput(text))
 
-export const isBuiltinEpcWork2ShippingCiQuickPhraseId = (phraseId: string | undefined): boolean =>
+const isBuiltinEpcWork2ShippingCiQuickPhraseId = (phraseId: string | undefined): boolean =>
   phraseId === EPC_WORK2_SHIPPING_CI_DEFAULT_QUICK_PHRASE_ID
 
-export const isEpcWork2ShippingCiWorkflowInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
+const isEpcWork2ShippingCiWorkflowInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
   if (isBuiltinEpcWork2ShippingCiQuickPhraseId(options?.quickPhraseId)) return true
   const trimmed = text.trim().replace(/\r\n/g, '\n')
   if (!trimmed) return false
@@ -46,7 +40,7 @@ export const isEpcWork2ShippingCiWorkflowInput = (text: string, options?: { quic
   )
 }
 
-export const isEpcWork2ShippingCiWorkInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
+const isEpcWork2ShippingCiWorkInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
   if (isBuiltinEpcWork2ShippingCiQuickPhraseId(options?.quickPhraseId)) return true
   const trimmed = text.trim()
   if (!trimmed) return false
@@ -54,7 +48,7 @@ export const isEpcWork2ShippingCiWorkInput = (text: string, options?: { quickPhr
   return isEpcWork2ShippingCiWorkflowInput(trimmed, options)
 }
 
-export const getEpcWork2ShippingCiWorkflowUserRequest = (
+const getEpcWork2ShippingCiWorkflowUserRequest = (
   rawText: string,
   options?: { quickPhraseId?: string }
 ): string => {
@@ -68,7 +62,7 @@ export const getEpcWork2ShippingCiWorkflowUserRequest = (
   return rawText.trim()
 }
 
-export interface EpcWork2ShippingCiWorkLaunch {
+interface EpcWork2ShippingCiWorkLaunch {
   matched: boolean
   visibleUserRequest: string
   workflowUserRequest: string

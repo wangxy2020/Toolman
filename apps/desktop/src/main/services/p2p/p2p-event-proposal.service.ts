@@ -30,7 +30,7 @@ interface PendingProposal {
 
 const pendingProposals = new Map<string, PendingProposal>()
 
-export function resolveP2pEventProposal(proposalId: string, event: WorkspaceEvent): void {
+function resolveP2pEventProposal(proposalId: string, event: WorkspaceEvent): void {
   const pending = pendingProposals.get(proposalId)
   if (!pending) return
   clearTimeout(pending.timer)
@@ -38,7 +38,7 @@ export function resolveP2pEventProposal(proposalId: string, event: WorkspaceEven
   pending.resolve(event)
 }
 
-export function rejectP2pEventProposal(proposalId: string, reason: string): void {
+function rejectP2pEventProposal(proposalId: string, reason: string): void {
   const pending = pendingProposals.get(proposalId)
   if (!pending) return
   clearTimeout(pending.timer)

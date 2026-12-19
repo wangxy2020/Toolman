@@ -7,7 +7,7 @@ import {
 import type { KnowledgeSourcePick } from './knowledge-create-types'
 import { deriveKnowledgeBaseName } from './knowledge-create-utils'
 
-export type SourcePickResult =
+type SourcePickResult =
   | { ok: true; sourcePick: KnowledgeSourcePick; derivedName?: string }
   | { ok: false; error: string }
 

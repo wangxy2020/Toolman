@@ -19,7 +19,7 @@ type Listener = (state: {
 /**
  * Desktop-aligned TTS controller: prefer Microsoft Edge neural voices, fall back to Web Speech.
  */
-export class MobileTtsController {
+class MobileTtsController {
   private config: MobileTtsConfig = {
     engine: 'edge',
     voice: resolveCuratedEdgeTtsVoice(null),

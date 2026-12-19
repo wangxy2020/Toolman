@@ -6,7 +6,7 @@ export const QUICK_PDF_TIMEOUT_MS = 15 * 1000
 export const CHAT_PARSE_TIMEOUT_MS = 30 * 1000
 export const CHAT_OCR_TIMEOUT_MS = 3 * 60 * 1000
 
-export const TEXT_EXTENSIONS = new Set([
+const TEXT_EXTENSIONS = new Set([
   '.txt',
   '.md',
   '.markdown',

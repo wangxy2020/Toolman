@@ -9,9 +9,8 @@ import {
 import { formatFirebaseAuthError, signInWithFirebaseOAuth } from '../../features/user/firebase-auth.client'
 import type { TranslateFn } from '../../i18n/useI18n'
 import type { ViewMode } from './types'
-import { isCnEmailAccountInput } from './useUserCenterAuthLabels'
 
-export interface UserCenterAuthSubmitContext {
+interface UserCenterAuthSubmitContext {
   view: ViewMode
   region: AuthRegion
   email: string
@@ -152,4 +151,3 @@ export function createUserCenterAuthActions(ctx: UserCenterAuthSubmitContext) {
   return { sendVerificationCode, submitResetPassword, submit }
 }
 
-export { isCnEmailAccountInput }

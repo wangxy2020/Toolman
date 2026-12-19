@@ -6,7 +6,7 @@ import {
 import { ControllableAudioPlayback } from './audio-player'
 import type { TtsProvider } from './tts-types'
 
-export type EdgeTtsProviderOptions = {
+type EdgeTtsProviderOptions = {
   voice?: string
   rate?: string
 }

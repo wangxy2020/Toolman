@@ -12,11 +12,12 @@ import {
   resolveParseJson,
 } from '../floorplan-artifacts'
 import { computeSurfaceContoursAsync, type SurfaceIssue } from '../planner/surface-contours'
+import { planCandidatesForModel, type PlanCandidate } from './plan-selection'
 import { RECIPE_TOOL_NAMES } from './recipe-tool-names'
 
-export { PARSE_INTERPRETATION_PATH, PARSE_REPORT_PATH, SURFACE_PREVIEW_PATH }
+export { PARSE_INTERPRETATION_PATH, SURFACE_PREVIEW_PATH }
 
-export interface ParseQualitySummary {
+interface ParseQualitySummary {
   blockers: string[]
   pending: string[]
   autoFixed: string[]
@@ -61,6 +62,58 @@ export function designModelStamp(workingDirectory: string): string {
   }).join('|')
 }
 
+/** Per-wall and per-edge findings of one kind read as one item; the issue records stay individual. */
+const PENDING_GROUPS: Record<string, { key: (issue: SurfaceIssue) => string; render: (subjects: string[], key: string) => string }> = {
+  single_line_wall: {
+    key: () => '',
+    render: (subjects) => `${subjects.length} 段墙只有一条墙线，厚度按图层默认值：${subjects.join('、')}。`,
+  },
+  dangling_wall_end: {
+    key: () => '',
+    render: (subjects) => `${subjects.length} 处墙端没有接上其他墙，可能漏了墙或墙线断开：${subjects.join('、')}。`,
+  },
+  floor_edge_unbacked: {
+    key: (issue) => String(issue.space_id ?? ''),
+    render: (subjects, key) =>
+      `${key} 有 ${subjects.length} 条地面边不沿墙面，可能缺墙或空间划分有误：${subjects.join('；')}。`,
+  },
+}
+
+function pendingSubject(issue: SurfaceIssue): string {
+  const message = issue.message
+  if (issue.code === 'single_line_wall') return message.replace(/\s*只有一条墙线，厚度按默认\s*/, ' ').replace(/。$/, '')
+  if (issue.code === 'dangling_wall_end') return message.replace(/\s*的(起点|终点)没有接上其他墙.*$/, ' $1')
+  if (issue.code === 'floor_edge_unbacked') return message.match(/\([^)]*\)→\([^)]*\)/)?.[0] ?? message
+  return message
+}
+
+export function groupPendingIssues(issues: readonly SurfaceIssue[]): string[] {
+  const out: string[] = []
+  const groups = new Map<string, { code: string; key: string; members: SurfaceIssue[]; at: number }>()
+  for (const issue of issues) {
+    const group = PENDING_GROUPS[issue.code]
+    if (!group) {
+      out.push(issue.message)
+      continue
+    }
+    const key = group.key(issue)
+    const id = `${issue.code}\n${key}`
+    const entry = groups.get(id)
+    if (entry) entry.members.push(issue)
+    else {
+      groups.set(id, { code: issue.code, key, members: [issue], at: out.length })
+      out.push('')
+    }
+  }
+  for (const { code, key, members, at } of groups.values()) {
+    out[at] =
+      members.length === 1
+        ? members[0]!.message
+        : PENDING_GROUPS[code]!.render([...new Set(members.map(pendingSubject))], key)
+  }
+  return [...new Set(out)]
+}
+
 export async function summarizeParseQuality(workingDirectory: string): Promise<ParseQualitySummary> {
   const key = `${workingDirectory}\n${designModelStamp(workingDirectory)}`
   if (qualityCache?.key === key) return qualityCache.summary
@@ -84,27 +137,15 @@ export async function summarizeParseQuality(workingDirectory: string): Promise<P
   }
   const pick = (severity: SurfaceIssue['severity']) =>
     [...new Set(issues.filter((issue) => issue.severity === severity).map((issue) => issue.message))]
-  const summary = { blockers: pick('blocker'), pending: pick('warning'), autoFixed: pick('info'), surfaces }
+  const summary = {
+    blockers: pick('blocker'),
+    pending: groupPendingIssues(issues.filter((issue) => issue.severity === 'warning')),
+    autoFixed: pick('info'),
+    surfaces,
+  }
   qualityCache = { key, summary }
   return summary
 }
-
-/** Tools the model may use while a floorplan parse is waiting for gaps to be fixed. */
-export const PARSE_STAGE_MCP_TOOLS = new Set([
-  'import_floorplan_to_model',
-  'review_import_stages',
-  'validate_import_source_constraints',
-  'record_import_correction',
-  'get_import_summary',
-  'review_imported_wall_space_consistency',
-  'apply_design_model_correction',
-  'get_project_state',
-  'query_entities',
-  'get_scene_info',
-  'capture_design',
-])
-
-export const PARSE_STAGE_LOCAL_TOOLS = new Set(['fs_read', 'fs_list'])
 
 /** Opened after the fixed parse or model pipeline still leaves gaps. */
 export const SCRIPT_STAGE_LOCAL_TOOLS = new Set(['bash', 'fs_read', 'fs_list', 'fs_write'])
@@ -137,20 +178,15 @@ export function findMcpToolName(toolNames: readonly string[], short: string): st
   return toolNames.find((name) => name.includes('__') && name.split('__').pop()?.toLowerCase() === short) ?? null
 }
 
-export function hasCompletedParsePipeline(history: ReadonlyArray<{ status: string; input?: unknown }>): boolean {
-  return history.some((step) => {
-    if (step.status !== 'completed') return false
-    const input = step.input as { toolName?: unknown } | undefined
-    return input?.toolName === RECIPE_TOOL_NAMES.parsePipeline
-  })
-}
-
 /**
  * Fixed parse order run by code: vector parse → import → review → validate.
  * Each sub-step goes through `runStep` so it is persisted like a model-chosen call.
  */
 export async function runFloorplanParsePipeline(input: {
   source?: string
+  /** One plan of a multi-plan drawing: candidate id, position label, or raw region. */
+  plan?: string
+  planOnly?: boolean
   workingDirectory: string
   toolNames: readonly string[]
   runStep: PipelineStepRunner
@@ -158,7 +194,12 @@ export async function runFloorplanParsePipeline(input: {
   const { workingDirectory, toolNames, runStep } = input
   const summary: Record<string, unknown> = { pipeline: 'vector_parse → import → review → validate' }
 
-  const vector = await runStep(RECIPE_TOOL_NAMES.parse, input.source ? { source: input.source } : {})
+  const vector = await runStep(RECIPE_TOOL_NAMES.parse, {
+    ...(input.source ? { source: input.source } : {}),
+    ...(input.plan ? { plan: input.plan } : {}),
+    ...(input.planOnly ? { plan_only: true } : {}),
+  })
+  if (vector.output.includes('"status":"unknown_plan"')) return vector.output
   const vectorInfo = parseJsonLoose(vector.output.split('\n').find((line) => line.includes('"source_kind"')) ?? '')
   summary.vector_parse = vector.failed
     ? { status: 'failed', detail: vector.output.slice(0, 600) }
@@ -186,6 +227,18 @@ export async function runFloorplanParsePipeline(input: {
     } catch {
       parseJson = null
     }
+  }
+  const planCandidates = Array.isArray(parseJson?.plan_candidates) ? (parseJson.plan_candidates as PlanCandidate[]) : []
+  const scopeNote = vector.output
+    .split('\n')
+    .find((line) => line.startsWith('指定平面') || line.startsWith('沿用上次指定的平面'))
+  if (typeof parseJson?.plan_region === 'string' && parseJson.plan_region) {
+    summary.plan = { selected: input.plan ?? parseJson.plan_region, scope: scopeNote ?? '只解析了这张平面' }
+  } else if (planCandidates.length > 1) {
+    summary.plans = planCandidatesForModel(planCandidates)
+    summary.plans_note =
+      scopeNote ??
+      `图纸里有 ${planCandidates.length} 张平面。selected=true 的是墙体所取的那张，used_for 是整张解析从各平面取了什么，same_layout_as_selected=true 表示墙体与它完全相同；用户要按某一张建模时带 plan 参数重新调用本工具。`
   }
   const sourceKind = String(parseJson?.source_kind ?? vectorInfo?.source_kind ?? '')
   const modelingAllowed = parseJson?.modeling_allowed ?? vectorInfo?.modeling_allowed
@@ -269,15 +322,34 @@ export async function runFloorplanParsePipeline(input: {
     surfaces: quality.surfaces,
   }
 
-  const reviewOk = !review.failed && String(reviewJson?.overall_status ?? reviewJson?.status ?? '').toLowerCase() === 'complete'
+  // execution_sync / scene_reconciliation stay pending until the model is built.
+  const stageEntries =
+    reviewJson?.stage_statuses && typeof reviewJson.stage_statuses === 'object'
+      ? Object.entries(reviewJson.stage_statuses as Record<string, unknown>)
+      : []
+  const reviewOk =
+    !review.failed &&
+    (String(reviewJson?.overall_status ?? reviewJson?.status ?? '').toLowerCase() === 'complete' ||
+      (stageEntries.length > 0 &&
+        stageEntries.every(([stage, value]) => {
+          const status = String(value).toLowerCase()
+          return status === 'complete' || (status === 'pending' && /^(execution_sync|scene_reconciliation)$/.test(stage))
+        })))
   const validateStatus = String(validateJson?.status ?? '').toLowerCase()
   const validateOk = !validate.failed && (validateStatus === 'passed' || validateStatus === 'no_constraints')
+  const importOk = !imported.failed && /^(imported|ok|success|passed)$/i.test(String(importJson?.status ?? 'ok'))
+  const passed = reviewOk && validateOk && quality.blockers.length === 0
   pruneFloorplanWorkspace(workingDirectory)
+  const nextStep = passed
+    ? '导入可用。用户要建模就调用 toolman_floorplan_model_pipeline 落模；要先让用户确认识别结果，就调用 toolman_finish_task(awaiting_confirmation=true) 并列出 pending 项。'
+    : importOk && quality.blockers.length === 0
+      ? 'design_model 已生成。上面的 review / validate 差异由你对照叠加图判断：需要改就 toolman_correct_interpretation 后再调用本工具；不影响建模就按用户要求落模或交给用户确认，差异写进总结。'
+      : '导入有阻断项。按 quality.blockers 或 import 的报错修正识别后再调用本工具。'
   return JSON.stringify({
-    status: reviewOk && validateOk && quality.blockers.length === 0 ? 'passed' : 'needs_review',
+    status: passed ? 'passed' : 'needs_review',
     import_id: importId,
     measurement: sourceKind === 'raster' ? 'vision_geometry' : 'vector_measurement',
-    review_required: true,
+    next_step: nextStep,
     ...summary,
   })
 }

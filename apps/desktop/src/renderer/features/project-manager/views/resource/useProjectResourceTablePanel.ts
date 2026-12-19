@@ -22,7 +22,7 @@ import { useProjectResourceTableScroll } from './useProjectResourceTableScroll'
 import { useProjectResourceTableVersion } from './useProjectResourceTableVersion'
 import { buildProjectResourceTablePanelState } from './useProjectResourceTableState'
 
-export interface UseProjectResourceTablePanelProps {
+interface UseProjectResourceTablePanelProps {
   workspaceId: string
   projects: PmProject[]
   selectedProjectId: string | null

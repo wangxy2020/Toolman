@@ -11,7 +11,7 @@ import { invokeIpc } from '../../lib/ipc-client'
 import { reportRendererError } from '../../lib/report-renderer-error'
 import { bootstrapGroupWorkspaceAfterJoin } from './group-p2p-sync-policy'
 
-export type P2pJoinResult = {
+type P2pJoinResult = {
   workspace: P2pWorkspace
   member: P2pMember
   isPending: boolean

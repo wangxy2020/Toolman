@@ -11,7 +11,7 @@ export type MobileProviderId =
   | 'qwen'
   | 'custom'
 
-export type MobileProviderPreset = {
+type MobileProviderPreset = {
   id: MobileProviderId
   name: string
   /** Base URL including `/v1` when required by OpenAI-compatible chat. */

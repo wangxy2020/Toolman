@@ -5,7 +5,7 @@ import { useI18n } from '../../../../i18n/useI18n'
 import { COST_TOGGLE_COLUMNS } from './pm-cost-column-prefs'
 import type { ProjectCostTablePanelState } from './useProjectCostTablePanel'
 
-export interface ProjectCostTableMenusProps {
+interface ProjectCostTableMenusProps {
   state: ProjectCostTablePanelState
 }
 

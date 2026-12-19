@@ -20,7 +20,7 @@ import { useProjectScheduleGanttView } from './useProjectScheduleGanttView'
 import { buildScheduleGanttPanelState } from './useProjectScheduleGanttState'
 import type { GanttUiPrefs } from './pm-gantt-prefs'
 
-export interface UseProjectScheduleGanttPanelProps {
+interface UseProjectScheduleGanttPanelProps {
   workspaceId: string
   projects: PmProject[]
   selectedProjectId: string | null

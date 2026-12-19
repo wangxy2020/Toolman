@@ -1,6 +1,6 @@
 import { isDevModeEnvEnabled } from './auth-dev-guard.js'
 
-export interface AuthingConfig {
+interface AuthingConfig {
   appId: string
   /**
    * User pool ID for Management API only.

@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n/useI18n'
 
 const STORAGE_KEY = 'toolman:onboarding:v1'
 
-export function hasCompletedOnboarding(): boolean {
+function hasCompletedOnboarding(): boolean {
   try {
     return localStorage.getItem(STORAGE_KEY) === '1'
   } catch {

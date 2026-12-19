@@ -1,6 +1,6 @@
 import { isDevModeEnvEnabled } from './auth-dev-guard.js'
 
-export interface WechatOpenConfig {
+interface WechatOpenConfig {
   appId: string
   appSecret: string
   redirectUri: string

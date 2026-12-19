@@ -21,7 +21,7 @@ import { resolveProjectManagementAgentSession } from './projectManagementAgentLi
 
 type ChatApi = ReturnType<typeof useChat>
 
-export type EnsureProjectManagementAgentLinkResult =
+type EnsureProjectManagementAgentLinkResult =
   | { status: 'linked'; assistant: Assistant; session: Session }
   | { status: 'no_model' }
   | { status: 'error'; message: string }

@@ -375,6 +375,8 @@ def test_meter_marks_convert_to_millimetres():
     assert mod.parse_marked_mm("2.7", "m") == 2700.0
     assert mod.parse_marked_mm("900", "mm") == 900.0
     assert mod.drawing_matches_request(Path("JJ2-2_floor plan.dwg"), "JJ2-2_floor plan.dwg")
+    assert mod.drawing_matches_request(Path("final_floorplan_design.png"), "floorplan.dwg") is False
+    assert mod.drawing_matches_request(Path("JJ2-2_floor plan_copy.dwg"), "floorplan.dwg") is False
 
 
 def test_diagonal_door_leaf_on_wall_layer_is_not_a_wall():
@@ -397,7 +399,8 @@ def test_parallel_door_leaf_lines_measure_sixty_millimetres():
     openings = [{"type": "door", "center": [1950.0, 0.0, 0.0], "width": 900.0}]
     swings = [{"hinge": (1500.0, 0.0), "ends": [(2400.0, 0.0), (1500.0, 900.0)], "radius": 900.0}]
     assert mod.assign_door_leaf_thickness(openings, pairs, swings) == 1
-    assert openings[0]["leaf_thickness_mm"] == 60.0
+    assert openings[0]["drawn_leaf_thickness_mm"] == 60.0
+    assert "leaf_thickness_mm" not in openings[0]
 
 
 def test_swing_creates_a_closed_door_span_on_the_host_wall():

@@ -40,7 +40,7 @@ export function createPlaceholderTransport(config: McpServerConfig): McpTranspor
   return new SSEClientTransport(new URL(url))
 }
 
-export async function createTransport(config: McpServerConfig): Promise<McpTransport> {
+async function createTransport(config: McpServerConfig): Promise<McpTransport> {
   if (config.type === 'stdio') {
     if (!config.command?.trim()) {
       throw new Error('stdio MCP 服务器缺少 command')

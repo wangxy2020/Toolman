@@ -1,9 +1,9 @@
 import { join } from 'node:path'
 import { app } from 'electron'
 
-export const TASK_RUNTIME_ROOT_DIR = 'toolman/tasks'
+const TASK_RUNTIME_ROOT_DIR = 'toolman/tasks'
 
-export function getTaskRuntimeRootDir(): string {
+function getTaskRuntimeRootDir(): string {
   return join(app.getPath('userData'), TASK_RUNTIME_ROOT_DIR)
 }
 
@@ -13,7 +13,7 @@ export function getDefaultTaskRuntimeDir(taskId: string): string {
 }
 
 /** Legacy flat JSON per assistant (pre-T01). */
-export function getLegacyAgentTasksDir(): string {
+function getLegacyAgentTasksDir(): string {
   return join(app.getPath('userData'), 'agent-tasks')
 }
 

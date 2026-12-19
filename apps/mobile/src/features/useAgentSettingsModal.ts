@@ -107,7 +107,7 @@ export type AgentSettingsDraft = {
   environmentVariables: string
 }
 
-export function draftFromAgentState(
+function draftFromAgentState(
   name: string,
   settings: MobileAgentSettings,
   providerId: string,
@@ -143,7 +143,7 @@ export function draftFromAgentState(
   }
 }
 
-export function buildAgentSettingsFromDraft(draft: AgentSettingsDraft): MobileAgentSettings {
+function buildAgentSettingsFromDraft(draft: AgentSettingsDraft): MobileAgentSettings {
   return {
     preferDesktopHost: draft.preferDesktopHost,
     defaultWebSearch: draft.defaultWebSearch,
@@ -170,7 +170,7 @@ export function buildAgentSettingsFromDraft(draft: AgentSettingsDraft): MobileAg
   }
 }
 
-export function buildAgentModelFromDraft(
+function buildAgentModelFromDraft(
   modelConfig: ModelConfig,
   draft: AgentSettingsDraft,
 ): ModelConfig {
@@ -207,7 +207,7 @@ export function buildAgentModelFromDraft(
 }
 
 /** Keep modulePrefs.agent as defaults for new agents (sidebar name lives on MobileAgent). */
-export function buildAgentPrefsFromDraft(
+function buildAgentPrefsFromDraft(
   modulePrefs: ModulePrefs,
   draft: AgentSettingsDraft,
 ): ModulePrefs {

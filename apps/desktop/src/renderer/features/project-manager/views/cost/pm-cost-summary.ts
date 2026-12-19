@@ -4,10 +4,7 @@ export {
   COST_SUMMARY_ROWS_META_KEY,
   appendCostFormulaRef,
   createEmptyCostSummaryRow,
-  parseCostSummaryRows,
   readCostSummaryRows,
-  type CostRollupDisplayEntry,
-  type CostSectionRollupSummary,
   type CostSummaryRow,
 } from './pm-cost-summary-types'
 
@@ -15,13 +12,9 @@ export { evaluateCostFormula } from './pm-cost-summary-formula'
 
 export {
   buildDefaultCostSummaryRows,
-  ensureCostSummaryRows,
-  isLegacyAutoCostSummaryRow,
   normalizeCostSummaryRows,
-  resolveSectionCurrency,
 } from './pm-cost-summary-normalize'
 
 export {
   buildCostSectionalRollupDisplayEntries,
-  sumAllSectionTotals,
 } from './pm-cost-summary-rollup'

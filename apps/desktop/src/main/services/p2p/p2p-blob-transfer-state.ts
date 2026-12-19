@@ -16,7 +16,7 @@ export const pendingFetchResolvers = new Map<
 >()
 export const inFlightFetches = new Set<string>()
 
-export const MAX_CONCURRENT_BLOB_SENDS = 2
+const MAX_CONCURRENT_BLOB_SENDS = 2
 let activeBlobSends = 0
 const blobSendWaiters: Array<() => void> = []
 

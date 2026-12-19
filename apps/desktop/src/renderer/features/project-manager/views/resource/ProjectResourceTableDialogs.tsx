@@ -5,7 +5,7 @@ import { SaveAsNewVersionDialog } from '../../../../components/SaveAsNewVersionD
 import ProjectInfoDialog from '../schedule/ProjectInfoDialog'
 import type { ProjectResourceTablePanelState } from './useProjectResourceTablePanel'
 
-export interface ProjectResourceTableDialogsProps {
+interface ProjectResourceTableDialogsProps {
   state: ProjectResourceTablePanelState
   onProjectsChange?: () => void | Promise<void>
 }

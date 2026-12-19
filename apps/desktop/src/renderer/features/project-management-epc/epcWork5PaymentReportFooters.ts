@@ -17,7 +17,7 @@ import {
 const isXlsxPath = (path: string): boolean => /\.xlsx$/i.test(path.trim())
 
 /** 步骤 5 仅列出两个 Excel 汇总表（不含 csv、log.txt） */
-export const getWork5Step5OutputPaths = (report: PaymentWorkflowReport): string[] => {
+const getWork5Step5OutputPaths = (report: PaymentWorkflowReport): string[] => {
   const collected = [report.ipcPaymentDataPath, report.projectIpcDataPath]
     .map((p) => p?.trim())
     .filter((p): p is string => Boolean(p) && isXlsxPath(p))
@@ -29,9 +29,9 @@ const pipelineFiles = (report: PaymentWorkflowReport): PaymentFileResult[] => re
 const actionablePipelineFiles = (report: PaymentWorkflowReport): PaymentFileResult[] =>
   pipelineFiles(report).filter((f) => f.status === 'success' || f.status === 'failed')
 
-export const WORK5_IDLE_STEPS_DETAIL = '本次无待处理 aligned 文件；步骤 2～5 已跳过（无需重复处理）'
+const WORK5_IDLE_STEPS_DETAIL = '本次无待处理 aligned 文件；步骤 2～5 已跳过（无需重复处理）'
 
-export const isWork5NoPendingIdleRun = (report: PaymentWorkflowReport): boolean => {
+const isWork5NoPendingIdleRun = (report: PaymentWorkflowReport): boolean => {
   if (report.failedCount > 0) {
     return false
   }
@@ -66,7 +66,7 @@ const formatIncompleteUnitsHint = (report: PaymentWorkflowReport): string => {
   return `**${count}** 个 IPC 统计单元未写入汇总表：${samples.join('；')}${more}`
 }
 
-export const getWork5Step2FooterParts = (report: PaymentWorkflowReport): StepFooterParts => {
+const getWork5Step2FooterParts = (report: PaymentWorkflowReport): StepFooterParts => {
   const idle = resolveWork5IdleSteps2to5(report)
   if (idle) {
     return idle
@@ -92,7 +92,7 @@ export const getWork5Step2FooterParts = (report: PaymentWorkflowReport): StepFoo
   }
 }
 
-export const getWork5Step3FooterParts = (report: PaymentWorkflowReport): StepFooterParts => {
+const getWork5Step3FooterParts = (report: PaymentWorkflowReport): StepFooterParts => {
   const idle = resolveWork5IdleSteps2to5(report)
   if (idle) {
     return idle
@@ -120,7 +120,7 @@ export const getWork5Step3FooterParts = (report: PaymentWorkflowReport): StepFoo
   }
 }
 
-export const getWork5Step4FooterParts = (report: PaymentWorkflowReport): StepFooterParts => {
+const getWork5Step4FooterParts = (report: PaymentWorkflowReport): StepFooterParts => {
   const idle = resolveWork5IdleSteps2to5(report)
   if (idle) {
     return idle
@@ -142,7 +142,7 @@ export const getWork5Step4FooterParts = (report: PaymentWorkflowReport): StepFoo
   return { ok: true, detail: '已更新 **ipc_payment_data.xlsx** 与 **project_ipc_data.xlsx**' }
 }
 
-export const getWork5Step5FooterParts = (
+const getWork5Step5FooterParts = (
   report: PaymentWorkflowReport,
   workflowError?: string
 ): StepFooterParts => {
@@ -173,7 +173,7 @@ export const getWork5Step5FooterParts = (
   }
 }
 
-export const getWork5WorkflowStepIntro = (stepNum: 1 | 2 | 3 | 4 | 5): string => {
+const getWork5WorkflowStepIntro = (stepNum: 1 | 2 | 3 | 4 | 5): string => {
   switch (stepNum) {
     case 1:
       return EPC_WORK5_STEP1_INTRO
@@ -190,7 +190,7 @@ export const getWork5WorkflowStepIntro = (stepNum: 1 | 2 | 3 | 4 | 5): string =>
   }
 }
 
-export const getWork5WorkflowStepFooterParts = (
+const getWork5WorkflowStepFooterParts = (
   stepNum: 1 | 2 | 3 | 4 | 5,
   report: PaymentWorkflowReport,
   workflowError?: string
@@ -252,7 +252,7 @@ export const formatWork5NarrationHints = (
   return lines
 }
 
-export const formatStep5OutputFilesMarkdown = (report: PaymentWorkflowReport): string[] => {
+const formatStep5OutputFilesMarkdown = (report: PaymentWorkflowReport): string[] => {
   const paths = getWork5Step5OutputPaths(report)
   if (paths.length === 0) {
     return []
@@ -260,7 +260,7 @@ export const formatStep5OutputFilesMarkdown = (report: PaymentWorkflowReport): s
   return paths.map((path) => `- \`${path}\``)
 }
 
-export const formatWork5WorkflowStepFooterMarkdown = (
+const formatWork5WorkflowStepFooterMarkdown = (
   stepNum: 1 | 2 | 3 | 4 | 5,
   report: PaymentWorkflowReport,
   workflowError?: string

@@ -8,8 +8,6 @@ import { ProjectSidebarMenuPreferencesProvider } from '../project-manager/usePro
 import { useChatPage } from './useChatPage'
 import type { ChatPageProps } from './chat-page-types'
 
-export type { ChatPageProps } from './chat-page-types'
-
 export function ChatPage({ appSettings, updateAppSettings }: ChatPageProps) {
   const page = useChatPage({ appSettings, updateAppSettings })
 

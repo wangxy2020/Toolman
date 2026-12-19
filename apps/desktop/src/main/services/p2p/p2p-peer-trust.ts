@@ -95,7 +95,7 @@ export function revokePeerTrustForWorkspace(workspaceId: string, peerDeviceId: s
   getPeerRepo().setTrusted(workspaceId, peerDeviceId, false)
 }
 
-export function clearPeerTrustPrompt(workspaceId: string, peerDeviceId: string): void {
+function clearPeerTrustPrompt(workspaceId: string, peerDeviceId: string): void {
   promptedPeers.delete(peerPromptKey(workspaceId, peerDeviceId))
 }
 
@@ -110,7 +110,7 @@ export function prepareJoinPeerTrustPrompt(
   promptPeerTrustIfNeeded(workspaceId, peerDeviceId, { connected: true })
 }
 
-export function registerJoiningPeerForTrust(
+function registerJoiningPeerForTrust(
   workspaceId: string,
   peerDeviceId: string,
   displayName: string,

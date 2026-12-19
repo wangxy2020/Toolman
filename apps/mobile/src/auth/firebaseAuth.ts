@@ -35,7 +35,7 @@ function mapFirebaseErrorMessage(message: string): string {
   return message
 }
 
-export function formatFirebaseClientError(error: unknown): string {
+function formatFirebaseClientError(error: unknown): string {
   const code =
     typeof error === 'object' &&
     error !== null &&

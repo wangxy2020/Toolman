@@ -3,11 +3,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { writeBlobFromBuffer } from '../blob.service'
-import { resolveDomainAdapter } from './domains/registry'
+import { resolveTaskDomainAdapter } from './domains/registry'
 import { resolveParseJson } from './floorplan-artifacts'
-import { looksLikeSketchUpFloorplanModelGoal } from './planner/plan-repair-goals'
 import { getAgentTask } from './store'
-import { resolveTaskOutputFileLinks } from './task-output-files'
+import { currentTurnHistory, resolveTurnOutputFileLinks } from './task-output-files'
 import { stepsFromTaskHistory } from './task-progress-presenter'
 import { resolveTaskToolWorkingDirectory } from './task-workspace.service'
 
@@ -43,7 +42,7 @@ function isUnreliableReflectionSummary(summary: string): boolean {
 }
 
 /** Local models often emit Latin-only summaries; prefer Chinese digests instead. */
-export function isMostlyLatinAssistantText(text: string): boolean {
+function isMostlyLatinAssistantText(text: string): boolean {
   const compact = text.replace(/\s+/g, '')
   if (!compact) return false
   const latin = (compact.match(/[A-Za-z]/g) || []).length
@@ -138,25 +137,24 @@ function genericDigest(task: NonNullable<ReturnType<typeof getAgentTask>>): stri
   return ['## 步骤进度', ...lines].join('\n')
 }
 
-export function formatStepDigest(task: NonNullable<ReturnType<typeof getAgentTask>>): string {
-  const adapter = resolveDomainAdapter(task.goal?.trim() || task.title)
+function formatStepDigest(task: NonNullable<ReturnType<typeof getAgentTask>>): string {
+  const adapter = resolveTaskDomainAdapter(task)
   const outcome = adapter.formatOutcome?.(task)
   if (outcome?.digest) return outcome.digest
   return genericDigest(task)
 }
 
-export function formatModelingResult(task: NonNullable<ReturnType<typeof getAgentTask>>): string {
-  const adapter = resolveDomainAdapter(task.goal?.trim() || task.title)
+function formatModelingResult(task: NonNullable<ReturnType<typeof getAgentTask>>): string {
+  const adapter = resolveTaskDomainAdapter(task)
   return adapter.formatOutcome?.(task)?.body?.trim() || ''
 }
 
 export function buildTaskAssistantReply(task: NonNullable<ReturnType<typeof getAgentTask>>): string {
   const reflection = readLastReflection(task)
-  const outputPaths = resolveTaskOutputFileLinks(task)
+  const outputPaths = resolveTurnOutputFileLinks(task)
   const modeling = formatModelingResult(task)
   const parseConfirm =
     task.status === 'completed' &&
-    !looksLikeSketchUpFloorplanModelGoal(task.goal || task.title || '') &&
     (task.metadata?.awaitingFloorplanConfirm === true || /### 图纸识别（请确认）/.test(modeling))
   const digest = parseConfirm ? '' : formatStepDigest(task)
 
@@ -168,11 +166,18 @@ export function buildTaskAssistantReply(task: NonNullable<ReturnType<typeof getA
       !isMostlyLatinAssistantText(summary)
         ? summary
         : null
-    const body =
-      modeling ||
-      (outputPaths.length > 0
+    const narration =
+      typeof task.metadata?.agentNarration === 'string' ? task.metadata.agentNarration.trim() : ''
+    const override = task.metadata?.finishOverride as { gaps?: unknown; reason?: unknown } | undefined
+    const openItems =
+      override && typeof override.reason === 'string' && Array.isArray(override.gaps) && override.gaps.length > 0
+        ? `未做的项：\n- ${override.gaps.map(String).join('\n- ')}\n原因：${override.reason}`
+        : ''
+    const fallback =
+      outputPaths.length > 0
         ? usableSummary || '任务已完成，生成的文件见下方链接。'
-        : usableSummary || task.notes?.trim() || '任务已完成。')
+        : usableSummary || task.notes?.trim() || '任务已完成。'
+    const body = [narration, openItems, modeling || (narration ? '' : fallback)].filter(Boolean).join('\n\n')
     return [digest, body].filter(Boolean).join('\n\n')
   }
 
@@ -240,7 +245,7 @@ export function buildTaskAssistantContentBlocks(
   thinkingMeta?: { startedAtMs?: number; durationSeconds?: number },
 ): ContentBlock[] {
   const rawText = buildTaskAssistantReply(task)
-  const paths = resolveTaskOutputFileLinks(task)
+  const paths = resolveTurnOutputFileLinks(task)
   const text = normalizeTaskAssistantText(rawText, paths)
   const blocks: ContentBlock[] = []
 
@@ -248,7 +253,7 @@ export function buildTaskAssistantContentBlocks(
   // Use raw history — not displayTaskToolSteps dedupe alone — so branch/skipped
   // runs still appear. Prefer chronological order; cap very long outputs only.
   const seenToolIds = new Set<string>()
-  for (const full of task.history) {
+  for (const full of currentTurnHistory(task)) {
     if (full.kind !== 'tool' || !full.input?.toolName) continue
     if (
       full.status !== 'completed' &&
@@ -304,7 +309,8 @@ export function buildTaskAssistantContentBlocks(
     blocks.push({ type: 'text', text })
   }
 
-  const hasFloorplanParse = task.history.some((step) => {
+  const turnHistory = currentTurnHistory(task)
+  const hasFloorplanParse = turnHistory.some((step) => {
     if (step.kind !== 'tool') return false
     const toolName = String(step.input?.toolName ?? '').split('__').pop() ?? ''
     if (/toolman_floorplan_parse_pipeline/i.test(toolName)) return step.status === 'completed' || step.status === 'failed'
@@ -313,19 +319,24 @@ export function buildTaskAssistantContentBlocks(
     const argsJson = typeof step.input?.argsJson === 'string' ? step.input.argsJson : ''
     return /^bash$/i.test(toolName) && /floorplan_parse|ezdxf|dwg2dxf/i.test(argsJson)
   })
-  const importAttempt = task.history.some((step) => {
+  const importAttempt = turnHistory.some((step) => {
     if (step.kind !== 'tool') return false
     return /import_source_pipeline|import_floorplan_to_model/i.test(
       String(step.input?.toolName ?? ''),
     )
   })
-  const hasDesignModelImport = task.history.some((step) => {
+  const hasDesignModelImport = turnHistory.some((step) => {
     if (step.kind !== 'tool' || step.status !== 'completed') return false
     return /import_source_pipeline|import_floorplan_to_model/i.test(
       String(step.input?.toolName ?? ''),
     )
   })
-  if (hasFloorplanParse || hasDesignModelImport) {
+  // A run that reuses an earlier import still builds from design_model, so it shows the same QA preview.
+  const builtModel = turnHistory.some((step) => {
+    if (step.kind !== 'tool' || step.status !== 'completed') return false
+    return /execute_project_model|toolman_floorplan_model_pipeline/i.test(String(step.input?.toolName ?? ''))
+  })
+  if (hasFloorplanParse || hasDesignModelImport || builtModel) {
     try {
       const root = resolveTaskToolWorkingDirectory(task)
       if (root) {
@@ -340,32 +351,32 @@ export function buildTaskAssistantContentBlocks(
           mimeType: 'image/svg+xml',
           alt: '地面和吊顶轮廓预览',
         }
-        const candidates = hasDesignModelImport
-          ? existsSync(join(root, 'scripts/su_phases', qaPreview.name))
-            ? [qaPreview]
-            : existsSync(join(root, 'scripts/su_phases', surfacePreview.name))
-              ? [surfacePreview]
-              : []
-          : importAttempt || raster
+        const qaPreviewPath = join(root, 'scripts/su_phases', qaPreview.name)
+        const candidates = existsSync(qaPreviewPath)
+          ? [qaPreview]
+          : hasDesignModelImport || builtModel
             ? existsSync(join(root, 'scripts/su_phases', surfacePreview.name))
               ? [surfacePreview]
               : []
-          : [{ name: 'floorplan_wall_overlay.png', mimeType: 'image/png', alt: '墙体识别叠加图（红色为解析出的墙体，底图为原始 CAD）' }]
+            : importAttempt || raster
+              ? existsSync(join(root, 'scripts/su_phases', surfacePreview.name))
+                ? [surfacePreview]
+                : []
+              : [{ name: 'floorplan_wall_overlay.png', mimeType: 'image/png', alt: '墙体识别叠加图（红色为解析出的墙体，底图为原始 CAD）' }]
         const candidate = candidates
           .map((item) => ({ ...item, path: join(root, 'scripts/su_phases', item.name) }))
           .find((item) => existsSync(item.path))
-        if (candidate) {
-          const imageBytes = readFileSync(candidate.path)
-          if (imageBytes.byteLength <= 8 * 1024 * 1024) {
-            const blob = writeBlobFromBuffer(imageBytes, candidate.mimeType)
-            blocks.push({
-              type: 'image',
-              path: candidate.path,
-              alt: candidate.alt,
-              blobHash: blob.hash,
-              mimeType: blob.mimeType,
-            })
-          }
+        for (const image of candidate ? [candidate] : []) {
+          const imageBytes = readFileSync(image.path)
+          if (imageBytes.byteLength > 8 * 1024 * 1024) continue
+          const blob = writeBlobFromBuffer(imageBytes, image.mimeType)
+          blocks.push({
+            type: 'image',
+            path: image.path,
+            alt: image.alt,
+            blobHash: blob.hash,
+            mimeType: blob.mimeType,
+          })
         }
       }
     } catch {

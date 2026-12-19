@@ -5,7 +5,7 @@ import { CommunityHubUnavailableError } from '../../services/community/community
 
 export type HandlerFn = (input: unknown) => Promise<IpcResult<unknown>>
 
-export function mapCommunityError(error: unknown): IpcResult<never> {
+function mapCommunityError(error: unknown): IpcResult<never> {
   if (error instanceof CommunityHubUnavailableError) {
     return ipcErr({
       code: 'INTERNAL_ERROR',

@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-export type SurfacePoint = [number, number]
+type SurfacePoint = [number, number]
 
 export type SurfaceIssue = {
   code: string
@@ -11,7 +11,7 @@ export type SurfaceIssue = {
   [key: string]: unknown
 }
 
-export type FloorOutline = {
+type FloorOutline = {
   space_id: string
   name: string
   polygon: SurfacePoint[]
@@ -20,7 +20,7 @@ export type FloorOutline = {
   unbacked_edge_count: number
 }
 
-export type CeilingOutline = {
+type CeilingOutline = {
   ceiling_id: string
   kind: string
   space_id: string | null
@@ -30,7 +30,7 @@ export type CeilingOutline = {
   top_mm: number
 }
 
-export type SurfaceContours = {
+type SurfaceContours = {
   status: 'ok'
   floors: FloorOutline[]
   ceilings: CeilingOutline[]
@@ -60,7 +60,7 @@ function pythonEnv(): NodeJS.ProcessEnv {
   return { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }
 }
 
-export function resolvePlannerScriptPath(fileName: string): string {
+function resolvePlannerScriptPath(fileName: string): string {
   const candidates = [
     join(__dirname, fileName),
     join(__dirname, '..', '..', 'src', 'main', 'services', 'task-runtime', 'planner', fileName),
@@ -72,7 +72,7 @@ export function resolvePlannerScriptPath(fileName: string): string {
 }
 
 /**
- * Floors are the regions walls and door centrelines close off; ceilings take
+ * Floors are the regions wall bodies close off, stopping at the inner face; ceilings take
  * their outline from ceiling_zones or the floor of the space they sit in.
  * Returns an error string when python3/shapely is unavailable so callers can
  * fall back and say so.

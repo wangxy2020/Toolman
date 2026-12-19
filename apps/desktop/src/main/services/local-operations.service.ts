@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import type { AppGetDiagnosticsOutput, CrashReportKind } from '@toolman/shared'
 import { compareSemver, getToolmanBuildProvenance } from '@toolman/shared'
 
-export interface LocalUpdateManifest {
+interface LocalUpdateManifest {
   channel: string
   latestVersion: string
   publishedAt?: string
@@ -144,14 +144,14 @@ export function recordCrashReport(input: {
   }
 }
 
-export function onCrashReportRecorded(path: string | null): void {
+function onCrashReportRecorded(path: string | null): void {
   if (!path) return
   void import('./crash-report.service')
     .then(({ notifyCrashReportRecorded }) => notifyCrashReportRecorded())
     .catch(() => undefined)
 }
 
-export function countCrashReports(): number {
+function countCrashReports(): number {
   try {
     if (!existsSync(crashReportDir())) return 0
     return readdirSync(crashReportDir()).filter((name) => name.endsWith('.json')).length

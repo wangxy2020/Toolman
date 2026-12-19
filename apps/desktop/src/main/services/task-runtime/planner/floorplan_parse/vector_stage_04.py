@@ -188,8 +188,9 @@ def run(ctx: dict) -> None:
         except Exception:
             continue
     label_points = [lb for lb in furniture_labels if lb.get("raw_x") is not None]
+    unit = cad_to_mm or 1.0
     label_groups = cluster_indexes(
-        [{"x": lb["raw_x"], "y": lb["raw_y"]} for lb in label_points], 12000
+        [{"x": lb["raw_x"], "y": lb["raw_y"]} for lb in label_points], 12000 / unit
     )
     scheme_summaries = []
     for gi, idxs in enumerate(label_groups):
@@ -203,8 +204,26 @@ def run(ctx: dict) -> None:
         )
     chosen_label_idxs = max(label_groups, key=len) if label_groups else []
     chosen_labels = [label_points[i] for i in chosen_label_idxs] if chosen_label_idxs else furniture_labels
+    from .plan_region import plan_region_from_env
+
+    focus = plan_region_from_env("PLAN_FOCUS")
+    focus_idx = None
+    if focus is not None:
+        fx1, fy1, fx2, fy2 = focus
+        inside = [
+            gi
+            for gi, s in enumerate(scheme_summaries)
+            if fx1 <= s["cx"] <= fx2 and fy1 <= s["cy"] <= fy2
+        ]
+        if inside:
+            focus_idx = max(inside, key=lambda gi: scheme_summaries[gi]["label_count"])
+    if focus_idx is not None:
+        chosen_label_idxs = label_groups[focus_idx]
+        chosen_labels = [label_points[i] for i in chosen_label_idxs]
     chosen_scheme = None
-    if scheme_summaries:
+    if focus_idx is not None:
+        chosen_scheme = scheme_summaries[focus_idx]
+    elif scheme_summaries:
         chosen_scheme = max(scheme_summaries, key=lambda s: s["label_count"])
     scheme_cx = chosen_scheme["cx"] if chosen_scheme else None
     scheme_cy = chosen_scheme["cy"] if chosen_scheme else None
@@ -214,7 +233,7 @@ def run(ctx: dict) -> None:
     def in_scheme(raw_x, raw_y, max_r=18000.0):
         if scheme_cx is None or raw_x is None:
             return True
-        return math.hypot(raw_x - scheme_cx, raw_y - scheme_cy) <= max_r
+        return math.hypot(raw_x - scheme_cx, raw_y - scheme_cy) * unit <= max_r
     scheme_footprints = [fp for fp in footprints if in_scheme(fp.get("raw_x"), fp.get("raw_y"))]
     scheme_labels = [lb for lb in chosen_labels if in_scheme(lb.get("raw_x"), lb.get("raw_y"))]
     scheme_room_hits = []

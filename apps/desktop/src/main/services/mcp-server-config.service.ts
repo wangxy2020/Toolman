@@ -2,7 +2,6 @@ export {
   bootstrapMcpPresets,
   listMcpServers,
   getMcpServer,
-  isMcpServerEnabled,
   filterEnabledMcpServerIds,
   upsertMcpServer,
   deleteMcpServer,

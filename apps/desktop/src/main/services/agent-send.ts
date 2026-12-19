@@ -192,7 +192,7 @@ export async function sendMessage(input: unknown) {
       logStructured(
         'task-runtime',
         'warn',
-        `long task attach using existing taskId=${taskId} domain=${attachment.domainId ?? 'generic'} continue=${Boolean(attachment.continueIntent)} branchOnly=${Boolean(attachment.branchOnlyEdit)} sessionId=${data.sessionId}`,
+        `long task attach using existing taskId=${taskId} domain=${attachment.domainId ?? 'generic'} continue=${Boolean(attachment.continueIntent)} sessionId=${data.sessionId}`,
       )
     }
   } else {

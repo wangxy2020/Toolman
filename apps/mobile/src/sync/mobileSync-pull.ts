@@ -41,7 +41,7 @@ import { refreshPersonalSignalTicket } from './personalSignalTicket'
 import { loadDevicePairing } from '../storage/devicePairing'
 import { shouldDiscardForeignPrivateWorkspace } from './syncIdentity'
 
-export type AppliedSync = {
+type AppliedSync = {
   notes: MobileNote[]
   deletedNotes: NoteTombstone[]
   knowledgeMeta: KnowledgeMetaItem[]

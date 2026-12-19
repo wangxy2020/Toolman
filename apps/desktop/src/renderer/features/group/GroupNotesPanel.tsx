@@ -9,8 +9,6 @@ import { GroupSharedNotebookSection } from './GroupSharedNotebookSection'
 import type { GroupNotesPanelProps } from './group-notes-panel-types'
 import { useGroupNotesPanel } from './useGroupNotesPanel'
 
-export type { GroupNotesPanelProps } from './group-notes-panel-types'
-
 export function GroupNotesPanel(props: GroupNotesPanelProps) {
   const panel = useGroupNotesPanel(props)
   const {

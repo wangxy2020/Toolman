@@ -90,7 +90,7 @@ export function findDemoteParentId(
   return null
 }
 
-export type GanttTaskKind = 'task' | 'milestone' | 'summary' | 'critical'
+type GanttTaskKind = 'task' | 'milestone' | 'summary' | 'critical'
 
 /**
  * Structural kind for shape/label. Critical path overrides milestone so CP

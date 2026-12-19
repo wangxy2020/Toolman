@@ -8,7 +8,7 @@ import {
 } from './translation-page-source-quality'
 import { usesDenseTablePageFit } from './translation-display-table'
 
-export type DocumentPageCardMode = 'parse' | 'translate' | 'idle'
+type DocumentPageCardMode = 'parse' | 'translate' | 'idle'
 
 export function resolveDocumentPageCardMode(
   parseArmed: boolean,

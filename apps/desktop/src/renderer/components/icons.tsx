@@ -1,4 +1,3 @@
-export type { IconProps } from './icons/types'
 export * from './icons/modules'
 export * from './icons/navigation'
 export * from './icons/chat'

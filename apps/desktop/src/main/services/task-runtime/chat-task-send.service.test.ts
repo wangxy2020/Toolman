@@ -51,7 +51,9 @@ vi.mock('./task-workspace.service', () => ({
 
 vi.mock('./task-output-files', () => ({
   discoverTaskOutputFilePaths: vi.fn(() => []),
-  resolveTaskOutputFileLinks: vi.fn(() => []),
+  resolveTurnOutputFileLinks: vi.fn(() => []),
+  currentTurnHistory: (task: { history: unknown[]; metadata?: { turnHistoryStart?: number } }) =>
+    task.history.slice(Number(task.metadata?.turnHistoryStart ?? 0)),
   collectTaskOutputPathsFromHistory: vi.fn(() => []),
   extractFileCandidatesFromText: vi.fn((text: string) => {
     const match = text.match(/([^\s]+\.(?:xlsx?|csv|docx?|pdf|txt|md))/i)
@@ -62,7 +64,7 @@ vi.mock('./task-output-files', () => ({
 
 import { clearTaskEventLog } from './task-event-log'
 import { resolveTaskToolWorkingDirectory } from './task-workspace.service'
-import { resolveTaskOutputFileLinks } from './task-output-files'
+import { resolveTurnOutputFileLinks } from './task-output-files'
 import { getAgentTask, updateAgentTaskRecord } from './store'
 import {
   buildTaskAssistantContentBlocks,
@@ -160,113 +162,42 @@ describe('prepareTaskForChatSend', () => {
     expect(result.status).toBe('executing')
   })
 
-  it('keeps SketchUp trunk history for small incremental edits', () => {
-    const history = [
-      {
-        id: '1',
-        kind: 'tool' as const,
-        title: 'P1 桥接检查',
-        status: 'completed' as const,
-        retryCount: 0,
-        lane: 'trunk' as const,
-        trunkKey: 'bridge',
-      },
-      {
-        id: '2',
-        kind: 'tool' as const,
-        title: 'P5 三级分组',
-        status: 'completed' as const,
-        retryCount: 0,
-        lane: 'trunk' as const,
-        trunkKey: 'organize',
-      },
-      {
-        id: '3',
-        kind: 'tool' as const,
-        title: 'P6 场景验收',
-        status: 'completed' as const,
-        retryCount: 0,
-        lane: 'trunk' as const,
-        trunkKey: 'scene',
-      },
-    ]
-    const task = {
-      ...baseTask(),
-      status: 'completed' as const,
-      goal: '按平面图在SU中建模',
-      history,
-    }
-    mockTaskStore(task)
-    vi.mocked(clearTaskEventLog).mockClear()
-
-    const result = prepareTaskForChatSend(task.id, '沙发左移 20cm')
-
-    expect(result.status).toBe('pending')
-    expect(result.goal).toBe('沙发左移 20cm')
-    expect(result.history.length).toBeGreaterThanOrEqual(3)
-    expect(result.history.map((step) => step.title).slice(0, 3)).toEqual([
-      'P1 桥接检查',
-      'P5 三级分组',
-      'P6 场景验收',
-    ])
-    // Deterministic macro: branch-only + pending steps for agent-loop to drain.
-    expect(result.metadata?.branchMacroApplied).toBe(true)
-    expect(result.metadata?.branchOnlyEdit).toBe(true)
-    expect(result.history.some((step) => /平移|选中/i.test(step.title))).toBe(true)
-    expect(clearTaskEventLog).not.toHaveBeenCalled()
-  })
-
-  it('rebuilds floors instead of treating a contour floor request as a branch tweak', () => {
-    const task = {
-      ...baseTask(),
-      status: 'completed' as const,
-      title: '按照墙体内轮廓，创建地面，厚度50mm。',
-      goal: '按照墙体内轮廓，创建地面，厚度50mm。',
-      history: [
+  it('adds every message to a SketchUp agent task as a new turn, whatever it says', () => {
+    for (const text of ['沙发左移 20cm', '按平面图重新建模', '确认']) {
+      const history = [
         {
           id: '1',
           kind: 'tool' as const,
-          title: '创建地面 主卧',
+          title: 'toolman_floorplan_parse_pipeline',
           status: 'completed' as const,
           retryCount: 0,
-          lane: 'trunk' as const,
         },
-      ],
+        { id: '2', kind: 'tool' as const, title: 'bash', status: 'pending' as const, retryCount: 0 },
+      ]
+      const task = {
+        ...baseTask(),
+        status: 'completed' as const,
+        goal: '按平面图在SU中建模',
+        history,
+        metadata: { agentLoop: true, awaitingFloorplanConfirm: true, finishOverride: { gaps: ['x'], reason: 'y' } },
+      }
+      mockTaskStore(task)
+      vi.mocked(clearTaskEventLog).mockClear()
+
+      const result = prepareTaskForChatSend(task.id, text)
+
+      expect(result.status).toBe('pending')
+      expect(result.goal).toBe(text)
+      expect(result.history.map((step) => step.status)).toEqual(['completed', 'skipped'])
+      expect(result.metadata?.userTurns).toEqual([
+        { text: '按平面图在SU中建模', historyStart: 0 },
+        { text, historyStart: 2 },
+      ])
+      expect(result.metadata?.turnHistoryStart).toBe(2)
+      expect(result.metadata?.awaitingFloorplanConfirm).toBe(false)
+      expect(result.metadata?.finishOverride).toBeUndefined()
+      expect(clearTaskEventLog).toHaveBeenCalled()
     }
-    mockTaskStore(task)
-
-    const result = prepareTaskForChatSend(task.id, '按照墙体内轮廓，创建地面，厚度50mm。')
-
-    expect(result.history).toEqual([])
-    expect(result.metadata?.branchOnlyEdit).toBeUndefined()
-  })
-
-  it('still resets SketchUp history for a full rebuild goal', () => {
-    const task = {
-      ...baseTask(),
-      status: 'completed' as const,
-      goal: '按平面图在SU中建模',
-      history: [
-        {
-          id: '1',
-          kind: 'tool' as const,
-          title: 'P1 桥接检查',
-          status: 'completed' as const,
-          retryCount: 0,
-          lane: 'trunk' as const,
-        },
-      ],
-    }
-    mockTaskStore(task)
-
-    const result = prepareTaskForChatSend(task.id, '按平面图重新建模')
-
-    expect(result.history).toEqual([])
-    expect(result.goal).toBe('按平面图重新建模')
-    expect(result.metadata?.branchOnlyEdit).toBeUndefined()
-    expect(result.metadata?.awaitingFloorplanConfirm).toBe(false)
-    expect(result.metadata?.floorplanConfirmed).toBe(true)
-    expect(clearTaskEventLog).toHaveBeenCalled()
   })
 })
 
@@ -288,7 +219,7 @@ describe('buildTaskAssistantReply', () => {
   })
 
   it('replaces unreliable reflection summary when output files exist', () => {
-    vi.mocked(resolveTaskOutputFileLinks).mockReturnValueOnce(['/tmp/directory_list.xlsx'])
+    vi.mocked(resolveTurnOutputFileLinks).mockReturnValueOnce(['/tmp/directory_list.xlsx'])
 
     const task: AgentTask = {
       ...baseTask(),
@@ -361,6 +292,7 @@ describe('buildTaskAssistantReply', () => {
         },
       ],
       metadata: {
+        agentLoop: true,
         lastReflection: {
           verdict: 'pass',
           summary: '建模完成',
@@ -449,6 +381,7 @@ describe('buildTaskAssistantReply', () => {
         },
       ],
       metadata: {
+        agentLoop: true,
         lastReflection: {
           verdict: 'pass',
           summary: '已导入，准备下一阶段',
@@ -589,6 +522,7 @@ describe('buildTaskAssistantReply', () => {
         },
       ],
       metadata: {
+        agentLoop: true,
         awaitingFloorplanConfirm: true,
         floorplanConfirmation: {
           pending: ['窗高没有图纸标注，建模前需要确认。'],
@@ -620,10 +554,10 @@ describe('buildTaskAssistantReply', () => {
     expect(reply).not.toContain('- wall_south')
     expect(reply).not.toContain('识别完成，落模前请确认 1 项')
 
+    // The model, not the wording, decides whether the parse waits for confirmation.
     const modelingReply = buildTaskAssistantReply({
       ...task,
-      goal: '工作区中有一份PLY.dwg图纸，按图纸建模。',
-      title: '按图纸建模',
+      metadata: { ...task.metadata, awaitingFloorplanConfirm: false },
     })
     expect(modelingReply).not.toContain('### 图纸识别（请确认）')
     expect(modelingReply).not.toContain('确认以上数量、净高和待确认项后即可落模。')
@@ -661,7 +595,7 @@ describe('buildTaskAssistantReply', () => {
   })
 
   it('keeps reflection summary when output files exist on failed task', () => {
-    vi.mocked(resolveTaskOutputFileLinks).mockReturnValueOnce(['/tmp/demo.xlsx'])
+    vi.mocked(resolveTurnOutputFileLinks).mockReturnValueOnce(['/tmp/demo.xlsx'])
 
     const task: AgentTask = {
       ...baseTask(),
@@ -684,8 +618,8 @@ describe('buildTaskAssistantReply', () => {
 
 describe('buildTaskAssistantContentBlocks', () => {
   beforeEach(() => {
-    vi.mocked(resolveTaskOutputFileLinks).mockReset()
-    vi.mocked(resolveTaskOutputFileLinks).mockReturnValue([])
+    vi.mocked(resolveTurnOutputFileLinks).mockReset()
+    vi.mocked(resolveTurnOutputFileLinks).mockReturnValue([])
   })
 
   it('includes completed and skipped tool cards from history', () => {
@@ -724,7 +658,7 @@ describe('buildTaskAssistantContentBlocks', () => {
   })
 
   it('includes local_file_links when output files are discovered', () => {
-    vi.mocked(resolveTaskOutputFileLinks).mockReturnValue([
+    vi.mocked(resolveTurnOutputFileLinks).mockReturnValue([
       '/Users/demo/project/directory_listing.csv',
     ])
 
@@ -832,6 +766,41 @@ describe('buildTaskAssistantContentBlocks', () => {
     expect(blocks.some((block) => block.type === 'image')).toBe(false)
   })
 
+  it('shows the QA preview instead of the surface preview when both exist', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-chat-qa-preview-'))
+    mkdirSync(join(root, 'scripts', 'su_phases'), { recursive: true })
+    writeFileSync(
+      join(root, 'scripts/su_phases/floorplan_parse.json'),
+      JSON.stringify({ source_kind: 'raster', source_file: 'scripts/su_phases/floorplan_wall_overlay.png' }),
+    )
+    writeFileSync(join(root, 'scripts/su_phases/design_model_preview.svg'), '<svg>QA PASSED</svg>')
+    writeFileSync(join(root, 'scripts/su_phases/surface_preview.svg'), '<svg>地面 1 块</svg>')
+    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
+
+    const task: AgentTask = {
+      ...baseTask(),
+      status: 'failed',
+      history: [
+        {
+          id: 'parse-1',
+          kind: 'tool',
+          title: 'toolman_floorplan_vector_parse',
+          status: 'completed',
+          retryCount: 0,
+          input: { toolName: 'toolman_floorplan_vector_parse', argsJson: '{"source":"floorplan.dwg"}' },
+          output: { text: '{"source_kind":"raster"}' },
+        },
+      ],
+    }
+
+    const blocks = buildTaskAssistantContentBlocks(task)
+    const image = blocks.find((block) => block.type === 'image')
+    expect(image?.type).toBe('image')
+    if (image?.type === 'image') {
+      expect(image.path).toBe(join(root, 'scripts/su_phases/design_model_preview.svg'))
+    }
+  })
+
   it('shows the generated surface preview in the message when the raster import did not produce a QA preview', () => {
     const root = mkdtempSync(join(tmpdir(), 'tm-chat-raster-surface-'))
     mkdirSync(join(root, 'scripts', 'su_phases'), { recursive: true })
@@ -866,5 +835,35 @@ describe('buildTaskAssistantContentBlocks', () => {
       expect(image.path).toBe(join(root, 'scripts/su_phases/surface_preview.svg'))
       expect(image.mimeType).toBe('image/svg+xml')
     }
+  })
+
+  it('shows the QA preview and the model capture when the run builds from an earlier import', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-chat-model-only-'))
+    mkdirSync(join(root, 'scripts', 'su_phases'), { recursive: true })
+    writeFileSync(join(root, 'scripts/su_phases/design_model_preview.svg'), '<svg>QA PASSED</svg>')
+    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
+    const step = (id: string, toolName: string, text: string): AgentTask['history'][number] => ({
+      id,
+      kind: 'tool',
+      title: toolName,
+      status: 'completed',
+      retryCount: 0,
+      input: { toolName, argsJson: '{}' },
+      output: { text },
+    })
+
+    const task: AgentTask = {
+      ...baseTask(),
+      status: 'completed',
+      history: [
+        step('exec-1', 'mcp__sketchup-mcp-server__execute_project_model', '{"status":"success"}'),
+        step('cap-1', 'mcp__sketchup-mcp-server__capture_design', '{"status":"ok"}'),
+      ],
+    }
+
+    const images = buildTaskAssistantContentBlocks(task).filter((block) => block.type === 'image')
+    expect(images.map((block) => (block.type === 'image' ? block.path : ''))).toEqual([
+      join(root, 'scripts/su_phases/design_model_preview.svg'),
+    ])
   })
 })

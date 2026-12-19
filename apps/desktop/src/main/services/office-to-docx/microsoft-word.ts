@@ -4,7 +4,7 @@ import { pathExists, runCommand, whichBinary } from './command'
 import { OfficeToDocxError } from './types'
 
 /** wdFormatXMLDocument — Word 2007+ docx */
-export const WORD_DOCX_FILE_FORMAT = 12
+const WORD_DOCX_FILE_FORMAT = 12
 
 export async function findMicrosoftWordMac(): Promise<boolean> {
   if (platform() !== 'darwin') return false

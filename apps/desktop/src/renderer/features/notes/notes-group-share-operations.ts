@@ -13,7 +13,7 @@ import {
 } from './notes-storage'
 import { blocksToMarkdown, markdownToBlocks } from './notes-blocks'
 
-export function ensureGroupNotebook(
+function ensureGroupNotebook(
   notebooks: NotebookItem[],
   groupNotebookId: string,
   groupNotebookName: string,

@@ -11,9 +11,8 @@ export function slugifyMcpId(value: string): string {
 }
 
 export const MCP_MANIFEST_FILENAME = 'mcp.manifest.json'
-export { COMMUNITY_CHECKSUMS_FILENAME } from './community-package-import.util'
 
-export function listMcpPackageFiles(packageRoot: string): string[] {
+function listMcpPackageFiles(packageRoot: string): string[] {
   return listRelativeFiles(packageRoot).filter((file) => file !== COMMUNITY_CHECKSUMS_FILENAME)
 }
 

@@ -13,7 +13,7 @@ import {
 import type { Props } from './pm-gantt-task-grid-utils'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export interface ProjectGanttResourceCellPickerPopupProps {
+interface ProjectGanttResourceCellPickerPopupProps {
   gridProps: Props
   state: GanttTaskGridState
 }

@@ -23,7 +23,7 @@ export function formatAgentSessionPermissionLabel(
 
 const PLACEHOLDER_SESSION_TITLES = new Set(['未命名话题', '共享话题', DEFAULT_SESSION_TITLE])
 
-export function resolveSharedSessionTitle(
+function resolveSharedSessionTitle(
   resource: P2pSharedResource,
   sessionId: string,
   fallback = '未命名话题',
@@ -148,7 +148,7 @@ export function isGroupProxySession(session: Session | null | undefined): boolea
   return Boolean(session?.metadata?.p2pGroupAgent)
 }
 
-export function readGroupProxyFromSession(
+function readGroupProxyFromSession(
   session: Session | null | undefined,
 ): P2pGroupAgentProxy | undefined {
   const meta = session?.metadata?.p2pGroupAgent

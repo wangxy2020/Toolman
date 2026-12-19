@@ -14,12 +14,6 @@ import {
   knowledgeOpenUrl,
 } from './openKnowledgeDocument-utils'
 
-export {
-  knowledgeFileMime,
-  knowledgeFileUnavailableMessage,
-  knowledgeOpenUrl,
-} from './openKnowledgeDocument-utils'
-
 function findSnapshotFile(
   snapshot: KnowledgeSnapshot,
   documentId: string,

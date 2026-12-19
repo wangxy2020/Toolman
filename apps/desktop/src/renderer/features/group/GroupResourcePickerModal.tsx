@@ -3,8 +3,6 @@ import { GroupResourcePickerModalList } from './GroupResourcePickerModalList'
 import type { GroupResourcePickerModalProps } from './useGroupResourcePickerModal'
 import { useGroupResourcePickerModal } from './useGroupResourcePickerModal'
 
-export type { GroupResourcePickerModalProps } from './useGroupResourcePickerModal'
-
 export function GroupResourcePickerModal({
   title,
   hint,

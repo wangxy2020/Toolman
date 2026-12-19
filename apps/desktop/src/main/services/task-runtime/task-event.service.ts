@@ -18,9 +18,9 @@ import { clearTaskEventLog, getTaskEventLogPath } from './task-event-log'
 import { getDefaultTaskRuntimeDir } from './paths'
 import { getAgentTask, repairTaskWorkspaceRecord } from './store'
 import { unbindTaskFromSession } from './session-bind'
-export { subscribeTaskEvents, publishTaskEvent }
+export { subscribeTaskEvents }
 
-export function emitTaskEvent(
+function emitTaskEvent(
   task: Pick<AgentTask, 'id' | 'workspaceId' | 'sessionId' | 'workspaceRoot'>,
   event: TaskEvent,
 ): void {

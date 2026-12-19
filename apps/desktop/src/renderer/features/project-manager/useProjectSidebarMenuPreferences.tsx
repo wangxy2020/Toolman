@@ -17,7 +17,7 @@ import {
   writeProjectSidebarMenuPreferences,
 } from './projectSidebarMenuConfig'
 
-export interface ProjectSidebarMenuPreferencesValue {
+interface ProjectSidebarMenuPreferencesValue {
   preferences: ProjectSidebarMenuPreferences
   visibleMenuKeys: ConfigurableSidebarMenuKey[]
   setMenuVisible: (key: ConfigurableSidebarMenuKey, visible: boolean) => void

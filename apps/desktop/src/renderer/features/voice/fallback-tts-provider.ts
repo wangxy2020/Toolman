@@ -1,7 +1,7 @@
 import type { TtsProvider } from './tts-types'
 import { WebSpeechTtsProvider } from './web-speech-tts-provider'
 
-export type FallbackSpeakResult = {
+type FallbackSpeakResult = {
   engine: string
   fellBack: boolean
   error?: string

@@ -6,7 +6,7 @@ import { GANTT_ROW_HEIGHT } from './pm-gantt-utils'
 
 export type BaselineCompareMode = 'none' | 'gantt' | 'progressLine'
 
-export type ProgressLineStub = {
+type ProgressLineStub = {
   itemId: string
   /** Center Y of the row within the chart body (px). */
   y: number

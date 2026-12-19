@@ -91,7 +91,7 @@ export function protectOwnerSourceKnowledgeBase(
   }
 }
 
-export function isP2pSyncedKnowledgePath(absolutePath: string): boolean {
+function isP2pSyncedKnowledgePath(absolutePath: string): boolean {
   return absolutePath.includes(`${sep}p2p-sync${sep}`)
 }
 

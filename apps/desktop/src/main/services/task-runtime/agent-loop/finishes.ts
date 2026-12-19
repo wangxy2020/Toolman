@@ -1,12 +1,12 @@
 /** Finish records and scene classification for the material stage. */
 
-export interface FinishSpec {
+interface FinishSpec {
   name: string
   material_id: string
   color: string
 }
 
-export interface FinishRecord {
+interface FinishRecord {
   walls?: FinishSpec
   floors?: FinishSpec
   ceilings?: FinishSpec

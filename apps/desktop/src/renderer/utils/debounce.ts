@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 
-export function debounce<T extends (...args: unknown[]) => void>(
+function debounce<T extends (...args: unknown[]) => void>(
   fn: T,
   delayMs: number,
 ): (...args: Parameters<T>) => void {

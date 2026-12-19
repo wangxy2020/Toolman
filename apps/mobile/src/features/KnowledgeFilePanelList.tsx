@@ -5,7 +5,7 @@ import { IconCheck, IconFile, IconGlobe, IconRefresh, IconTrash } from './Knowle
 import { styles } from './KnowledgeFilePanelStyles'
 import { knowledgeFileIconTone } from './useKnowledgeFilePanel'
 
-export type KnowledgeFilePanelListProps = {
+type KnowledgeFilePanelListProps = {
   documents: KnowledgeFileItem[]
   isUrlMode: boolean
   selectedIds: Set<string>

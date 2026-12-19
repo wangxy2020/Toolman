@@ -4,7 +4,7 @@ import {
   type PmResourceTaskPlanSuggestion,
 } from '@toolman/shared'
 
-export function storageKey(workspaceId: string): string {
+function storageKey(workspaceId: string): string {
   return `tm-pm-resource-plan-applied:${workspaceId}`
 }
 

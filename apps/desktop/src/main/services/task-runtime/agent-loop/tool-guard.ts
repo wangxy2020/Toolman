@@ -1,27 +1,11 @@
 import { existsSync, statSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 
-import { isBranchOnlyEditMetadata, type AgentTask } from '@toolman/shared'
+import type { AgentTask } from '@toolman/shared'
 
-import {
-  looksLikeExplicitModelConfirm,
-  looksLikeSketchUpContinueExecuteGoal,
-  looksLikeSketchUpFloorplanModelGoal,
-  looksLikeSketchUpFloorplanParseGoal,
-  sketchUpUserIntentText,
-} from '../planner/plan-repair-goals'
 import { requestedFloorplanSourceForTask } from '../planner/plan-repair-sketchup'
-import {
-  normalizePlannerToolArgs,
-  SKETCHUP_BRANCH_FORBIDDEN_TOOLS,
-} from '../planner/planner-tool-utils'
+import { normalizePlannerToolArgs } from '../planner/planner-tool-utils'
 import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
-
-export const PRE_CONFIRM_BLOCKED_TOOLS = new Set([
-  'execute_project_model',
-  'build_and_execute_rectangular_space',
-  'create_rectangular_room',
-])
 
 const IMPORT_ID_TOOLS = new Set([
   'review_import_stages',
@@ -51,18 +35,7 @@ export function shortToolName(toolName: string): string {
   return (toolName.includes('__') ? (toolName.split('__').pop() ?? toolName) : toolName).toLowerCase()
 }
 
-export function taskConfirmsFloorplanModel(task: Pick<AgentTask, 'goal' | 'title' | 'metadata'>): boolean {
-  if (task.metadata?.floorplanConfirmed === true) return true
-  const text = sketchUpUserIntentText(`${task.title ?? ''}\n${task.goal ?? ''}`)
-  if (looksLikeSketchUpFloorplanModelGoal(text)) return true
-  return (
-    looksLikeExplicitModelConfirm(text) ||
-    looksLikeSketchUpContinueExecuteGoal(text) ||
-    /确认.*(落模|建模)|继续落模|开始落模|执行落模/i.test(text)
-  )
-}
-
-export interface ToolGuardDecision {
+interface ToolGuardDecision {
   allowed: boolean
   reason?: string
   argsJson: string
@@ -83,29 +56,6 @@ export function guardSketchUpToolCall(
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed as Record<string, unknown>
   } catch {
     return { allowed: false, reason: `参数不是合法 JSON：${argsJson.slice(0, 200)}`, argsJson }
-  }
-
-  if (
-    isSketchUp &&
-    isBranchOnlyEditMetadata(task.metadata) &&
-    (SKETCHUP_BRANCH_FORBIDDEN_TOOLS as readonly string[]).includes(short)
-  ) {
-    return {
-      allowed: false,
-      reason: `分支编辑任务不能调用 ${short}；只做局部修改（移动、旋转、改名、图层、删除、分组等）。`,
-      argsJson,
-    }
-  }
-
-  const goalText = sketchUpUserIntentText(`${task.title ?? ''}\n${task.goal ?? ''}`)
-  const parseInvolved =
-    looksLikeSketchUpFloorplanParseGoal(goalText) || task.metadata?.floorplanParseStage === true
-  if (isSketchUp && parseInvolved && !taskConfirmsFloorplanModel(task) && PRE_CONFIRM_BLOCKED_TOOLS.has(short)) {
-    return {
-      allowed: false,
-      reason: `${short} 会整屋落模。用户确认识别报告之前不要调用。解析和修补由你决定用脚本，或建墙、门窗、家具工具。`,
-      argsJson,
-    }
   }
 
   let workingDirectory = '.'

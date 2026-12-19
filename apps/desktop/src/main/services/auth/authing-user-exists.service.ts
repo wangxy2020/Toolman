@@ -47,7 +47,7 @@ async function checkAuthingUserExistsViaManagement(account: ParsedCnAuthAccount)
   return null
 }
 
-export async function checkAuthingUserExists(account: ParsedCnAuthAccount): Promise<boolean> {
+async function checkAuthingUserExists(account: ParsedCnAuthAccount): Promise<boolean> {
   const authResult = await checkAuthingUserExistsViaAuthClient(account)
   if (authResult === true) {
     return true

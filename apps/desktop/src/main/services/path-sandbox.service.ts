@@ -15,7 +15,7 @@ export class PathSandboxError extends Error {
   }
 }
 
-export function collectAllowedPathRoots(): string[] {
+function collectAllowedPathRoots(): string[] {
   // App-managed destinations and workspace folders. User pick/drop/open uses
   // assertUserAccessiblePath instead — those must not be limited to the work folder.
   const roots = new Set<string>([
@@ -118,10 +118,6 @@ export function assertPathWithinAllowedRoots(inputPath: string): string {
   rejectOutsideMessage(inputPath)
 }
 
-export function assertPathsWithinAllowedRoots(paths: readonly string[]): string[] {
-  return paths.map((path) => assertPathWithinAllowedRoots(path))
-}
-
 /**
  * User-initiated pick / drop / open. Allows files anywhere the OS user can read,
  * except sensitive system directories. LLM disk tools stay on the workspace folder.
@@ -134,6 +130,3 @@ export function assertUserAccessiblePath(inputPath: string): string {
   return target
 }
 
-export function assertUserAccessiblePaths(paths: readonly string[]): string[] {
-  return paths.map((path) => assertUserAccessiblePath(path))
-}

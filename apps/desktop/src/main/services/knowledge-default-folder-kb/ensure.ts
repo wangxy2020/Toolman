@@ -67,7 +67,7 @@ function resolveDefaultFolderKnowledgeBase(
   return existing
 }
 
-export function cleanupErroneousKnowledgeDiskPaths(): number {
+function cleanupErroneousKnowledgeDiskPaths(): number {
   let cleaned = 0
   for (const workspace of listWorkspaces()) {
     const roots: Array<{ root: string | null; kind: keyof typeof DEFAULT_FOLDER_KB_NAMES }> = [

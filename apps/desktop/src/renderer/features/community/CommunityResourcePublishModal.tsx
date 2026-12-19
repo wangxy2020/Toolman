@@ -11,8 +11,6 @@ import {
 } from './community-resource-publish-types'
 import { useCommunityResourcePublishModal } from './useCommunityResourcePublishModal'
 
-export type { CommunityResourcePublishModalProps } from './community-resource-publish-types'
-
 export function CommunityResourcePublishModal(props: CommunityResourcePublishModalProps) {
   const form = useCommunityResourcePublishModal(props)
   const {

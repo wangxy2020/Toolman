@@ -4,8 +4,8 @@ import type { P2pConnectionInfo, P2pSequencingMode } from '@toolman/shared'
 import { getDatabase } from '../../bootstrap/database'
 import { getP2pDeviceInfo } from './p2p-device-identity.service'
 
-export const LAMPORT_PAYLOAD_KEY = '_lamport'
-export const SEQUENCING_PAYLOAD_KEY = '_sequencing'
+const LAMPORT_PAYLOAD_KEY = '_lamport'
+const SEQUENCING_PAYLOAD_KEY = '_sequencing'
 export const MAX_SEQ_CONFLICT_RETRIES = 3
 
 const lamportClocks = new Map<string, number>()

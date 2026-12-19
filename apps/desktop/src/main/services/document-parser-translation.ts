@@ -35,7 +35,7 @@ export function htmlToPlainText(raw: string): string {
     .trim()
 }
 
-export function odlPageBodyDisplayable(text: string, markdown: string): boolean {
+function odlPageBodyDisplayable(text: string, markdown: string): boolean {
   const plain = text.trim() || htmlToPlainText(markdown).trim()
   const body = plain || markdown.trim()
   if (!body || isPdfPageMarkerOnly(body)) return false

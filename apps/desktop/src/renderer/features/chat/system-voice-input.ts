@@ -1,6 +1,6 @@
-export type DesktopPlatform = 'darwin' | 'win32' | 'linux'
+type DesktopPlatform = 'darwin' | 'win32' | 'linux'
 
-export function detectDesktopPlatform(): DesktopPlatform {
+function detectDesktopPlatform(): DesktopPlatform {
   if (document.documentElement.classList.contains('platform-darwin')) return 'darwin'
   if (document.documentElement.classList.contains('platform-win32')) return 'win32'
   if (document.documentElement.classList.contains('platform-linux')) return 'linux'

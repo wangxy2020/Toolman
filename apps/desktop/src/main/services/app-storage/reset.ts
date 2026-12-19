@@ -8,7 +8,7 @@ import { assertUserAccessiblePath } from '../path-sandbox.service'
 import { assertPathSafeToOpenInShell } from '../shell-open-guard'
 
 /** Sidecar dirs removed by「重置数据」（minimal reset） */
-export const RESET_DATA_TARGET_DIRS = ['cache', 'GPUCache', 'Code Cache', 'logs', 'agent-memory', 'agent-tasks'] as const
+const RESET_DATA_TARGET_DIRS = ['cache', 'GPUCache', 'Code Cache', 'logs', 'agent-memory', 'agent-tasks'] as const
 
 function ensureKnowledgeDir(): string {
   const dir = join(app.getPath('userData'), 'knowledge')

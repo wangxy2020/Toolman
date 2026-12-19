@@ -1,5 +1,5 @@
-export const LIBP2P_RESTART_MIN_DELAY_MS = 1_000
-export const LIBP2P_RESTART_MAX_DELAY_MS = 60_000
+const LIBP2P_RESTART_MIN_DELAY_MS = 1_000
+const LIBP2P_RESTART_MAX_DELAY_MS = 60_000
 export const LIBP2P_MAX_RESTART_ATTEMPTS = 20
 
 export function nextLibp2pRestartDelayMs(attempt: number): number {

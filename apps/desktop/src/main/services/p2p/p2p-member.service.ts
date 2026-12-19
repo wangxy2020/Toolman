@@ -21,39 +21,24 @@ import {
 } from './p2p-member-shared-repos'
 import { publishP2pGroupSyncChange } from '../group-mobile-sync'
 
-export { ensureOwnerMemberRecord } from './p2p-member-shared-repos'
 import { recordMemberDepartureEvent } from './p2p-member-departure.service'
 import { fireAndForget } from '../../lib/fire-and-forget'
-import { P2pMemberLimitError } from './p2p-member-join/errors'
 import { flushPendingJoinNotification } from './p2p-member-join/join-notify'
 import { joinP2pWorkspace } from './p2p-member-join/join-workspace'
-import {
-  activateMemberAfterOwnerTrust,
-  applyRemoteMemberJoin,
-} from './p2p-member-join/remote-join'
 import {
   ensureMemberConnectsToOwner,
   reconcileOwnerWorkspaceMembers,
   runMemberOwnerConnectTick,
   runOwnerPeerReconcileTick,
 } from './p2p-member-reconcile-owner'
-import {
-  handleMemberSyncRequest,
-  handleMemberSyncResponse,
-} from './p2p-member-reconcile-sync'
 
 export { P2pMemberVipRequiredError } from './p2p-workspace-vip-pool.service'
 export {
-  activateMemberAfterOwnerTrust,
-  applyRemoteMemberJoin,
   flushPendingJoinNotification,
   joinP2pWorkspace,
-  P2pMemberLimitError,
 }
 export {
   ensureMemberConnectsToOwner,
-  handleMemberSyncRequest,
-  handleMemberSyncResponse,
   reconcileOwnerWorkspaceMembers,
   runOwnerPeerReconcileTick,
   runMemberOwnerConnectTick,
@@ -98,7 +83,7 @@ function assertCanManageMembers(
   return assertCanManageMembersGuard(workspaceId, targetMemberId)
 }
 
-export function listP2pMembers(workspaceId: string): P2pMember[] {
+function listP2pMembers(workspaceId: string): P2pMember[] {
   assertWorkspaceMembershipAccess(workspaceId)
   ensureOwnerMemberRecord(workspaceId)
   ensureLocalMemberDisplayNameForWorkspace(workspaceId)

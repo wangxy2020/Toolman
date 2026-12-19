@@ -15,15 +15,15 @@ export const COST_METERING_COLUMNS = [
   'cumulativePercent',
 ] as const
 
-export type CostMeteringColumn = (typeof COST_METERING_COLUMNS)[number]
+type CostMeteringColumn = (typeof COST_METERING_COLUMNS)[number]
 
-export const COST_METERING_QTY_COLUMNS = [
+const COST_METERING_QTY_COLUMNS = [
   'periodQuantity',
   'priorQuantity',
   'cumulativeQuantity',
 ] as const satisfies readonly CostMeteringColumn[]
 
-export function isCostMeteringQtyColumn(column: CostMeteringColumn): boolean {
+function isCostMeteringQtyColumn(column: CostMeteringColumn): boolean {
   return (COST_METERING_QTY_COLUMNS as readonly string[]).includes(column)
 }
 
@@ -33,7 +33,7 @@ export function costMeteringColClass(column: CostMeteringColumn): string {
     : 'tm-pm-resource-table-col-metering tm-pm-resource-table-col-metering-amount'
 }
 
-export type CostMeteringProgress = {
+type CostMeteringProgress = {
   periodQuantity: number | null
   priorQuantity: number
   cumulativeQuantity: number

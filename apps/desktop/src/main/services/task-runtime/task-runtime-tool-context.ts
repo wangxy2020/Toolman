@@ -8,7 +8,7 @@ import { resolveToolDefinitions } from '../tool-registry/resolve'
 import { logStructured } from '../structured-log.service'
 import { resolveTaskToolWorkingDirectory } from './task-workspace.service'
 
-export interface TaskToolRuntimeContext {
+interface TaskToolRuntimeContext {
   mcpServerIds: string[]
   toolNames: string[]
   skillsHint: string | null
@@ -81,7 +81,7 @@ export function getCachedPlannerToolNames(
   return cached.names
 }
 
-export function taskHasPlannerTool(
+function taskHasPlannerTool(
   task: Pick<AgentTask, 'id' | 'assistantId' | 'workspaceId' | 'workspaceRoot'>,
   toolName: string,
 ): boolean {

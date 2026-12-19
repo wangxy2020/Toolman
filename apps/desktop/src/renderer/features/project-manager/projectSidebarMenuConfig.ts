@@ -20,7 +20,7 @@ export type ProjectSidebarMenuTab = ConfigurableSidebarMenuKey | 'customize_menu
 export const PROJECT_SIDEBAR_CUSTOM_TAB: ProjectSidebarMenuTab = 'customize_menu'
 
 /** Vertical domain menus are available; users can still hide them via customize. */
-export const PLACEHOLDER_SIDEBAR_MENU_KEYS: ConfigurableSidebarMenuKey[] = []
+const PLACEHOLDER_SIDEBAR_MENU_KEYS: ConfigurableSidebarMenuKey[] = []
 
 export const SIDEBAR_MENU_I18N_KEY: Record<ConfigurableSidebarMenuKey, string> = {
   all_projects: 'projectManagerPage.sidebar.allProjects',

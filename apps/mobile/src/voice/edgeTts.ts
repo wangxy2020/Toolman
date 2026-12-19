@@ -1,7 +1,7 @@
 import { DEFAULT_EDGE_TTS_VOICE } from '@toolman/shared'
 import { ControllableAudioPlayback } from './audioPlayback'
 
-export type EdgeTtsSpeakOptions = {
+type EdgeTtsSpeakOptions = {
   voice?: string
   rate?: string
 }

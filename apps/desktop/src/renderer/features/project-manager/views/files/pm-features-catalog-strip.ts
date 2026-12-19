@@ -46,7 +46,7 @@ export function stripScheduleFeatureRows(
  * Remove price-list / 资金 cost types from persisted catalogs.
  * Those rows are live-derived from Gantt cost assignments.
  */
-export function stripLiveCostFeatureRows(
+function stripLiveCostFeatureRows(
   rows: readonly PmFeatureRow[],
 ): { rows: PmFeatureRow[]; changed: boolean } {
   const next = rows.filter((row) => !isPmFeatureCostPrimaryType(row.type))
@@ -57,7 +57,7 @@ export function stripLiveCostFeatureRows(
 }
 
 /** Live 采购 rows synced from Gantt materials (id prefix `gantt-procurement:`). */
-export function isLiveProcurementFeatureRow(
+function isLiveProcurementFeatureRow(
   row: Pick<PmFeatureRow, 'id' | 'type'>,
 ): boolean {
   return row.type === 'procurement' && row.id.startsWith('gantt-procurement:')
@@ -71,7 +71,7 @@ export function isLiveNodeFeatureRow(row: Pick<PmFeatureRow, 'id' | 'type'>): bo
 /**
  * Remove Gantt-synced 采购 material rows from persisted catalogs.
  */
-export function stripLiveProcurementFeatureRows(
+function stripLiveProcurementFeatureRows(
   rows: readonly PmFeatureRow[],
 ): { rows: PmFeatureRow[]; changed: boolean } {
   const next = rows.filter((row) => !isLiveProcurementFeatureRow(row))
@@ -82,7 +82,7 @@ export function stripLiveProcurementFeatureRows(
 }
 
 /** Remove Gantt-synced 节点 rows from persisted catalogs. */
-export function stripLiveNodeFeatureRows(
+function stripLiveNodeFeatureRows(
   rows: readonly PmFeatureRow[],
 ): { rows: PmFeatureRow[]; changed: boolean } {
   const next = rows.filter(

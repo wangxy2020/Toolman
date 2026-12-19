@@ -30,12 +30,12 @@ export function parseJsonBody(raw: string): { ok: true; value: unknown } | { ok:
   }
 }
 
-export function requestOrigin(req?: IncomingMessage): string | null {
+function requestOrigin(req?: IncomingMessage): string | null {
   const origin = req?.headers.origin
   return typeof origin === 'string' && origin.trim() ? origin.trim() : null
 }
 
-export function allowCorsOrigin(origin: string | null, req?: IncomingMessage): string | null {
+function allowCorsOrigin(origin: string | null, req?: IncomingMessage): string | null {
   if (!origin) return null
   try {
     const host = new URL(origin).hostname
@@ -140,7 +140,7 @@ export function readPresentedCommunityUserId(req: IncomingMessage): string {
   return typeof raw === 'string' ? raw.trim() : ''
 }
 
-export function readPresentedToken(req: IncomingMessage): string {
+function readPresentedToken(req: IncomingMessage): string {
   const named = req.headers[SYNC_HUB_TOKEN_HEADER.toLowerCase()]
   if (typeof named === 'string' && named.trim()) return named.trim()
   const auth = req.headers.authorization
@@ -163,7 +163,7 @@ export function tokensMatch(presented: string, expected: string): boolean {
   return timingSafeEqual(left, right)
 }
 
-export function isLoopbackRemoteAddress(req: IncomingMessage): boolean {
+function isLoopbackRemoteAddress(req: IncomingMessage): boolean {
   const addr = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
   return addr === '127.0.0.1' || addr === '::1'
 }

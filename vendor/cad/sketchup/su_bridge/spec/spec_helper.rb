@@ -8,6 +8,7 @@ require "tmpdir"
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 
 module Sketchup
+  class Model; end
   class ModelObserver; end
   class Face; end
   class Edge; end

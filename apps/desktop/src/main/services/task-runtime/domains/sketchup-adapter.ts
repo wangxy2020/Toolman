@@ -2,14 +2,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { AgentTask, TaskPlan, TaskStepRecord } from '@toolman/shared'
-import { buildSketchUpLongTaskGoal, parseToolArgsJsonLenient, resolveTaskStepLane } from '@toolman/shared'
+import { parseToolArgsJsonLenient } from '@toolman/shared'
 
-import {
-  looksLikeParsedFurniturePlacementGoal,
-  looksLikeSketchUpContinueExecuteGoal,
-  looksLikeSketchUpFloorplanModelGoal,
-  looksLikeSketchUpGoal,
-} from '../planner/plan-repair-goals.js'
 import {
   dedupeSketchUpHistory,
   demoteIneffectiveSketchUpCompletedSteps,
@@ -38,9 +32,11 @@ function stepOutputText(step: TaskStepRecord): string {
 
 function digestHistory(task: AgentTask): TaskStepRecord[] {
   const history = dedupeSketchUpHistory(task.history)
-  if (task.metadata?.branchOnlyEdit !== true) return history
-  const branch = history.filter((step) => resolveTaskStepLane(step) === 'branch')
-  return branch.length > 0 ? branch : history
+  const turnStart = Number(task.metadata?.turnHistoryStart ?? 0)
+  // Earlier turns were already reported; this reply covers the current turn.
+  const turnIds = new Set(task.history.slice(turnStart).map((step) => step.id))
+  const current = turnStart > 0 ? history.filter((step) => turnIds.has(step.id)) : history
+  return current.length > 0 ? current : history
 }
 
 function formatSketchUpDigest(task: AgentTask): string {
@@ -579,7 +575,7 @@ function formatDesignModelConfirmDigest(
       `拓扑校验：${topology?.status == null ? '未记录' : String(topology.status)}（闭合空间 ${topology?.face_count ?? '未知'}）`,
     )
     lines.push(
-      `几何 QA：${geometryQa?.status == null ? '未记录' : String(geometryQa.status)}（阻断项 ${geometryQa?.blocker_count ?? '未知'}）`,
+      `解析数据几何 QA：${geometryQa?.status == null ? '未记录' : String(geometryQa.status)}（阻断项 ${geometryQa?.blocker_count ?? '未知'}；只检查 design_model，不代表 SketchUp 已有模型）`,
     )
     const blockers = [
       ...(Array.isArray(topology?.blockers) ? topology.blockers : []),
@@ -889,16 +885,6 @@ function formatSketchUpBody(task: AgentTask): string {
     )
 
   const parts: string[] = []
-  const goal = task.goal || ''
-  const furniturePlacement =
-    looksLikeParsedFurniturePlacementGoal(goal) ||
-    looksLikeParsedFurniturePlacementGoal(task.title || '')
-  const continueModel =
-    !furniturePlacement &&
-    (looksLikeSketchUpFloorplanModelGoal(goal) ||
-      looksLikeSketchUpFloorplanModelGoal(task.title || '') ||
-      looksLikeSketchUpContinueExecuteGoal(goal) ||
-      looksLikeSketchUpContinueExecuteGoal(task.title || ''))
   const ranExecuteOrScene = unique.some(
     (step) =>
       step.status === 'completed' &&
@@ -913,16 +899,17 @@ function formatSketchUpBody(task: AgentTask): string {
   const wallOverlayPreviewPath = failedImportStep
     ? null
     : readModelPreviewPath(task, Boolean(importStep))
-  // Continue/modeling must not dump the same report and ask again.
+  // The model chose to stop for the user's confirmation of the parse.
   const askParseConfirm =
-    task.status === 'completed' && Boolean(reportMd || parseBash) && !continueModel && !ranExecuteOrScene
+    task.status === 'completed' &&
+    task.metadata?.awaitingFloorplanConfirm === true &&
+    Boolean(reportMd || parseBash) &&
+    !ranExecuteOrScene
   if (failedParseBash) {
     parts.push('本次图纸解析命令失败，未生成可确认的解析结果；不会展示工作区中的旧解析报告。')
   }
   if (askParseConfirm && (reportMd || parseBash)) {
     parts.push(formatCompactParseConfirm(task, reportMd))
-  } else if (workspaceReportMd && continueModel && !ranExecuteOrScene) {
-    parts.push('已采用既有识别报告（不再重新确认），继续落模。')
   }
 
   const importOutputStep = importStep ?? failedImportStep
@@ -990,12 +977,11 @@ function formatSketchUpBody(task: AgentTask): string {
     parts.push('识别预览已附在消息下方。')
   }
 
-  if (continueModel && !executeStep) {
-    parts.push('本次没有执行 execute_project_model，SketchUp 中尚未写入墙体。')
-  }
   if (executeStep) {
     const text = stepOutputText(executeStep)
     if (text) parts.push(`### 落模执行\n${formatExecuteProjectDigestText(text)}`)
+  } else if (designModel && !askParseConfirm && (task.status === 'completed' || task.status === 'failed')) {
+    parts.push('### SketchUp 场景\n本次没有调用落模工具，SketchUp 里没有写入模型。')
   }
   if (scene) {
     const text = stepOutputText(scene)
@@ -1010,13 +996,10 @@ function formatSketchUpBody(task: AgentTask): string {
 
 export const sketchUpDomainAdapter: LongTaskDomainAdapter = {
   id: 'sketchup',
-  match(goal: string) {
-    return looksLikeSketchUpGoal(goal)
+  match(_goal: string, ctx) {
+    return ctx?.hasSketchUpMcp === true
   },
-  buildGoal(userText, prior) {
-    return buildSketchUpLongTaskGoal(userText, prior)
-  },
-  reuseSessionTask: false,
+  reuseSessionTask: true,
   repairPlan(plan: TaskPlan, _task: AgentTask): TaskPlan {
     // SketchUp chat/resume runs in agent-loop; do not rewrite plans here.
     // Legacy builders remain in plan-repair-sketchup.ts for tests / recipes only.

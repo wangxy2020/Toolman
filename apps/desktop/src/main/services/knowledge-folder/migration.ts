@@ -27,7 +27,7 @@ import {
 import { getWorkspace, listWorkspaces, updateWorkspace } from '../workspace.service'
 import { readWorkspaceSettingString, resolveStoredFolderPath, WORKSPACE_FOLDER_SETTINGS, type WorkspaceFolderSettingKey } from './types'
 
-export function replaceFolderPathPrefix(path: string, oldPrefix: string, newPrefix: string): string | null {
+function replaceFolderPathPrefix(path: string, oldPrefix: string, newPrefix: string): string | null {
   const normalizedPath = normalizeFolderPath(path)
   const normalizedOld = normalizeFolderPath(oldPrefix)
   const normalizedNew = normalizeFolderPath(newPrefix)
@@ -65,7 +65,7 @@ function rewriteKnowledgeWatchConfigPaths(
   }
 }
 
-export function migrateKnowledgePathReferences(
+function migrateKnowledgePathReferences(
   workspaceId: string,
   oldPrefix: string,
   newPrefix: string,
@@ -130,7 +130,7 @@ export function migrateKnowledgePathReferences(
   }
 }
 
-export function moveFolderIfNeeded(oldPath: string, newPath: string): void {
+function moveFolderIfNeeded(oldPath: string, newPath: string): void {
   if (normalizeFolderPath(oldPath) === normalizeFolderPath(newPath)) return
   if (
     isNonMigratableFolderPath(oldPath) ||
@@ -254,15 +254,3 @@ export function migrateToolmanUserFolderPaths(): number {
   return migrated
 }
 
-/**
- * Account switches do not move ToolmanData trees.
- * Each login keeps the folder it already has; a new login gets an empty layout.
- */
-export function migrateToolmanUserFolderBetweenSlugs(
-  previousSlug: string,
-  nextSlug: string,
-): number {
-  void previousSlug
-  void nextSlug
-  return 0
-}

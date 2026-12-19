@@ -15,7 +15,7 @@ export function readStepOutputText(output: unknown): string {
   return typeof text === 'string' ? text : ''
 }
 
-export function parseToolArgs(argsJson: string): Record<string, unknown> | null {
+function parseToolArgs(argsJson: string): Record<string, unknown> | null {
   return parseToolArgsJsonLenient(argsJson)
 }
 

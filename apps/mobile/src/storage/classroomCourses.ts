@@ -4,8 +4,6 @@ import type { MobileClassroomCourse } from '../sync/classroomSyncMerge'
 import { loadOwnedScoped, saveOwnedScoped } from './identityScope'
 import { ensureMobileGuideClassroomCourses } from '../features/guideClassroomEnsure'
 
-export type { MobileClassroomCourse }
-
 const KEY = 'toolman.mobile.classroomCourses.v1'
 const DISMISS_KEY = 'toolman.mobile.classroomGuideDismissed.v1'
 

@@ -3,7 +3,7 @@ export const TRANSLATION_AGENT_CONTEXT_MAX_CHARS = 48_000
 
 const CONTEXT_PREFIX = '<!-- translationAgentContextOnly -->\n'
 
-export type TranslationAskAgentDraftInput = {
+type TranslationAskAgentDraftInput = {
   title: string
   /** Full-document / contrast source (preferred for「去提问」). */
   sourceText: string

@@ -19,7 +19,7 @@ export function attachEditableContextMenus(): void {
   })
 }
 
-export function showEditableContextMenu(contents: WebContents, params: ContextMenuParams): void {
+function showEditableContextMenu(contents: WebContents, params: ContextMenuParams): void {
   if (contents.isDestroyed()) return
   if (!shouldAttachEditableContextMenu(contents.getURL())) return
 

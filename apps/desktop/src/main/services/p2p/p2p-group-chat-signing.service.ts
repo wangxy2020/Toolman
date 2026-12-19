@@ -22,7 +22,7 @@ function hashContentBlocks(message: P2pGroupChatMessage): string {
   return createHash('sha256').update(JSON.stringify(message.contentBlocks)).digest('hex')
 }
 
-export function buildGroupChatMessageSignPayloadForDevice(message: P2pGroupChatMessage): string {
+function buildGroupChatMessageSignPayloadForDevice(message: P2pGroupChatMessage): string {
   return buildGroupChatMessageSignPayload(message, hashContentBlocks(message))
 }
 

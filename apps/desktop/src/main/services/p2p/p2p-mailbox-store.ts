@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
 
-export type MailboxRecord = {
+type MailboxRecord = {
   workspaceId: string
   recipientDeviceId: string
   seq: number

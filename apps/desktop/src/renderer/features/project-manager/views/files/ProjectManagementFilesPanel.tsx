@@ -11,10 +11,8 @@ import {
   type ProjectManagementFilesPanelProps as BaseProps,
 } from './useProjectManagementFilesPanel'
 
-export type { ProjectManagementFilesPanelState } from './useProjectManagementFilesPanel'
-
 /** Imperative bridge so a parent menubar (e.g. 价格表 · 计量) can drive row edits. */
-export type ProjectManagementFilesPanelHandle = {
+type ProjectManagementFilesPanelHandle = {
   dispatchMenuAction: (action: FeaturesMenuAction) => void
   /** Persist dirty catalog before the parent unmounts this panel (leave 计量). */
   flushIfDirty: () => Promise<void>

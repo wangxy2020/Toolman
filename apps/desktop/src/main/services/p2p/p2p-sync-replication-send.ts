@@ -14,7 +14,6 @@ import {
 import { encodeReplicationMessage, workspaceEventToWire, type SnapshotWire } from './p2p-sync-protocol'
 import {
   cursorLastReceived,
-  cursorLastSent,
   getCursorRepo,
   getPeerCursor,
 } from './p2p-sync-state'
@@ -138,4 +137,3 @@ export async function requestMissingEventsFromPeer(
   })
 }
 
-export { cursorLastSent }

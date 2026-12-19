@@ -28,7 +28,7 @@ export type GanttResourceColumnBinding = {
 }
 
 /** Default: one column per primary type — 人力 / 辅材 / 材料 / 机械. */
-export const DEFAULT_RESOURCE_COLUMN_TYPES: readonly GanttResourceColumnType[] = [
+const DEFAULT_RESOURCE_COLUMN_TYPES: readonly GanttResourceColumnType[] = [
   'labor',
   'auxiliary',
   'material',

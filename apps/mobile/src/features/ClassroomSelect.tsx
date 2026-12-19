@@ -5,7 +5,7 @@ import { colors } from '../theme'
 
 const SELECT_STYLE_ID = 'toolman-mobile-classroom-select'
 
-export type ClassroomSelectOption = { id: string; label: string }
+type ClassroomSelectOption = { id: string; label: string }
 
 function ensureSelectStyles() {
   if (typeof document === 'undefined') return

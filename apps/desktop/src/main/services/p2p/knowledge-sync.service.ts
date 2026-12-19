@@ -1,5 +1,3 @@
-export { parseKnowledgeDocumentPermissionsFromPayload } from './p2p-knowledge-share-metadata'
-
 export {
   shareP2pKnowledge,
   removeP2pKnowledgeDocuments,

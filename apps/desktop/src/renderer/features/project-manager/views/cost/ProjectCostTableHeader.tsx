@@ -7,7 +7,7 @@ import { ProjectCostTableMeteringHeaderCells } from './ProjectCostTableMeteringC
 import type { CostLabelColumn } from './pm-cost-column-prefs'
 import type { ProjectCostTablePanelState } from './useProjectCostTablePanel'
 
-export interface ProjectCostTableHeaderProps {
+interface ProjectCostTableHeaderProps {
   state: ProjectCostTablePanelState
 }
 

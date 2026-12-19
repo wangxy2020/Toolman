@@ -3,22 +3,21 @@ import { readComposedDesignModel, writeSplitDesignModel } from './design-model-f
 import { dirname, join } from 'node:path'
 
 /** User-facing QA images stay in the existing preview folder. */
-export const QA_DIR = 'scripts/su_phases'
+const QA_DIR = 'scripts/su_phases'
 
 /** Parse, import, and confirmation working files stay out of the project folder. */
-export const WORK_DIR = '.toolman/su'
+const WORK_DIR = '.toolman/su'
 
 export const PARSE_REPORT_PATH = `${WORK_DIR}/floorplan_parse_report.md`
 export const PARSE_JSON_PATH = `${WORK_DIR}/floorplan_parse.json`
 export const PARSE_INTERPRETATION_PATH = `${WORK_DIR}/source_interpretation.json`
 export const VISION_GEOMETRY_PATH = `${WORK_DIR}/vision_geometry.json`
 export const CORRECTIONS_PATH = `${WORK_DIR}/interpretation_corrections.json`
-export const MODELING_CONFIRMATION_PATH = `${WORK_DIR}/modeling_confirmation.json`
+const MODELING_CONFIRMATION_PATH = `${WORK_DIR}/modeling_confirmation.json`
 export const IMPORTS_DIR = `${WORK_DIR}/imports`
 export const SURFACE_PREVIEW_PATH = `${QA_DIR}/surface_preview.svg`
 export const WALL_OVERLAY_PATH = `${QA_DIR}/floorplan_wall_overlay.png`
 export const DESIGN_PREVIEW_PATH = `${QA_DIR}/design_model_preview.svg`
-export const MODEL_CAPTURE_PATH = `${QA_DIR}/model_capture.png`
 
 const LEGACY_REPORT = `${QA_DIR}/floorplan_parse_report.md`
 const LEGACY_JSON = `${QA_DIR}/floorplan_parse.json`
@@ -35,7 +34,7 @@ function agreedRoomHeight(interpretation: Record<string, unknown>): number | nul
 }
 
 /** Copy the drawing's agreed room height onto walls that still have no height. */
-export function applyDrawingWallHeights(root: string): void {
+function applyDrawingWallHeights(root: string): void {
   if (!root) return
   const interpretationPath = join(root, resolveInterpretation(root))
   let interpretation: Record<string, unknown> = {}
@@ -115,10 +114,6 @@ export function interpretationCandidates(): string[] {
   return [PARSE_INTERPRETATION_PATH, LEGACY_INTERPRETATION, 'source_interpretation.json']
 }
 
-export function resolveParseReport(root: string): string {
-  return firstExisting(root, parseReportCandidates()) ?? PARSE_REPORT_PATH
-}
-
 export function resolveParseJson(root: string): string {
   return firstExisting(root, parseJsonCandidates()) ?? PARSE_JSON_PATH
 }
@@ -133,7 +128,6 @@ export function importConstraintRoots(root: string): string[] {
 
 /** Images/files the user may actually open after parse or modeling. */
 export const USER_FACING_QA_FILES = new Set([
-  'model_capture.png',
   'floorplan_wall_overlay.png',
   'design_model_preview.svg',
   'surface_preview.svg',

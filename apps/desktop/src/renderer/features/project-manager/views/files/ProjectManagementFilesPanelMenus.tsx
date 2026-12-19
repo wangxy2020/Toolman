@@ -12,7 +12,7 @@ import {
 import { COST_TOGGLE_COLUMNS } from '../cost/pm-cost-column-prefs'
 import type { ProjectManagementFilesPanelState } from './useProjectManagementFilesPanel'
 
-export interface ProjectManagementFilesPanelMenusProps {
+interface ProjectManagementFilesPanelMenusProps {
   state: ProjectManagementFilesPanelState
 }
 

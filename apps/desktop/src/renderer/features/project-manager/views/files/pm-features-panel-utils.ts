@@ -16,8 +16,6 @@ import {
 export {
   computeFundsTotals,
   computeResourceStatTotals,
-  type FeaturesFundsTotals,
-  type ResourceStatTotals,
 } from './pm-features-panel-totals'
 
 /** Convert a version-history snapshot back into live editable feature rows. */

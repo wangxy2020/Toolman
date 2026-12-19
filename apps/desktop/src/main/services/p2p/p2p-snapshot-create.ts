@@ -39,7 +39,7 @@ function ensureSnapshotDir(workspaceId: string): void {
   }
 }
 
-export function buildWorkspaceSnapshotState(
+function buildWorkspaceSnapshotState(
   workspaceId: string,
   snapshotSeq: number,
 ): WorkspaceSnapshotState {

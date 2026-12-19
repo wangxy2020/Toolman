@@ -4,7 +4,6 @@ import {
   isRecentAuthLogin,
   type AuthDeleteAccountInput,
   type AuthSession,
-  type AuthVerifyDeleteReauthInput,
 } from '@toolman/shared'
 
 import { AuthLoginError } from './auth-login.error.js'
@@ -73,4 +72,3 @@ function purgeExpiredReauthTokens(now: number): void {
   }
 }
 
-export type { AuthVerifyDeleteReauthInput }

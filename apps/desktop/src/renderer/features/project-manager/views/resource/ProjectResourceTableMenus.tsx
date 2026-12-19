@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { RESOURCE_TOGGLE_COLUMNS, type ResourceToggleColumn } from './pm-resource-column-prefs'
 import type { ProjectResourceTablePanelState } from './useProjectResourceTablePanel'
 
-export interface ProjectResourceTableMenusProps {
+interface ProjectResourceTableMenusProps {
   state: ProjectResourceTablePanelState
 }
 

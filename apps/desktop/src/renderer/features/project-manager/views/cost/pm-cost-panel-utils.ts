@@ -55,8 +55,8 @@ export function scrollLeftForThumbRatio(
   return travel <= 0 ? 0 : (clamped / travel) * maxScroll
 }
 
-export type PmCostPanelMenuPosition = { left: number; top: number }
-export type PmCostPanelViewportSize = { width: number; height: number }
+type PmCostPanelMenuPosition = { left: number; top: number }
+type PmCostPanelViewportSize = { width: number; height: number }
 
 /** Position for the column-visibility menu (opens near the cursor, flips to fit). */
 export function computeColumnMenuPosition(

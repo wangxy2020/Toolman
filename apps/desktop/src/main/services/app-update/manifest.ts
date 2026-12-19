@@ -14,7 +14,7 @@ export function getRemoteManifest(): AppUpdateManifest | null {
   return remoteManifest
 }
 
-export function cacheRemoteManifest(manifest: AppUpdateManifest): void {
+function cacheRemoteManifest(manifest: AppUpdateManifest): void {
   remoteManifest = manifest
   writeFileSync(
     updateManifestPath(),

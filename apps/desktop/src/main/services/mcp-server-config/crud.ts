@@ -22,7 +22,7 @@ export function getMcpServer(id: string): McpServerConfig | null {
   return getServers().find((server) => server.id === id) ?? null
 }
 
-export function isMcpServerEnabled(id: string): boolean {
+function isMcpServerEnabled(id: string): boolean {
   const server = getMcpServer(id)
   return server?.enabled ?? false
 }

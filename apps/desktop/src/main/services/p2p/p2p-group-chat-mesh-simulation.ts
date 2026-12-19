@@ -3,9 +3,9 @@ import {
   shouldRelayGroupChatAfterReceive,
 } from './p2p-group-chat-relay'
 
-export type GroupChatMeshTopology = 'full_mesh' | 'owner_star' | 'chain'
+type GroupChatMeshTopology = 'full_mesh' | 'owner_star' | 'chain'
 
-export interface GroupChatMeshSimulationInput {
+interface GroupChatMeshSimulationInput {
   memberDeviceIds: readonly string[]
   ownerDeviceId: string
   senderDeviceId: string
@@ -15,7 +15,7 @@ export interface GroupChatMeshSimulationInput {
   ownerPeerConnected: boolean
 }
 
-export interface GroupChatMeshSimulationResult {
+interface GroupChatMeshSimulationResult {
   deliveredTo: string[]
   undelivered: string[]
   relayRounds: number

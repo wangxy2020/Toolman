@@ -19,7 +19,7 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
 ]
 
 /** Human group chat: text insertion + owner-only clear (no agent session / web search). */
-export const GROUP_SLASH_COMMANDS: SlashCommandItem[] = [
+const GROUP_SLASH_COMMANDS: SlashCommandItem[] = [
   { id: 'clear', command: '/clear', description: '清空群组消息', action: 'clear' },
   { id: 'summarize', command: '/summarize', description: '总结以上对话内容', insert: '请总结以上对话内容。' },
   { id: 'explain', command: '/explain', description: '详细解释以上内容', insert: '请详细解释以上内容。' },

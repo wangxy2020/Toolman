@@ -31,7 +31,7 @@ import { useRegisterModulePanelStatus } from '../../components/module-page-statu
 import { useI18n } from '../../i18n/useI18n'
 import { getCommunityResourceTypeLabel } from '../../i18n/community-status-labels'
 
-export interface CommunityResourceMarketPanelProps {
+interface CommunityResourceMarketPanelProps {
   resourceType: CommunityResourceType
   title: string
   subtitle: string

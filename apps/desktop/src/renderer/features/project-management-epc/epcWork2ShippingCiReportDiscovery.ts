@@ -7,21 +7,19 @@ import {
   type StepFooterParts,
 } from './epcCommercialReportUtils'
 
-export type { StepFooterParts }
-
 export const EPC_WORK2_STEP1_INTRO =
   '读取或初始化 shipping_ci_process_log.txt，递归扫描工作区（含 substation_lot/SCHn-IPCx/ 嵌套目录）内的海运商业发票 xlsx：文件名含 FOB/CIF/CIP 或 Commercial Invoice 即可（期号取自 SCHn-IPCx 文件夹）；排除 Packing List；同一 SCHn-IPCx 下多份 CIP/CIF 发票合并为一张进度款商业发票。账本仅当全部 5 步成功后才记为「已处理」，否则仍为「待处理」。'
 
-export const EPC_WORK2_STEP2_INTRO =
+const EPC_WORK2_STEP2_INTRO =
   '将文件夹内各海运商业发票的 Item No 与 BOQ_aligned（或 BOQ.xlsx）对应 Schedule 分表的 Item No 逐行对照：全部对应则进入后续步骤；若 Description 可对应但 Item 不一致，视为编号格式/录入问题并提示人工核对；若 Item 与 Description 均无法对应则失败。'
 
-export const EPC_WORK2_STEP3_INTRO =
+const EPC_WORK2_STEP3_INTRO =
   '从 BOQ_aligned 提取明细写入进度款格式表；CI 数量写入 Current；Previous 取自 aligned 已有 IPC 列或 0；计算 Period-End 与 Completed Settlement Proportion、Current Total Price。'
 
-export const EPC_WORK2_STEP4_INTRO =
+const EPC_WORK2_STEP4_INTRO =
   '生成 project_id-substation_lot-SCHx-IPCx.xlsx（供工作 4 处理）：优先复制 SCHn-IPCx 或 File Templates 中的进度款商业发票模板，经 exceljs 清空日期/编号/明细后填入本期数据（保留版式）；无模板时由引擎生成简易表。若存在 BOQ_aligned 则另通过 exceljs 原地增量写入 IPC 期数列。'
 
-export const EPC_WORK2_STEP5_INTRO =
+const EPC_WORK2_STEP5_INTRO =
   '汇总本次写出的进度款工程量清单路径与 shipping_ci_process_log.txt 执行记录。'
 
 export const WORK2_IDLE_STEPS_DETAIL = '本次无待处理海运商业发票；步骤 2～5 已跳过（无需重复处理）'
@@ -43,7 +41,7 @@ const formatDiscoveryDescription = (
     .join(' · ')
 }
 
-export const formatShippingCiDiscoveredTableHtml = (
+const formatShippingCiDiscoveredTableHtml = (
   files: ShippingCiWorkflowReport['discoveredFiles'] | undefined
 ): string[] => {
   const list = files ?? []
@@ -64,7 +62,7 @@ const logStatus = (report: ShippingCiWorkflowReport): string =>
     ? 'shipping_ci_process_log.txt：已读取'
     : 'shipping_ci_process_log.txt：未找到（将新建）'
 
-export const formatShippingCiDiscoveredSummaryTags = (report: ShippingCiWorkflowReport): string => {
+const formatShippingCiDiscoveredSummaryTags = (report: ShippingCiWorkflowReport): string => {
   const discovered = report.discoveredFiles ?? []
   const pending = discovered.filter((f) => f.queue === 'pendingProcess').length
   const already = discovered.filter((f) => f.queue === 'alreadyProcessed').length

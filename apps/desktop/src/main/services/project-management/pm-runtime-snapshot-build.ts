@@ -31,15 +31,15 @@ export function getProjectRepo(): PmProjectRepository {
   return new PmProjectRepository(getDatabase())
 }
 
-export function getWorkItemRepo(): PmWorkItemRepository {
+function getWorkItemRepo(): PmWorkItemRepository {
   return new PmWorkItemRepository(getDatabase())
 }
 
-export function getRelationRepo(): PmWorkItemRelationRepository {
+function getRelationRepo(): PmWorkItemRelationRepository {
   return new PmWorkItemRelationRepository(getDatabase())
 }
 
-export function isOpenWorkItem(status: string): boolean {
+function isOpenWorkItem(status: string): boolean {
   return status !== 'done' && status !== 'cancelled'
 }
 
@@ -121,7 +121,7 @@ export function buildProjectCostCatalogSummaries(
 }
 
 /** Best-effort 实务 catalog bullets from project metadata (no durable shared file yet). */
-export function buildFeatureCatalogSummaryFromProjects(
+function buildFeatureCatalogSummaryFromProjects(
   projects: ReadonlyArray<{
     code: string
     name: string

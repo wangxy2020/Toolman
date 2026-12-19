@@ -12,7 +12,7 @@ import { getMemberRepo, getWorkspaceRepo } from './p2p-member-shared'
 import { loadWorkspaceKey } from './p2p-workspace-key.store'
 import { getOrCreatePersonalPairingStore } from '../personal-device-pairing.service'
 
-export async function expectedGrant(workspaceId: string, deviceId: string): Promise<string | null> {
+async function expectedGrant(workspaceId: string, deviceId: string): Promise<string | null> {
   const keyB64 = loadWorkspaceKey(workspaceId)
   if (!keyB64) return null
   return buildMailboxGrant({

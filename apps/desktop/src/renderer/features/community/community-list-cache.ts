@@ -18,7 +18,7 @@ export function readCommunityListCache<T>(key: string, maxAgeMs = DEFAULT_TTL_MS
   return entry.data
 }
 
-export function writeCommunityListCache<T>(key: string, data: T): void {
+function writeCommunityListCache<T>(key: string, data: T): void {
   cache.set(key, { data, fetchedAt: Date.now() })
 }
 

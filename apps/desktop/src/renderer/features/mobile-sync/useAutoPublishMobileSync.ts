@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { IpcChannel, type AppGetDiagnosticsOutput } from '@toolman/shared'
 import { safeInvoke } from '../../lib/ipc-client'
 
-export type MobileSyncPublishScope = 'notes' | 'knowledge' | 'classroom'
+type MobileSyncPublishScope = 'notes' | 'knowledge' | 'classroom'
 
 /**
  * When a notes / knowledge / classroom page is open, republish the latest

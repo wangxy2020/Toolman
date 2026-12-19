@@ -77,10 +77,8 @@ DEFAULT_CLEAN_LAYERS = [
     "Furniture",
     "Lighting",
     "Materials",
-    # Floors/Ceilings are recipe-built; leave them out of clean and they stack
-    # with identical names on every pipeline re-run.
-    "Floors",
-    "Ceilings",
+    # Floors and ceilings are rebuilt by their own recipes, which wipe those
+    # layers first. A wall replay must leave them in the scene.
 ]
 POST_CLEAN_AUDIT_LAYER = "Layer0"
 POST_CLEAN_AUDIT_LIMIT = 1000
@@ -1838,6 +1836,16 @@ def execute_project_execution_plan(
     plan["modeling_preconditions"] = plan_preconditions
     generation_id = plan.get("generation_id")
     geometry_qa = plan.get("geometry_qa")
+    prepared_walls = (plan.get("design_model") or {}).get("walls")
+    planned_ops = [
+        op
+        for op in (plan.get("bridge_operations") or [])
+        if isinstance(op, dict) and op.get("operation_type") not in {"get_scene_info", "query_entities"}
+    ]
+    if include_walls and not (isinstance(prepared_walls, dict) and prepared_walls) and not planned_ops:
+        plan["status"] = "not_executed"
+        plan["reason"] = "design_model 还没有墙或可创建的几何。先解析并导入图纸，再调用 execute_project_model。"
+        return public_execution_result(plan)
     # Write richer/normalized walls to disk before bridge replay so
     # design_model.json matches what SketchUp will receive.
     prepared = (plan.get("design_model") or {}).get("metadata", {}).get("wall_layout_prepared")
@@ -1932,8 +1940,9 @@ def execute_project_execution_plan(
                 "Pre-execution cleanup failed; project truth was not replayed."
             )
             return public_execution_result(plan)
-        # Scene furniture/floors were deleted; drop stale entity_id marks so
+        # Walls and furniture were deleted; drop stale entity_id marks so
         # place_parsed_furniture does not report already_placed for missing IDs.
+        # Floors and ceilings stay in the scene.
         # Also clear organization metadata — otherwise organize returns already_organized
         # from a prior run and new floors/walls never get regrouped.
         try:

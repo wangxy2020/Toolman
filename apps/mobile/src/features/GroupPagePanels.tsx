@@ -1,4 +1,3 @@
-export type { SharedItemDetail } from './GroupPanelHeader'
 export { GroupPanelHeader } from './GroupPanelHeader'
 export { GroupMembersPane } from './GroupMembersPane'
 export { GroupSharedAgentsPane } from './GroupSharedAgentsPane'

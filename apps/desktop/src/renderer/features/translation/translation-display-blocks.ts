@@ -16,11 +16,11 @@ import { looksLikeMoneyCell, reconstructTranslationTable } from './translation-d
 import { resolveDisplayPageRegions } from './translation-display-page-regions'
 import { LETTER_META_ROW_SEP } from './latin-word-spacing'
 
-export type TranslationHeadingLevel = 1 | 2 | 3
+type TranslationHeadingLevel = 1 | 2 | 3
 
-export type TranslationMetaEmphasis = 're' | 'subject' | 'default'
+type TranslationMetaEmphasis = 're' | 'subject' | 'default'
 
-export type TranslationDisplayBlock =
+type TranslationDisplayBlock =
   | { type: 'paragraph'; text: string }
   | { type: 'heading'; text: string; level: TranslationHeadingLevel }
   | { type: 'meta'; text: string; emphasis?: TranslationMetaEmphasis }
@@ -31,7 +31,7 @@ export type TranslationDisplayBlock =
   | { type: 'page-footer'; text: string }
   | { type: 'table'; headers: string[]; rows: string[][] }
 
-export function resolveLetterMetaEmphasis(line: string): TranslationMetaEmphasis {
+function resolveLetterMetaEmphasis(line: string): TranslationMetaEmphasis {
   const trimmed = line.trim()
   if (/^(?:re)\s*[:：]/i.test(trimmed)) return 're'
   if (/^(?:subject|事由|主题)\s*[:：]/i.test(trimmed)) return 'subject'
@@ -51,7 +51,7 @@ const TITLE_PAGE_PROSE_REJECT_RE =
   /\b(?:SHALL|WILL|MUST|MAY|LIABLE|AGREE|AGREES|WHEREAS|CONSIDERATION|PROVIDED|HEREINAFTER|CORPORATION\s+SHALL)\b/i
 
 /** Clause lead-ins that introduce exceptions lists — never headings. */
-export function looksLikeObligationLeadIn(line: string): boolean {
+function looksLikeObligationLeadIn(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed) return false
   if (/shall not be liable/i.test(trimmed)) return true
@@ -71,7 +71,7 @@ function looksLikeFieldLabelLine(line: string): boolean {
  * True cover / form titles only. Arbitrary ALL-CAPS lines stay paragraphs —
  * centering and weight follow PDF geometry when layoutBlocks exist.
  */
-export function looksLikeTitlePageLine(line: string): boolean {
+function looksLikeTitlePageLine(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed || /[。！？.!?]$/.test(trimmed)) return false
   if (looksLikeInsuranceFieldLabel(trimmed)) return false
@@ -394,7 +394,7 @@ function looksLikeShortLimitCell(cell: string): boolean {
 }
 
 /** Long description + short limit/status (Extensions / Sub-limits). */
-export function looksLikeDescLimitTable(headers: string[], rows: string[][]): boolean {
+function looksLikeDescLimitTable(headers: string[], rows: string[][]): boolean {
   if (headers.length !== 2 || rows.length < 2) return false
   const col1 = rows.map((row) => row[0] ?? '')
   const col2 = rows.map((row) => row[1] ?? '')
@@ -404,7 +404,7 @@ export function looksLikeDescLimitTable(headers: string[], rows: string[][]): bo
 }
 
 /** Risk / limit / deductible style grids. */
-export function looksLikeScheduleThreeColTable(headers: string[], rows: string[][]): boolean {
+function looksLikeScheduleThreeColTable(headers: string[], rows: string[][]): boolean {
   if (headers.length !== 3 || rows.length < 1) return false
   const joined = `${headers.join(' ')} ${rows.map((row) => row.join(' ')).join(' ')}`
   if (/风险|限额|自付|免赔|Risk|Limit|Deductible|Excess|Insured/i.test(joined)) return true

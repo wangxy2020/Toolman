@@ -1,12 +1,12 @@
 import { sanitizeApiKey } from '../chat/apiHeaders'
 
-export type ProviderCredential = {
+type ProviderCredential = {
   apiKey: string
   baseUrl?: string
   model?: string
 }
 
-export type ProviderCredentialMap = Record<string, ProviderCredential>
+type ProviderCredentialMap = Record<string, ProviderCredential>
 
 export function readProviderCredential(
   map: ProviderCredentialMap | undefined,

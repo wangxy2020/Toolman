@@ -1,6 +1,6 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
-export interface HeaderIconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+interface HeaderIconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   label: string
   children: ReactNode
   active?: boolean

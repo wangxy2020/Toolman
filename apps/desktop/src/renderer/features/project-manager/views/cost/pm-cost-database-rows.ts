@@ -127,13 +127,6 @@ function foldMeteringCatalogRow(
   return incomingIpcIndex
 }
 
-/** True when a metering row can stand as a work item (not a nameless amount orphan). */
-export function hasCostMeteringWorkIdentity(
-  row: Pick<PmCostRow, 'name' | 'code' | 'featureDescription'>,
-): boolean {
-  return Boolean(row.name.trim() || row.code.trim() || row.featureDescription.trim())
-}
-
 function sanitizeMeteringCatalogRows(rows: readonly PmCostRow[]): PmCostRow[] {
   return sanitizeCostPracticeRows(rows)
 }
@@ -447,16 +440,6 @@ export function mergeMeteringFetchRows(
   const merged =
     extras.length === 0 ? next : reindexCostRows([...next, ...sanitizeMeteringCatalogRows(extras)])
   return sanitizeMeteringCatalogRows(merged)
-}
-
-export function overlayCostDatabaseViewRows(
-  existing: PmCostRow[],
-  byView: Partial<Record<CostDatabaseViewKey, CostDatabaseImportedRow[]>>,
-  applicable: string,
-): PmCostRow[] {
-  const fetched = new Set(Object.keys(byView) as CostDatabaseViewKey[])
-  const kept = existing.filter((row) => !fetched.has(row.type as CostDatabaseViewKey))
-  return reindexCostRows([...kept, ...mergeCostDatabaseViewRows(byView, applicable)])
 }
 
 export const COST_DATABASE_FIELD_LABEL_KEYS: Record<CostDatabaseFieldKey, string> = {

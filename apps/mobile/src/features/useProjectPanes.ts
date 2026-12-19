@@ -70,7 +70,7 @@ function withMovedMenu(
   return { ...prev, order }
 }
 
-export type ProjectUiState = {
+type ProjectUiState = {
   activeTab: ProjectSidebarTab
   setActiveTab: (tab: ProjectSidebarTab) => void
   preferences: ProjectSidebarPreferences

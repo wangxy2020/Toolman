@@ -9,14 +9,14 @@ const QUEUE_SORT: Record<DiscoveredFileQueue, number> = {
   alreadyProcessed: 3,
 }
 
-export const DISCOVERED_QUEUE_LABELS: Record<DiscoveredFileQueue, string> = {
+const DISCOVERED_QUEUE_LABELS: Record<DiscoveredFileQueue, string> = {
   masterContract: '母表',
   pendingProcess: '待处理',
   notRequired: '无需处理',
   alreadyProcessed: '已处理',
 }
 
-export interface DiscoveredScanSummary {
+interface DiscoveredScanSummary {
   folderCount: number
   xlsxCount: number
   masterCount: number
@@ -28,7 +28,7 @@ export interface DiscoveredScanSummary {
 }
 
 /** 展示顺序：母表 → 待处理 → 无需处理 → 已处理 */
-export const sortDiscoveredForDisplay = (files: DiscoveredWorkbook[]): DiscoveredWorkbook[] =>
+const sortDiscoveredForDisplay = (files: DiscoveredWorkbook[]): DiscoveredWorkbook[] =>
   [...files].sort(
     (a, b) =>
       QUEUE_SORT[a.queue] - QUEUE_SORT[b.queue] ||
@@ -36,7 +36,7 @@ export const sortDiscoveredForDisplay = (files: DiscoveredWorkbook[]): Discovere
       a.fileName.localeCompare(b.fileName),
   )
 
-export const getDiscoveredQueueLabel = (queue: DiscoveredFileQueue): string =>
+const getDiscoveredQueueLabel = (queue: DiscoveredFileQueue): string =>
   DISCOVERED_QUEUE_LABELS[queue] ?? queue
 
 export const summarizeDiscoveredFiles = (files: DiscoveredWorkbook[] | undefined): DiscoveredScanSummary => {
@@ -75,7 +75,7 @@ export const formatLedgerProcessedAtDisplay = (processedAt?: string): string | u
 }
 
 /** 步骤 1 表格「说明」列：已处理=完成时间；无需处理=上次处理日期（有账本时） */
-export const formatDiscoveredFileDescription = (file: DiscoveredWorkbook): string => {
+const formatDiscoveredFileDescription = (file: DiscoveredWorkbook): string => {
   const at = formatLedgerProcessedAtDisplay(file.ledgerProcessedAt)
 
   if (file.queue === 'alreadyProcessed') {
@@ -105,7 +105,7 @@ export const EPC_STEP1_SCAN_INTRO =
   '以下为工作区穿透扫描与 ipc_process_log.txt 执行记录比对结果（仅 SUCCESS 视为已处理，FAILED 可重试）。若账本为 SUCCESS 但对应 *_aligned.xlsx 已删除，该 IPC 与缺失的合并母表会标为「待处理」并重新执行步骤 2–4。表格「说明」：无需处理=上一次处理日期（有记录时），已处理=处理完成时间，其余分类为识别说明。'
 
 /** 步骤 1 一行统计 */
-export const formatDiscoveredSummaryTags = (files: DiscoveredWorkbook[] | undefined): string => {
+const formatDiscoveredSummaryTags = (files: DiscoveredWorkbook[] | undefined): string => {
   const s = summarizeDiscoveredFiles(files)
   return `${s.folderCount} 个文件夹 · ${s.xlsxCount} 个 xlsx 文件 · 母表 ${s.masterCount} · 待处理 ${s.pendingCount} · 无需处理 ${s.notRequiredCount} · 已处理 ${s.alreadyProcessedCount}`
 }
@@ -113,7 +113,7 @@ export const formatDiscoveredSummaryTags = (files: DiscoveredWorkbook[] | undefi
 export const isStep1ScanSuccess = (discoveredFiles: DiscoveredWorkbook[] | undefined): boolean =>
   (discoveredFiles?.length ?? 0) > 0
 
-export const getStep1FooterParts = (
+const getStep1FooterParts = (
   discoveredFiles: DiscoveredWorkbook[] | undefined,
   workflowError?: string,
 ): { ok: boolean; detail: string } => {

@@ -1,4 +1,3 @@
-import { difyListKnowledges, difySearchKnowledge } from '../dify-knowledge.service'
 import {
   formatLocalKnowledgeList,
   formatSearchLocalKnowledgeHits,
@@ -239,4 +238,3 @@ export function executeAgentTaskList(context: ToolExecutionContext): string {
   return formatAgentTasks(context.assistantId)
 }
 
-export { difyListKnowledges, difySearchKnowledge }

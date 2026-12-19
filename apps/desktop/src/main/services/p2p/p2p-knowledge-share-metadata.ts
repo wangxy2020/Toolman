@@ -1,7 +1,7 @@
 import type { KnowledgeBaseKind, P2pKnowledgeDocumentPermission, WorkspaceEvent } from '@toolman/shared'
 import { iterateWorkspaceEventPages } from './p2p-event.service'
 
-export interface KnowledgeShareMetadata {
+interface KnowledgeShareMetadata {
   description?: string | null
   sourceWorkspaceId?: string
   sourceKbKind?: KnowledgeBaseKind

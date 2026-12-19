@@ -22,27 +22,8 @@ export {
   EPC_STEP2_INTRO,
   EPC_STEP3_PURPOSE,
   EPC_STEP4_PURPOSE,
-  EPC_STEP5_PURPOSE,
-  getPipelineIpcFiles,
-  WORK4_IDLE_STEPS_DETAIL,
-  isWork4NoPendingIdleRun,
   type StepFooterParts,
 } from './epcCommercialWorkflowStepReportShared'
-
-export {
-  formatStep2FileLine,
-  formatStep3FileLine,
-  formatStep4FileLine,
-} from './epcCommercialWorkflowStepReportFormat'
-
-export {
-  getStep2FooterParts,
-  getStep3FooterParts,
-  getStep4FooterParts,
-  getStep5FooterParts,
-  getStep5OutputPaths,
-  formatStep5OutputFilesMarkdown,
-} from './epcCommercialWorkflowStepReportFooters'
 
 export const work4RequiresDiagnosticAnalysis = (
   report: IpcAlignmentReport,
@@ -82,16 +63,16 @@ export const formatWork4NarrationHints = (
   return lines
 }
 
-export const WORKFLOW_STEP_PURPOSES = [EPC_STEP3_PURPOSE, EPC_STEP4_PURPOSE, EPC_STEP5_PURPOSE] as const
+const WORKFLOW_STEP_PURPOSES = [EPC_STEP3_PURPOSE, EPC_STEP4_PURPOSE, EPC_STEP5_PURPOSE] as const
 
-export const getWorkflowStepIntro = (stepNum: 2 | 3 | 4 | 5): string => {
+const getWorkflowStepIntro = (stepNum: 2 | 3 | 4 | 5): string => {
   if (stepNum === 2) {
     return EPC_STEP2_INTRO
   }
   return WORKFLOW_STEP_PURPOSES[stepNum - 3]
 }
 
-export const getWorkflowStepFooterParts = (
+const getWorkflowStepFooterParts = (
   stepIndex: 2 | 3 | 4 | 5,
   report: IpcAlignmentReport,
   workflowError?: string,
@@ -111,7 +92,7 @@ export const getWorkflowStepFooterParts = (
 }
 
 /** 步骤 5 成功时：先「**成功。**」，再输出文件，最后统计详情 */
-export const formatWorkflowStepFooterMarkdown = (
+const formatWorkflowStepFooterMarkdown = (
   stepIndex: 2 | 3 | 4 | 5,
   report: IpcAlignmentReport,
   workflowError?: string,

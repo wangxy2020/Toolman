@@ -177,7 +177,10 @@ def run(ctx: dict) -> None:
             for seg in all_wall_segs
             if id(seg) not in plan_seg_ids
             for kx, ky in (("x1", "y1"), ("x2", "y2"))
-            if math.hypot(seg[kx] - chosen_scheme["cx"], seg[ky] - chosen_scheme["cy"]) <= 18000.0
+            if math.hypot(
+                seg[kx] - chosen_scheme["cx"] * cad_to_mm, seg[ky] - chosen_scheme["cy"] * cad_to_mm
+            )
+            <= 18000.0
         }
         scheme_registration = register_sheet_copy(list(plan_ends), list(copy_ends))
     door_line_entities = []

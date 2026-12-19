@@ -14,13 +14,13 @@ import {
 
 import { normalizePlannerToolStep, isUnsupportedPlannerTool } from './planner-tool-utils'
 
-export type PlanToStepsOptions = {
+type PlanToStepsOptions = {
   /** trunk = main path; branch = suggestion / follow-up. */
   lane?: TaskStepLane
 }
 
 /** SketchUp primitives that are safe to skip when the planner emits `{}`. */
-export function isSoftIncompleteSketchUpTool(toolName: string): boolean {
+function isSoftIncompleteSketchUpTool(toolName: string): boolean {
   const short = toolName.includes('__') ? (toolName.split('__').pop() ?? toolName) : toolName
   return /^(place_component|place_lighting|apply_material|move_entity|rotate_entity|scale_entity|create_door|create_window|create_box|copy_entity|delete_entity|rename_entity|set_layer|resolve_entities|query_entities|measure_clearance|extract_floorplan_source|review_import_stages|prepare_import_source)$/i.test(
     short,

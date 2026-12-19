@@ -1,6 +1,6 @@
 import type { ConfigurableSidebarMenuKey } from './projectSidebarMenuConfig'
 
-export const PM_DATABASE_DOMAINS: ConfigurableSidebarMenuKey[] = [
+const PM_DATABASE_DOMAINS: ConfigurableSidebarMenuKey[] = [
   'all_projects',
   'urgent_tasks',
   'cost_management',
@@ -14,20 +14,20 @@ export const PM_DATABASE_DOMAINS: ConfigurableSidebarMenuKey[] = [
   'operations_management',
 ]
 
-export const PM_FILES_DOMAINS: ConfigurableSidebarMenuKey[] = [
+const PM_FILES_DOMAINS: ConfigurableSidebarMenuKey[] = [
   'progress_management',
   'resource_management',
   'cost_management',
 ]
 
 /** Time entries remain available via API; toolbar entry removed. */
-export const PM_TIME_ENTRIES_DOMAINS: ConfigurableSidebarMenuKey[] = [
+const PM_TIME_ENTRIES_DOMAINS: ConfigurableSidebarMenuKey[] = [
   'all_projects',
   'cost_management',
   'resource_management',
 ]
 
-export const PM_VERTICAL_STATS_DOMAINS: ConfigurableSidebarMenuKey[] = [
+const PM_VERTICAL_STATS_DOMAINS: ConfigurableSidebarMenuKey[] = [
   'resource_management',
   'security_management',
   'quality_management',

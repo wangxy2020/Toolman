@@ -19,7 +19,7 @@ export function getWorkItemRepo(): PmWorkItemRepository {
   return new PmWorkItemRepository(getDatabase())
 }
 
-export function getRelationRepo(): PmWorkItemRelationRepository {
+function getRelationRepo(): PmWorkItemRelationRepository {
   return new PmWorkItemRelationRepository(getDatabase())
 }
 
@@ -70,7 +70,7 @@ export function clearPmProjectPlanData(workspaceId: string, projectId: string): 
   return { deletedWorkItems, deletedRelations }
 }
 
-export function findProjectByName(workspaceId: string, name: string): PmProject | undefined {
+function findProjectByName(workspaceId: string, name: string): PmProject | undefined {
   const normalized = name.trim().toLowerCase()
   return getProjectRepo()
     .listByWorkspace(workspaceId, { limit: 500 })

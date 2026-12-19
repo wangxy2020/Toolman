@@ -8,7 +8,7 @@ import { ipcTokenToPeriod, parseEpcCommercialCommandInput } from './epcCommercia
 /**
  * 发给引擎与智能体汇报的「用户请求」：快捷短语全量工作流用内置正文；数据表更新类指令不在此处理。
  */
-export const getEpcCommercialWorkflowUserRequest = (
+const getEpcCommercialWorkflowUserRequest = (
   rawText: string,
   options?: { quickPhraseId?: string }
 ): string => {
@@ -25,7 +25,7 @@ export const getEpcCommercialWorkflowUserRequest = (
   return trimmed
 }
 
-export interface EpcCommercialWorkLaunch {
+interface EpcCommercialWorkLaunch {
   matched: boolean
   period?: string
   masterPricePath?: string
@@ -66,11 +66,11 @@ export const resolveEpcCommercialWorkLaunch = (
 const normalizeWorkflowText = (text: string): string => text.trim().replace(/\r\n/g, '\n')
 
 /** 是否为内置 EPC 工作 4 快捷短语（按 ID，不依赖正文措辞） */
-export const isBuiltinEpcCommercialQuickPhraseId = (phraseId: string | undefined): boolean =>
+const isBuiltinEpcCommercialQuickPhraseId = (phraseId: string | undefined): boolean =>
   phraseId === EPC_COMMERCIAL_DEFAULT_QUICK_PHRASE_ID
 
 /** 是否匹配工作 4 快捷短语 / 自然语言工作流说明（勿依赖全文与 CONTENT 相等，便于改展示文案） */
-export const isEpcCommercialWorkflowInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
+const isEpcCommercialWorkflowInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
   if (isBuiltinEpcCommercialQuickPhraseId(options?.quickPhraseId)) {
     return true
   }
@@ -92,7 +92,7 @@ export const isEpcCommercialWorkflowInput = (text: string, options?: { quickPhra
 }
 
 /** 斜杠命令或快捷短语：同一套进度款工程量数据统计工作 */
-export const isEpcCommercialWorkInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
+const isEpcCommercialWorkInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
   if (isBuiltinEpcCommercialQuickPhraseId(options?.quickPhraseId)) {
     return true
   }
@@ -106,7 +106,7 @@ export const isEpcCommercialWorkInput = (text: string, options?: { quickPhraseId
   return isEpcCommercialWorkflowInput(trimmed, options)
 }
 
-export const parseEpcCommercialWorkflowInput = (
+const parseEpcCommercialWorkflowInput = (
   rawText: string,
   options?: { quickPhraseId?: string }
 ): { matched: boolean; period?: string; masterPricePath?: string } => {

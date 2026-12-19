@@ -12,7 +12,7 @@ export function filterAgentBindableKnowledgeBases(items: KnowledgeBase[]): Knowl
 export const AGENT_BINDABLE_KB_SECTIONS = ['local', 'sync', 'network', 'shared'] as const
 export type AgentBindableKbSection = (typeof AGENT_BINDABLE_KB_SECTIONS)[number]
 
-export type AgentBindableKbGroup = {
+type AgentBindableKbGroup = {
   id: AgentBindableKbSection
   items: KnowledgeBase[]
 }

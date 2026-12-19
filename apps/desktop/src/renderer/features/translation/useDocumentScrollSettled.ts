@@ -8,7 +8,7 @@ import { setDocumentScrollBusy } from './document-scroll-gate'
  * Ignore sub-pixel / layout-fit scroll jitter so right-pane fit after a page
  * flip cannot keep the gate busy forever (that blocked sharp on page 2+).
  */
-export const DOCUMENT_SCROLL_SETTLE_MS = 220
+const DOCUMENT_SCROLL_SETTLE_MS = 220
 const SCROLL_JITTER_PX = 2.5
 
 export function useDocumentScrollSettled(

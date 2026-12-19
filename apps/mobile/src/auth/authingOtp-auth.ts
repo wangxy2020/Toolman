@@ -16,7 +16,7 @@ import {
 } from './authingOtp-helpers'
 import { parseAccountInput } from './account-utils'
 
-export async function sessionFromAuthingUser(
+async function sessionFromAuthingUser(
   user: AuthingUser,
   parsed: ParsedAccountOk,
   displayName?: string,

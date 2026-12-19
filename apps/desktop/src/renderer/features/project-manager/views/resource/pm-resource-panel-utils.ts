@@ -124,7 +124,7 @@ export function computeResourceBaselineDisplay(
   return { ratio, label, off }
 }
 
-export type MenuViewport = { width: number; height: number }
+type MenuViewport = { width: number; height: number }
 
 /** Position a context menu near the pointer, flipping to stay inside the viewport. */
 export function computeRowContextMenuPosition(

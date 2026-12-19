@@ -39,7 +39,6 @@ function mergeMessagesPreferStreaming(local: Message[], incoming: Message[]): Me
   })
 }
 
-export type { ChatStreamingRefs } from './useChatMessageRefs'
 export { createChatStreamingRefs } from './useChatMessageRefs'
 
 type SessionManager = ReturnType<typeof useSessionManager>

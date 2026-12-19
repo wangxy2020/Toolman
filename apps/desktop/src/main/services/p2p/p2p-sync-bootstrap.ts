@@ -156,7 +156,7 @@ export function getP2pSyncStatus(workspaceId: string): {
   }
 }
 
-export function updateP2pSyncConnectionSnapshot(connections: P2pConnectionInfo[]): void {
+function updateP2pSyncConnectionSnapshot(connections: P2pConnectionInfo[]): void {
   connectionSnapshot.splice(0, connectionSnapshot.length, ...connections)
 }
 

@@ -42,7 +42,7 @@ export type ChatComposerProps = {
   onAttachFile?: () => void
 }
 
-export function clampComposerFieldHeight(value: number): number {
+function clampComposerFieldHeight(value: number): number {
   return Math.min(FIELD_MAX, Math.max(FIELD_MIN, value))
 }
 

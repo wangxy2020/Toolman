@@ -1,4 +1,4 @@
-export type StoredBlob = {
+type StoredBlob = {
   contentHash: string
   mimeType: string
   name?: string

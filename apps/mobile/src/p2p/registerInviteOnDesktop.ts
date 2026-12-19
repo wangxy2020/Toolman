@@ -12,9 +12,7 @@ import { loadOrCreateDeviceKeys } from './deviceKeys'
 import { listRegisterHubCandidates } from './registerHubs'
 import { localP2pClientDeviceKind } from './deviceKind'
 
-export { listRegisterHubCandidates } from './registerHubs'
-
-export type RegisterInviteResult =
+type RegisterInviteResult =
   | { ok: true; data: P2pJoinRegisterOutput; hubUrl: string }
   | { ok: false; message: string }
 

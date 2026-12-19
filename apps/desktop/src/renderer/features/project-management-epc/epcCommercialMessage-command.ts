@@ -32,7 +32,7 @@ export const ipcTokenToPeriod = (ipcToken: string): string | undefined => {
   return undefined
 }
 
-export const normalizeEpcSlashCommandInput = (command: string): string => {
+const normalizeEpcSlashCommandInput = (command: string): string => {
   const firstLine = command.trim().split('\n')[0]?.trim().replace(/^\//, '') ?? ''
   const legacy = firstLine.match(LEGACY_EPC_COMMAND_LINE_PATTERN)
   if (legacy?.[1]) {

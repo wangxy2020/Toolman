@@ -11,6 +11,47 @@ require "su_bridge/entities/component_manager"
 RSpec.describe SuBridge::CommandDispatcher do
   let(:dispatcher) { described_class.new }
 
+  describe "world bounding boxes" do
+    it "reports a nested entity's bounds in world coordinates" do
+      point = Struct.new(:x, :y, :z) do
+        def transform(shift)
+          self.class.new(x + shift[0], y + shift[1], z + shift[2])
+        end
+      end
+      corners = [point.new(0, 5140, 0), point.new(675, 5185, 1890)]
+      bounds = double("bounds")
+      allow(bounds).to receive(:corner) { |index| corners[index.zero? ? 0 : 1] }
+      door = double("door", bounds: bounds, parent: :door_folder)
+      allow(SuBridge::Entities::EditContext).to receive(:world_of).with(:door_folder).and_return([2175, 4545, 0])
+
+      box = dispatcher.send(:world_bounding_box, door)
+
+      inch = ->(values) { values.map { |value| value * 25.4 } }
+      expect(box).to eq(min: inch.call([2175, 9685, 0]), max: inch.call([2850, 9730, 1890]))
+    end
+  end
+
+  describe "create_box with parent_id" do
+    it "builds the box in world coordinates and moves it into the given group" do
+      box = double("box", entityID: 70)
+      door = double("door")
+      moved = double("moved", entityID: 71, parent: double("definition"))
+      allow(SuBridge::Entities::FaceBuilder).to receive(:create_box).and_return(box)
+      allow(SuBridge::Entities::FaceBuilder).to receive(:spatial_delta).and_return({})
+      allow(dispatcher).to receive(:find_entities_by_ids).with(["10599"], include_components: true).and_return([door])
+      allow(SuBridge::Entities::GroupBuilder).to receive(:parent_label).and_return("门_001")
+      expect(SuBridge::Entities::EditContext).to receive(:move_into).with([box], door).and_return([moved])
+
+      result = dispatcher.send(
+        :handle_create_box,
+        { "corner" => [0, 0, 1000], "width" => 120, "depth" => 40, "height" => 20, "parent_id" => "10599" }
+      )
+
+      expect(result[:entity_ids]).to eq(["71"])
+      expect(result[:parent]).to eq("门_001")
+    end
+  end
+
   describe "OPERATION_HANDLERS" do
     it "includes all required operations" do
       required_operations = %w[
@@ -812,6 +853,8 @@ RSpec.describe SuBridge::Entities::WallBuilder do
       expect(result[:opening_results][0][:entity_ids]).to eq(["4"])
       expect(create_calls.map { |call| call[:height] }).to eq([2800, 900.0, 700.0, 1200.0, 2800])
       expect(create_calls[3][:options]["layer"]).to eq("Windows")
+      expect(create_calls[1][:options]["layer"]).to eq("Walls")
+      expect(create_calls[2][:options]["layer"]).to eq("Walls")
       expect(create_calls[3][:options]["name"]).to eq("窗")
       expect(create_calls[3][:default_prefix]).to eq("Window")
       expect(create_calls[3][:thickness]).to eq(20.0)

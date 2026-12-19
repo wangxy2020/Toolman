@@ -3,8 +3,6 @@ import * as SecureStore from 'expo-secure-store'
 import { loadScopedRaw, saveScopedRaw } from '../storage/identityScope'
 import { pendingInviteFromInput, type PendingP2pInvite } from './inviteParse'
 
-export type { PendingP2pInvite }
-export { pendingInviteFromInput }
 
 const STORE_KEY = 'toolman.mobile.pendingP2pInvites.v1'
 
@@ -68,7 +66,7 @@ function emit(invites: PendingP2pInvite[]): void {
   for (const listener of listeners) listener(invites)
 }
 
-export async function loadPendingInvites(): Promise<PendingP2pInvite[]> {
+async function loadPendingInvites(): Promise<PendingP2pInvite[]> {
   if (cached) return cached
   try {
     const raw = await loadScopedRaw(STORE_KEY, getItem, setItem)
@@ -87,7 +85,7 @@ export async function loadPendingInvites(): Promise<PendingP2pInvite[]> {
   }
 }
 
-export async function savePendingInvite(invite: PendingP2pInvite): Promise<PendingP2pInvite[]> {
+async function savePendingInvite(invite: PendingP2pInvite): Promise<PendingP2pInvite[]> {
   const current = await loadPendingInvites()
   const key = invite.workspaceId || invite.token || invite.raw
   const next = [

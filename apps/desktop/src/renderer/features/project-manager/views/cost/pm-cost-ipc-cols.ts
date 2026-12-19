@@ -14,7 +14,7 @@ export type CostIpcColumn = {
   index: number
 }
 
-export function formatCostIpcColumnLabel(index: number): string {
+function formatCostIpcColumnLabel(index: number): string {
   return `IPC${index}`
 }
 
@@ -38,7 +38,7 @@ export function normalizeCostIpcAmountKey(ipcNo: string): string {
 }
 
 /** Column header is `IPC` + ipc_no (e.g. ipc_no `1` → `IPC1`; `IPC007` stays `IPC007`). */
-export function formatCostIpcColumnLabelFromNo(ipcNo: string, fallbackIndex: number): string {
+function formatCostIpcColumnLabelFromNo(ipcNo: string, fallbackIndex: number): string {
   const trimmed = ipcNo.trim()
   if (!trimmed) return formatCostIpcColumnLabel(fallbackIndex)
   const index = parseCostIpcNoIndex(trimmed)
@@ -47,7 +47,7 @@ export function formatCostIpcColumnLabelFromNo(ipcNo: string, fallbackIndex: num
   return `IPC${trimmed}`
 }
 
-export function sortCostIpcNos(ipcNos: readonly string[]): string[] {
+function sortCostIpcNos(ipcNos: readonly string[]): string[] {
   return [...ipcNos].sort((left, right) => {
     const leftIndex = parseCostIpcNoIndex(left)
     const rightIndex = parseCostIpcNoIndex(right)
@@ -60,7 +60,7 @@ export function sortCostIpcNos(ipcNos: readonly string[]): string[] {
   })
 }
 
-export function collectCostIpcNos(rows: readonly PmCostRow[]): string[] {
+function collectCostIpcNos(rows: readonly PmCostRow[]): string[] {
   const nos = new Set<string>()
   for (const row of rows) {
     if (!row.ipcAmounts) continue
@@ -125,7 +125,7 @@ export function normalizeCostIpcAmounts(
   return parseCostIpcQuantities(amounts)
 }
 
-export function sortBaselinesForIpcColumns(
+function sortBaselinesForIpcColumns(
   baselines: readonly MeteringBaseline[],
 ): MeteringBaseline[] {
   return [...baselines].sort((left, right) => {
@@ -176,7 +176,7 @@ function statementPercent(
   return fallbackPercent == null ? null : Math.min(100, fallbackPercent)
 }
 
-export function computeCostIpcAmount(
+function computeCostIpcAmount(
   row: Pick<PmCostRow, 'unitPrice' | 'ipcQuantities' | 'ipcAmounts'>,
   ipcId: string,
 ): number | null {

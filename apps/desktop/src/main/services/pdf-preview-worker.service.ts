@@ -11,7 +11,7 @@ import type {
   PdfPreviewWorkerResponse,
 } from '../workers/pdf-preview.worker'
 
-export type PdfPreviewRenderResult = {
+type PdfPreviewRenderResult = {
   totalPages: number
   pageNumber: number
   jpeg: Buffer

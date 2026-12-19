@@ -78,7 +78,7 @@ export async function putMailboxProposal(
   )
 }
 
-export function rememberMailboxTarget(target: MailboxSyncTarget): void {
+function rememberMailboxTarget(target: MailboxSyncTarget): void {
   mailboxTargets.set(target.workspaceId, target)
   persistTarget(target)
 }
@@ -148,7 +148,7 @@ export function patchMailboxOwnerDevice(
   return next
 }
 
-export function stopMailboxSync(workspaceId: string): void {
+function stopMailboxSync(workspaceId: string): void {
   stopMailboxTarget(workspaceId)
 }
 

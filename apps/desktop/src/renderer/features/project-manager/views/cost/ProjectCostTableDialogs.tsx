@@ -8,7 +8,7 @@ import ProjectInfoDialog from '../schedule/ProjectInfoDialog'
 import MeteringBaselineCaptureDialog from './MeteringBaselineCaptureDialog'
 import type { ProjectCostTablePanelProps, ProjectCostTablePanelState } from './useProjectCostTablePanel'
 
-export interface ProjectCostTableDialogsProps {
+interface ProjectCostTableDialogsProps {
   panelProps: ProjectCostTablePanelProps
   state: ProjectCostTablePanelState
 }

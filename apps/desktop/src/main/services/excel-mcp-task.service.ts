@@ -38,7 +38,7 @@ export interface ExcelWorkingCopy {
   readSnapshot?: ExcelReadSnapshot
 }
 
-export function parseReadExcelToolResult(content: string): ExcelReadSnapshot | null {
+function parseReadExcelToolResult(content: string): ExcelReadSnapshot | null {
   const trimmed = content.trim()
   const jsonStart = trimmed.indexOf('{')
   const jsonEnd = trimmed.lastIndexOf('}')
@@ -113,7 +113,7 @@ export async function assertExcelMcpReady(): Promise<number> {
   return listed.tools.length
 }
 
-export function resolveExcelMcpShortToolName(toolName: string): string {
+function resolveExcelMcpShortToolName(toolName: string): string {
   return resolveMcpShortToolName(toolName, EXCEL_MCP_SERVER_ID, EXCEL_MCP_BATCH_TOOL_NAME)
 }
 

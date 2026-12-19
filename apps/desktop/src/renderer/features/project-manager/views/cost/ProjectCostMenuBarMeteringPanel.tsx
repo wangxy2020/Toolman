@@ -6,7 +6,7 @@ import { formatBaselineCaptureTime } from '../schedule/pm-gantt-baseline-compare
 import type { CostMenuAction, CostVersionSwitchEntry } from './ProjectCostMenuBar'
 import type { MeteringBaseline, MeteringRollupMode } from './pm-metering-baselines'
 
-export interface ProjectCostMenuBarMeteringPanelProps {
+interface ProjectCostMenuBarMeteringPanelProps {
   pos: { top: number; left: number } | null
   versionSwitchEntries: CostVersionSwitchEntry[]
   onRestoreVersion: (version: number) => void

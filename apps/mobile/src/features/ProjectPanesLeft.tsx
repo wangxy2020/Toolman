@@ -11,8 +11,6 @@ import {
 } from './sidebarUi'
 import { useProjectUi } from './useProjectPanes'
 
-export { getProjectMenu } from './projectSidebar'
-export { ProjectUiProvider, useOptionalProjectUi } from './useProjectPanes'
 
 export function ProjectLeftPane() {
   const { setLeftOpen } = useMobileApp()

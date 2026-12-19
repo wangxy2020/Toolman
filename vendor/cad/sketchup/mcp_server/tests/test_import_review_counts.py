@@ -8,6 +8,7 @@ from pathlib import Path
 from mcp_server.project_init import init_project
 from mcp_server.resources.design_model_schema import load_design_model, save_design_model
 from mcp_server.tools.import_pipeline import (
+    CORNER_CLOSE_EXTENSION_MM,
     imported_generated_counts,
     load_import_constraints,
     validate_import_source_constraints,
@@ -55,6 +56,22 @@ def test_butt_trimmed_wall_still_matches_source_centerline():
         [[8519.6, 13595.5, 0.0], [7361.3, 9029.5, 0.0]],
         [[8379.1, 13830.0, 0.0], [7113.2, 8840.0, 0.0]],
         tolerance=80,
+    )
+
+
+def test_corner_closed_wall_may_extend_past_source_end():
+    # Source ends on the partner centerline; corner closing reaches its far face.
+    source = [[3490.0, 4210.0, 0.0], [1460.0, 4210.0, 0.0]]
+    closed = [[3390.0, 4210.0, 0.0], [1200.0, 4210.0, 0.0]]
+    assert not wall_path_matches_source_constraint(closed, source, tolerance=80)
+    assert wall_path_matches_source_constraint(
+        closed, source, tolerance=80, extension=CORNER_CLOSE_EXTENSION_MM
+    )
+    assert not wall_path_matches_source_constraint(
+        [[3390.0, 4600.0, 0.0], [1200.0, 4600.0, 0.0]],
+        source,
+        tolerance=80,
+        extension=CORNER_CLOSE_EXTENSION_MM,
     )
 
 

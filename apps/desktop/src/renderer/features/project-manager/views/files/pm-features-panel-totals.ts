@@ -1,7 +1,7 @@
 import type { FeatureGanttRollup } from './pm-feature-gantt-rollup'
 import type { PmFeatureRow } from './pm-features-catalog'
 
-export type FeaturesFundsTotals = {
+type FeaturesFundsTotals = {
   /** Sum of allocated 工程数量 across visible funds rows. */
   amount: number
   /** Sum of 合价 (工程数量 × 单价) across visible funds rows. */
@@ -55,7 +55,7 @@ export function computeFundsTotals(
   }
 }
 
-export type ResourceStatTotals = {
+type ResourceStatTotals = {
   /** Sum of 合价 (pricingQuantity × unitPrice). Always aggregated when finite. */
   totalPrice: number | null
   /**

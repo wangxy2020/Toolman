@@ -17,31 +17,25 @@ import {
   work5RequiresDiagnosticAnalysis
 } from './epcWork5PaymentReportUtils'
 
-export {
-  EPC_WORK5_PAYMENT_COMMAND_DESCRIPTION,
-  EPC_WORK5_PAYMENT_COMMAND_TEMPLATE,
-  EPC_WORK5_PAYMENT_REPORT_TITLE
-} from '@toolman/shared'
-
 /** epc <ipcx|ipc4|…> to payment */
 const EPC_WORK5_COMMAND_LINE_PATTERN = /^epc\s+(\S+)\s+to\s+payment\s*$/i
 
 const PLACEHOLDER_IPC_TOKENS = new Set(['ipcx', 'schx-ipcx', 'ipc_x', 'ipc-x'])
 
-export const normalizeEpcWork5CommandInput = (command: string): string =>
+const normalizeEpcWork5CommandInput = (command: string): string =>
   command.trim().split('\n')[0]?.trim().replace(/^\//, '') ?? ''
 
-export const isEpcWork5PaymentCommand = (text: string): boolean =>
+const isEpcWork5PaymentCommand = (text: string): boolean =>
   EPC_WORK5_COMMAND_LINE_PATTERN.test(normalizeEpcWork5CommandInput(text))
 
 /** 是否为内置工作 5 快捷短语（按 ID） */
-export const isBuiltinEpcWork5PaymentQuickPhraseId = (phraseId: string | undefined): boolean =>
+const isBuiltinEpcWork5PaymentQuickPhraseId = (phraseId: string | undefined): boolean =>
   phraseId === EPC_WORK5_PAYMENT_DEFAULT_QUICK_PHRASE_ID
 
 const normalizeText = (text: string): string => text.trim().replace(/\r\n/g, '\n')
 
 /** 是否匹配工作 5 快捷短语 / 自然语言工作流说明 */
-export const isEpcWork5PaymentWorkflowInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
+const isEpcWork5PaymentWorkflowInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
   if (isBuiltinEpcWork5PaymentQuickPhraseId(options?.quickPhraseId)) return true
   const trimmed = normalizeText(text)
   if (!trimmed) return false
@@ -54,7 +48,7 @@ export const isEpcWork5PaymentWorkflowInput = (text: string, options?: { quickPh
 }
 
 /** 斜杠命令或快捷短语：同一套进度款支付信息统计工作 */
-export const isEpcWork5PaymentWorkInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
+const isEpcWork5PaymentWorkInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
   if (isBuiltinEpcWork5PaymentQuickPhraseId(options?.quickPhraseId)) return true
   const trimmed = text.trim()
   if (!trimmed) return false
@@ -63,7 +57,7 @@ export const isEpcWork5PaymentWorkInput = (text: string, options?: { quickPhrase
 }
 
 /** 解析工作 5 执行命令 */
-export const parseEpcWork5PaymentCommandInput = (
+const parseEpcWork5PaymentCommandInput = (
   rawText: string
 ): { matched: boolean; period?: string; usesPlaceholders?: boolean } => {
   const lines = rawText
@@ -90,7 +84,7 @@ export const parseEpcWork5PaymentCommandInput = (
   return { matched: true, period, usesPlaceholders }
 }
 
-export interface EpcWork5PaymentWorkLaunch {
+interface EpcWork5PaymentWorkLaunch {
   matched: boolean
   period?: string
   /** 对话框用户气泡展示（斜杠命令保持简洁原文） */
@@ -99,7 +93,7 @@ export interface EpcWork5PaymentWorkLaunch {
   workflowUserRequest: string
 }
 
-export const getEpcWork5PaymentWorkflowUserRequest = (
+const getEpcWork5PaymentWorkflowUserRequest = (
   rawText: string,
   options?: { quickPhraseId?: string }
 ): string => {

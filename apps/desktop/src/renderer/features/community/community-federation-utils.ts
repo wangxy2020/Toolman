@@ -1,6 +1,6 @@
 import type { CommunityResourceItem } from '@toolman/shared'
 
-export const FEDERATION_SOURCE_LABELS: Record<
+const FEDERATION_SOURCE_LABELS: Record<
   NonNullable<CommunityResourceItem['federationSource']>,
   string
 > = {

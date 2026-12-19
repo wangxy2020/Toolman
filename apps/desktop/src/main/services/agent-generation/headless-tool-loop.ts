@@ -7,7 +7,7 @@ import {
   sanitizeChatMessagesForToolPairing,
 } from './chat-context-fit'
 import { getModelGateway } from './stream-completion'
-import { estimateTokenCount } from './token-usage'
+import { estimateTokenCount, IMAGE_DATA_URL_TOKEN_COST } from './token-usage'
 
 export interface HeadlessToolOutcome {
   /** Full text handed back to the model as the tool result. */
@@ -16,7 +16,7 @@ export interface HeadlessToolOutcome {
   images?: Array<{ label: string; dataUrl: string }>
 }
 
-export interface HeadlessToolLoopOptions {
+interface HeadlessToolLoopOptions {
   providerConfig: NonNullable<ReturnType<typeof getProviderConfig>>
   model: string
   /** Mutated in place: assistant tool calls and tool results are appended. */
@@ -37,7 +37,7 @@ export interface HeadlessToolLoopOptions {
   extraBody?: Record<string, unknown>
 }
 
-export interface HeadlessToolLoopResult {
+interface HeadlessToolLoopResult {
   rounds: number
   hitRoundLimit: boolean
   /** Text of the final model turn that made no tool call. */
@@ -53,7 +53,6 @@ export async function runHeadlessToolLoop(options: HeadlessToolLoopOptions): Pro
   const gateway = getModelGateway()
   let round = 0
   let finalText = ''
-
   while (round < options.maxRounds) {
     if (options.signal?.aborted) throw new ProviderError('任务已取消')
     if (options.shouldContinue && !options.shouldContinue()) {
@@ -118,6 +117,7 @@ export async function runHeadlessToolLoop(options: HeadlessToolLoopOptions): Pro
 
     // Local providers often omit usage on tool rounds — estimate so the UI is not blank/zero.
     if (!reportedUsage && options.onUsage) {
+      let images = 0
       const promptChars = requestMessages
         .map((message) => {
           const content = message.content
@@ -127,13 +127,16 @@ export async function runHeadlessToolLoop(options: HeadlessToolLoopOptions): Pro
             .map((part) => {
               if (typeof part === 'string') return part
               if (part && typeof part === 'object' && 'text' in part) return String((part as { text?: unknown }).text ?? '')
+              if (part && typeof part === 'object') images += 1
               return ''
             })
             .join('\n')
         })
         .join('\n')
       const toolArgs = toolCalls.map((call) => `${call.name}:${call.arguments ?? ''}`).join('\n')
-      const prompt = estimateTokenCount(promptChars)
+      // Tool schemas are re-sent every round and often outweigh the messages.
+      const toolTokens = options.tools.length ? estimateTokenCount(JSON.stringify(options.tools)) : 0
+      const prompt = estimateTokenCount(promptChars) + toolTokens + images * IMAGE_DATA_URL_TOKEN_COST
       const completion = estimateTokenCount(`${streamedContent}\n${toolArgs}`)
       options.onUsage({ prompt, completion, total: prompt + completion })
     }

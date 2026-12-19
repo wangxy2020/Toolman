@@ -2,7 +2,7 @@ import type { EpcProjectRecord, PmDomain, PmWorkItemPriority } from '@toolman/sh
 
 import { daysFromNow, type DemoWorkItemSeed } from './pm-seed-types'
 
-export function buildProgressWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
+function buildProgressWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
   const riskPriority: PmWorkItemPriority =
     mock.status === 'critical' ? 'urgent' : mock.status === 'warning' ? 'high' : 'normal'
   return [
@@ -55,7 +55,7 @@ export function buildProgressWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItem
   ]
 }
 
-export function buildCostWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
+function buildCostWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
   const settlementRate = Math.round((mock.settledAmount / mock.contractValue) * 100)
   const riskPriority: PmWorkItemPriority =
     mock.status === 'critical' ? 'urgent' : mock.pendingAmount > 10_000_000 ? 'high' : 'normal'
@@ -116,7 +116,7 @@ export function buildCostWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed
   ]
 }
 
-export function buildResourceWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
+function buildResourceWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
   const riskPriority: PmWorkItemPriority =
     mock.status === 'critical' ? 'urgent' : mock.status === 'warning' ? 'high' : 'normal'
   return [

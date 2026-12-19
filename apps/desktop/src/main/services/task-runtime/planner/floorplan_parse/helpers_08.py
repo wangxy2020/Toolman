@@ -83,6 +83,15 @@ def drawing_matches_request(path: Path, requested: str) -> bool:
     key = normalize_drawing_key(requested)
     if not key:
         return False
+    requested_suffix = Path(key).suffix.lower()
+    path_suffix = path.suffix.lower()
+    vector_ext = {".dwg", ".dxf"}
+    raster_ext = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".pdf"}
+    # floorplan.dwg must not match a preview image named final_floorplan_design.png.
+    if requested_suffix in vector_ext and path_suffix not in vector_ext:
+        return False
+    if requested_suffix in raster_ext and path_suffix not in raster_ext:
+        return False
     stem = Path(key).stem
     name = path.name.casefold()
     path_stem = path.stem.casefold()

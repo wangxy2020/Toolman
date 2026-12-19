@@ -6,7 +6,7 @@ import { getPageRemark } from './document-page-remarks'
 import { createDocumentPageBodyLookup } from './document-page-bodies'
 import type { DocumentPageFitRecord } from './document-page-fit'
 import { setCachedPageFit } from './document-page-fit-cache'
-import { clearSharedDocumentPageFits } from './document-page-fit-shared'
+import { clearMeasuredDocumentPageFits } from './useFitDocumentPageContent'
 import { resolveParseBodyAttachFlags } from './document-page-preview-policy'
 import { usePdfPreviewPolicy } from './usePdfPreviewPolicy'
 import { TranslationDocumentPageRow } from './TranslationDocumentPageRow'
@@ -19,7 +19,6 @@ import {
 import { useTranslationDocumentWorkspace } from './useTranslationDocumentWorkspace'
 
 export type {
-  PageDisplayBox,
   TranslationDocumentWorkspaceHandle,
 } from './translation-document-workspace-types'
 export { DOCUMENT_PAGE_ZOOM_DEFAULT } from './translation-document-workspace-types'
@@ -80,7 +79,7 @@ export const TranslationDocumentWorkspace = forwardRef<
   useEffect(() => {
     const id = activeDocument?.id
     if (!id) return
-    return () => clearSharedDocumentPageFits(id)
+    return () => clearMeasuredDocumentPageFits(id)
   }, [activeDocument?.id])
   const handleRemarkClose = useCallback(() => onRemarkOpenPageChange?.(null), [onRemarkOpenPageChange])
   const handleRemarkOpen = useCallback(

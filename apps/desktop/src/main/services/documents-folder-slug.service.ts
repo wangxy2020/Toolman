@@ -20,9 +20,9 @@ const DOCUMENTS_FOLDER_SLUG_FILE = 'documents-folder-slug.json'
 /** Folder name for unlogged-in users under ~/Documents/ToolmanData/. */
 export const GUEST_DOCUMENTS_FOLDER_SLUG = '本地用户'
 
-export type DocumentsFolderSlugSource = 'persisted' | 'auth' | 'guest'
+type DocumentsFolderSlugSource = 'persisted' | 'auth' | 'guest'
 
-export interface DocumentsFolderSlugRecord {
+interface DocumentsFolderSlugRecord {
   slug: string
   source: DocumentsFolderSlugSource
   createdAt: number
@@ -119,7 +119,7 @@ function isAuthSessionLoggedIn(): boolean {
 }
 
 /** Primary login account (email local-part), only when session is logged in. */
-export function resolveAuthAccountDocumentsFolderSlug(): string | null {
+function resolveAuthAccountDocumentsFolderSlug(): string | null {
   if (!isAuthSessionLoggedIn()) return null
 
   try {
@@ -150,7 +150,7 @@ export function resolveAuthAccountDocumentsFolderSlug(): string | null {
   return null
 }
 
-export function computeExpectedDocumentsFolderSlug(): DocumentsFolderSlugRecord {
+function computeExpectedDocumentsFolderSlug(): DocumentsFolderSlugRecord {
   const authSlug = resolveAuthAccountDocumentsFolderSlug()
   if (authSlug) {
     return { slug: authSlug, source: 'auth', createdAt: Date.now() }
@@ -189,7 +189,7 @@ function writePersistedDocumentsFolderSlugRecord(record: DocumentsFolderSlugReco
   resetDocumentsFolderSlugCache()
 }
 
-export function getDocumentsFolderSlugRecord(): DocumentsFolderSlugRecord {
+function getDocumentsFolderSlugRecord(): DocumentsFolderSlugRecord {
   const expected = computeExpectedDocumentsFolderSlug()
   const persisted = readPersistedDocumentsFolderSlugRecord()
 
@@ -207,7 +207,7 @@ export function getDocumentsFolderSlugRecord(): DocumentsFolderSlugRecord {
   return persisted
 }
 
-export interface DocumentsFolderSlugSyncResult {
+interface DocumentsFolderSlugSyncResult {
   changed: boolean
   previousSlug?: string
   nextSlug?: string
@@ -237,6 +237,6 @@ export function getDocumentsFolderSlug(): string {
   return record.slug
 }
 
-export function resetDocumentsFolderSlugCache(): void {
+function resetDocumentsFolderSlugCache(): void {
   cachedSlug = null
 }

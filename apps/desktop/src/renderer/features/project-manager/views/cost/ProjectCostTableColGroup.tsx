@@ -9,7 +9,7 @@ import {
   type CostTableAutoColWidths,
 } from './pm-cost-table-auto-cols'
 
-export interface ProjectCostTableColGroupProps {
+interface ProjectCostTableColGroupProps {
   columnVisibility: CostColumnVisibility
   autoColWidths?: CostTableAutoColWidths
   showMeteringColumns?: boolean

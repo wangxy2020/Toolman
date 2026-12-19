@@ -2,20 +2,20 @@ import { createRequire } from 'node:module'
 
 import { resolveNativeAddonPath } from '../../bootstrap/native-module-path'
 
-export interface NativeLibp2pPeer {
+interface NativeLibp2pPeer {
   peerId: string
   transport: string
   connectedAt: number
 }
 
-export interface NativeDhtHealth {
+interface NativeDhtHealth {
   mode: string
   bootstrapCount: number
   ready: boolean
   error?: string | null
 }
 
-export interface NativeNetworkSnapshot {
+interface NativeNetworkSnapshot {
   running: boolean
   localPeerId?: string | null
   peerCount: number
@@ -24,7 +24,7 @@ export interface NativeNetworkSnapshot {
   error?: string | null
 }
 
-export interface Libp2pNativeModule {
+interface Libp2pNativeModule {
   ping(): string
   version(): string
   networkStart(dataDir: string, configJson: string): void
@@ -44,7 +44,7 @@ export interface Libp2pNativeModule {
   dhtDrainProviderResults(): { results: NativeDhtProviderResult[] }
 }
 
-export interface NativeDhtProviderResult {
+interface NativeDhtProviderResult {
   cid: string
   providers: string[]
   completed: boolean
@@ -52,7 +52,7 @@ export interface NativeDhtProviderResult {
   at: number
 }
 
-export interface NativePubsubMessage {
+interface NativePubsubMessage {
   topic: string
   data: Buffer
   fromPeerId: string

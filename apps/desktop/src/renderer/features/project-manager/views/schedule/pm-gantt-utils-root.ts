@@ -8,7 +8,7 @@ export function isGanttProjectRootId(id: string | null | undefined): boolean {
 }
 
 /** Build a display-only project summary row spanning the schedule envelope. */
-export function buildGanttProjectRootItem(
+function buildGanttProjectRootItem(
   project: PmProject,
   items: PmWorkItem[],
 ): PmWorkItem {

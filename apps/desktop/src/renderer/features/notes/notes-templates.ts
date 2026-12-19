@@ -1,4 +1,4 @@
-export interface NoteTemplate {
+interface NoteTemplate {
   id: string
   name: string
   description: string
@@ -7,7 +7,7 @@ export interface NoteTemplate {
   tags: string[]
 }
 
-export const NOTE_TEMPLATES: NoteTemplate[] = [
+const NOTE_TEMPLATES: NoteTemplate[] = [
   {
     id: 'blank',
     name: '空白笔记',

@@ -9,7 +9,6 @@ import {
   type SupportedFileKind,
 } from '@toolman/knowledge'
 import type { ContentBlock } from '@toolman/shared'
-import { DOCX_MCP_SERVER_ID, EXCEL_MCP_SERVER_ID } from '@toolman/shared'
 import { writeBlobFromBuffer } from '../blob.service'
 import { resolveAttachmentReadPath } from '../resolve-user-content-blocks.service'
 import { CHAT_OCR_MAX_PAGES } from '../document-ocr.service'
@@ -124,7 +123,7 @@ function readTextFileSnippet(readPath: string): string {
   return truncated ? `${content}\n\n（文件内容过长，已截断）` : content
 }
 
-export async function preparePdfBlock(
+async function preparePdfBlock(
   block: Extract<ContentBlock, { type: 'file' }>,
   readPath: string,
   fileName: string,
@@ -303,4 +302,3 @@ export async function prepareFileBlock(
   throw new Error(`「${fileName}」暂不支持在聊天中直接处理该文件类型`)
 }
 
-export { DOCX_MCP_SERVER_ID, EXCEL_MCP_SERVER_ID }

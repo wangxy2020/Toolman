@@ -19,7 +19,7 @@ export interface OcrPageRegionConsensus {
  * Institutional crest only — bare DEPARTMENT is too common on ordinary letters
  * ("Claims Department") and must not trigger gray page-header styling.
  */
-export const LETTERHEAD_HINT =
+const LETTERHEAD_HINT =
   /\b(?:MINISTRY|CORPORATION|REPUBLIC|GOVERNMENT|AUTHORITY|COMMISSION|SISI\s+NDIYO|ISI\s+NDIYO|UNITED\s+REPUBLIC|NATIONAL\s+INSURANCE)\b/i
 
 export const FOOTER_HINT =
@@ -27,7 +27,7 @@ export const FOOTER_HINT =
   /\b(?:NIC\s+Insurance\s+House|Bima\s+House|P\.?\s*O\.?\s*Box|ISO\s*Certified|Samora|Pamba\s+Road|Everyone\s+is\s+liable|Tel\s*:|Email\s*:|Fax\s*:|www\.|https?:\/\/)\b/i
 
 /** Strong institutional/page-footer signals — not a letter recipient block. */
-export const INSTITUTIONAL_FOOTER_HINT =
+const INSTITUTIONAL_FOOTER_HINT =
   /\b(?:NIC\s+Insurance\s+House|Bima\s+House|ISO\s*Certified|Everyone\s+is\s+liable|Tel\s*:|Email\s*:|Fax\s*:|www\.|https?:\/\/)\b/i
 
 /** Greeting / closing — body text, not muted letter meta. */

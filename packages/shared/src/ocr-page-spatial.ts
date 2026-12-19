@@ -16,7 +16,7 @@ export interface OcrPageBandTexts {
 export const OCR_PAGE_HEADER_BAND_RATIO = 0.18
 export const OCR_PAGE_FOOTER_BAND_RATIO = 0.14
 /** Overlap so cropped lines are not bisected. */
-export const OCR_PAGE_BAND_OVERLAP_RATIO = 0.03
+const OCR_PAGE_BAND_OVERLAP_RATIO = 0.03
 
 function nonEmptyLines(text: string): string[] {
   return text

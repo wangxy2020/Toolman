@@ -27,8 +27,6 @@ import {
 import { updateAssistantName } from './chat-page-handlers'
 import { useChatPageSidebars, type ChatPageSidebarsProps } from './useChatPageSidebars'
 
-export type { ChatPageSidebarsProps }
-export { useChatPageSidebars } from './useChatPageSidebars'
 
 export function ChatPageSidebars(props: ChatPageSidebarsProps) {
   const {

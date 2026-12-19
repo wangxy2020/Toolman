@@ -91,6 +91,7 @@ def test_execute_bridge_operations_sends_operations_in_order():
     batch_ops = bridge.requests[0]["params"]["operations"]
     assert batch_ops[0]["operation_type"] == "create_wall"
     assert batch_ops[1]["operation_type"] == "place_component"
+    assert report["results"][0]["request"]["params"]["payload"] == {"start": [0, 0, 0]}
     assert bridge.disconnected is False
 
 
@@ -481,3 +482,52 @@ def test_sync_execution_report_records_hosted_opening_results():
         ]["opening_results"][0]["opening_id"]
         == "east_window"
     )
+
+
+def test_sync_writes_wall_ids_from_batch_payload():
+    class Bridge:
+        def send(self, request):
+            if request.get("method") == "execute_operations":
+                operation = request["params"]["operations"][0]
+                return {
+                    "result": {
+                        "status": "success",
+                        "results": [
+                            {
+                                "index": 0,
+                                "operation_id": operation["operation_id"],
+                                "operation_type": operation["operation_type"],
+                                "ok": True,
+                                "result": {"entity_ids": ["su-wall-9"], "status": "success"},
+                            }
+                        ],
+                    }
+                }
+            raise AssertionError(request)
+
+        def disconnect(self):
+            return None
+
+    report = execute_bridge_operations(
+        [
+            {
+                "operation_id": "wall_wall_001",
+                "operation_type": "create_wall",
+                "payload": {"wall_id": "wall_001", "wall_segment_id": "wall_001"},
+            }
+        ],
+        bridge=Bridge(),
+    )
+    design_model = {
+        "walls": {
+            "wall_001": {
+                "path": [[0, 0, 0], [1000, 0, 0]],
+                "height": 2700,
+                "thickness": 200,
+            }
+        },
+        "openings": {},
+    }
+    sync = sync_execution_report_to_design_model(design_model, report)
+    assert sync["updated_walls"] == ["wall_001"]
+    assert design_model["walls"]["wall_001"]["execution"]["entity_ids"] == ["su-wall-9"]

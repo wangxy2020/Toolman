@@ -38,7 +38,7 @@ export class PlannerError extends Error {
   }
 }
 
-export interface TaskPlannerOptions {
+interface TaskPlannerOptions {
   workerId?: string
   signal?: AbortSignal
   execute?: boolean
@@ -283,4 +283,3 @@ export async function runTaskPlanner(input: unknown, options: TaskPlannerOptions
   return plannedTask
 }
 
-export { taskPlanToStepRecords, countExecutablePlanSteps }

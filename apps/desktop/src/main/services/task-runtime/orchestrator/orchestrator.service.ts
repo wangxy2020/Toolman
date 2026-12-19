@@ -13,12 +13,12 @@ import { getAgentTask, repairTaskWorkspaceRecord, updateAgentTaskRecord } from '
 import { isTerminalTaskStatus } from '../state-machine'
 import { emitTaskFinished } from '../task-event.service'
 import { prepareTaskToolRuntime } from '../task-runtime-tool-context'
-import { looksLikeSketchUpGoal } from '../planner/plan-repair-goals'
+import { taskUsesSketchUpAgent } from '../agent-loop/agent-route'
 import { syncTaskTokenLimitFromAssistant } from '../sync-task-token-limit'
 import { syncWorkflowCriteriaOntoTask } from '../workflow-task-criteria'
 
 /** Safety cap for plan → execute → reflect → replan loops (adaptive short plans). */
-export const TASK_MAX_ORCHESTRATOR_LOOPS = 32
+const TASK_MAX_ORCHESTRATOR_LOOPS = 32
 
 export class OrchestratorError extends Error {
   constructor(
@@ -113,9 +113,12 @@ export async function runTaskOrchestrator(
 
   logStructured('task-runtime', 'info', `task orchestrator started: ${task.id}`)
 
-  // SketchUp tasks run as a tool-calling agent loop: the model sees each full tool
-  // result and picks the next tool. No fixed plan, no plan rewriters.
-  if (looksLikeSketchUpGoal(`${task.title ?? ''}\n${task.goal ?? ''}`)) {
+  // SketchUp assistants run a tool-calling agent loop: the model reads the request,
+  // sees each full tool result and picks the next tool. No fixed plan, no plan rewriters.
+  if (taskUsesSketchUpAgent(task)) {
+    if (task.metadata?.agentLoop !== true) {
+      task = updateAgentTaskRecord(task.id, { metadata: { ...task.metadata, agentLoop: true } })
+    }
     try {
       return await runTaskAgentLoop(task.id, { workerId, signal: options.signal })
     } catch (error) {

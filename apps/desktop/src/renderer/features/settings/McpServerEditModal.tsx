@@ -96,4 +96,4 @@ export function McpServerEditModal({ draft, creating, onChange, onCancel, onConf
   )
 }
 
-export { EMPTY_STDIO_DRAFT, applyPackageSource } from './mcp-server-edit-utils'
+export { EMPTY_STDIO_DRAFT } from './mcp-server-edit-utils'

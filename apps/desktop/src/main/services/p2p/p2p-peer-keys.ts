@@ -28,7 +28,7 @@ export function resolveDiscoveredNode(deviceId: string): DiscoveredNode | null {
   return listP2pDiscoveredNodes(false).find((node) => node.deviceId === deviceId) ?? null
 }
 
-export function isValidEd25519PublicKeyB64(value: string | null | undefined): value is string {
+function isValidEd25519PublicKeyB64(value: string | null | undefined): value is string {
   const trimmed = value?.trim()
   if (!trimmed || trimmed.length < 40) return false
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {

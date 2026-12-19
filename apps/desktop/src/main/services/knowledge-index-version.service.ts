@@ -9,7 +9,7 @@ import { removeKbVectors } from '@toolman/knowledge'
 import { join } from 'node:path'
 import { getWorkspaceKnowledgeDir } from './knowledge.service'
 
-export function ensureActiveKnowledgeIndexVersion(workspaceId: string, kbId: string): number {
+function ensureActiveKnowledgeIndexVersion(workspaceId: string, kbId: string): number {
   const kb = getKnowledgeBaseRepository().findRowById(kbId, workspaceId)
   if (!kb) return 1
   const repo = getKnowledgeIndexVersionRepository()

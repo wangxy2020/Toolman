@@ -21,7 +21,7 @@ import {
   type MailboxSyncTarget,
 } from './mailboxSync-helpers'
 
-export async function pullMailboxOnce(target: MailboxSyncTarget): Promise<number> {
+async function pullMailboxOnce(target: MailboxSyncTarget): Promise<number> {
   const started = Date.now()
   const grant = await buildMailboxGrant({
     workspaceKey: target.workspaceKey,

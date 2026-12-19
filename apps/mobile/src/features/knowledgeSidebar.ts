@@ -66,7 +66,7 @@ export const KNOWLEDGE_SIDEBAR_SECTIONS: Array<{
 
 export const DEFAULT_FOLDER_LABEL = '默认文件夹'
 
-export const SYSTEM_DEFAULT_FOLDER_KB_NAMES = new Set([
+const SYSTEM_DEFAULT_FOLDER_KB_NAMES = new Set([
   DEFAULT_FOLDER_LABEL,
   '默认网络文件夹',
   '默认本地文件',

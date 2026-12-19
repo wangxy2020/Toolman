@@ -18,7 +18,7 @@ import { useUserCenterAuth, viewSubtitle, viewTitle } from './useUserCenterAuth'
 import { isRegisteredUser } from '../../features/user/user-account-utils'
 import { useI18n } from '../../i18n/useI18n'
 
-export interface UserCenterModalProps {
+interface UserCenterModalProps {
   open: boolean
   initialView?: ViewMode
   initialProfileSubView?: ProfileSubView

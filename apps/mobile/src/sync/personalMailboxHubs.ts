@@ -3,7 +3,7 @@
  * Never depends on official hub.toolman.app — only desktop Sync Hub URLs
  * the browser/app can actually reach (LAN / Tailscale / configured HTTPS).
  */
-import { hostnameOfBaseUrl, isPrivateOrLoopbackHostname, isLoopbackHostname, type DevicePairingRecord } from '@toolman/shared'
+import { isPrivateOrLoopbackHostname, isLoopbackHostname, type DevicePairingRecord } from '@toolman/shared'
 import { Platform } from 'react-native'
 import { createMobileSyncClient, getMobileSyncBaseUrl, rewriteSyncBaseUrlForClient } from './mobileSync-client'
 import { isHostedWebPage } from './desktopDevHost'
@@ -56,6 +56,3 @@ export function mailboxSeqKey(workspaceId: string, baseUrl: string): string {
   return `${workspaceId}::${baseUrl}`
 }
 
-export function describeMailboxBase(baseUrl: string): string {
-  return hostnameOfBaseUrl(baseUrl) || baseUrl
-}

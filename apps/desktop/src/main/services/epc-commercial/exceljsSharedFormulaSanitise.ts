@@ -13,7 +13,7 @@ export function sanitiseWorkbookSharedFormulas(workbook: ExcelJS.Workbook): void
   }
 }
 
-export function sanitiseWorksheetSharedFormulas(worksheet: ExcelJS.Worksheet): void {
+function sanitiseWorksheetSharedFormulas(worksheet: ExcelJS.Worksheet): void {
   worksheet.eachRow({ includeEmpty: false }, (row) => {
     row.eachCell({ includeEmpty: false }, (cell) => {
       if (!hasFormula(cell)) {
@@ -33,4 +33,3 @@ export function sanitiseWorksheetSharedFormulas(worksheet: ExcelJS.Worksheet): v
   })
 }
 
-export { hasFormula }

@@ -10,7 +10,7 @@ export function looksLikeMoneyCell(cell: string): boolean {
   return MONEY_CELL_RE.test(cell.trim().replace(/[()（）]/g, ''))
 }
 
-export function splitPipeCells(value: string): string[] {
+function splitPipeCells(value: string): string[] {
   return value
     .split('|')
     .map((cell) => cell.trim())
@@ -270,7 +270,7 @@ function isPlausibleTable(headers: string[], rows: string[][]): boolean {
   return moneyCount >= Math.max(2, rows.length)
 }
 
-export type ReconstructedTable = {
+type ReconstructedTable = {
   intro: string
   headers: string[]
   rows: string[][]
@@ -354,7 +354,7 @@ function looksLikeScheduleLabel(label: string): boolean {
  * (models often drop `|` / `<table>` and emit「标签 金额标签 金额」).
  * Only runs for clear schedule pages — never ordinary letters with a few amounts.
  */
-export function reconstructTwoColumnSchedule(text: string): ReconstructedTable | null {
+function reconstructTwoColumnSchedule(text: string): ReconstructedTable | null {
   const trimmed = text.trim()
   if (!trimmed) return null
   // Pipe / GFM dumps use the pipe reconstructor — never steal claim grids that
@@ -649,7 +649,7 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
   return null
 }
 
-export function looksLikeTranslationTable(text: string, markdown?: string): boolean {
+function looksLikeTranslationTable(text: string, markdown?: string): boolean {
   const body = `${markdown ?? ''}\n${text}`
   if (/<table\b/i.test(body)) return true
   if (/^\s*\|.+\|/m.test(body) && /\|[-: ]{3,}\|/.test(body)) return true

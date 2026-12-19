@@ -12,7 +12,7 @@ export const DEFAULT_FOLDER_KB_NAMES = {
   sync: DEFAULT_FOLDER_KB_NAME,
 } as const
 
-export const SYSTEM_KB_NAMES = new Set([
+const SYSTEM_KB_NAMES = new Set([
   DEFAULT_FOLDER_KB_NAME,
   ...Object.values(LEGACY_DEFAULT_FOLDER_KB_NAMES),
 ])

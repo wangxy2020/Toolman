@@ -1,7 +1,7 @@
 import { BrowserWindow } from 'electron'
 
 /** Send IPC only when the window and its render frame are still alive. */
-export function safeWebContentsSend(
+function safeWebContentsSend(
   win: BrowserWindow,
   channel: string,
   ...args: unknown[]

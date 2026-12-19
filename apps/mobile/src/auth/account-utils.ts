@@ -1,6 +1,6 @@
 import type { AuthAccountKind, AuthRegion } from './types'
 
-export type ParsedAccountInput =
+type ParsedAccountInput =
   | {
       ok: true
       accountKey: string
@@ -36,7 +36,7 @@ export function parseAccountInput(raw: string, region: AuthRegion): ParsedAccoun
   return { ok: true, accountKey: digits, accountKind: 'phone', email: '', phone: digits }
 }
 
-export function isCnEmailAccountInput(value: string): boolean {
+function isCnEmailAccountInput(value: string): boolean {
   return value.trim().includes('@')
 }
 

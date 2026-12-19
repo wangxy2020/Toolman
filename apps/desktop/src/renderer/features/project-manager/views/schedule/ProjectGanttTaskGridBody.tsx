@@ -5,7 +5,7 @@ import type { Props } from './pm-gantt-task-grid-utils'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 import { ProjectGanttTaskGridBodyRow } from './ProjectGanttTaskGridBodyRow'
 
-export interface ProjectGanttTaskGridBodyProps {
+interface ProjectGanttTaskGridBodyProps {
   gridProps: Props
   state: GanttTaskGridState
 }

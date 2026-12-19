@@ -12,7 +12,7 @@ export type UrgentItemCardModel = {
   overdue: boolean
 }
 
-export type UrgentTodoStats = {
+type UrgentTodoStats = {
   openCount: number
   urgentCount: number
   overdueCount: number
@@ -23,7 +23,7 @@ export type UrgentTodoStats = {
   healthPercent: number
 }
 
-export function isOpenPmWorkItem(item: PmWorkItem): boolean {
+function isOpenPmWorkItem(item: PmWorkItem): boolean {
   return item.status !== 'done' && item.status !== 'cancelled'
 }
 
@@ -31,7 +31,7 @@ export function isOverduePmWorkItem(item: PmWorkItem, now = Date.now()): boolean
   return isOpenPmWorkItem(item) && item.dueDate != null && item.dueDate < now
 }
 
-export function isHighPriorityPmWorkItem(item: PmWorkItem): boolean {
+function isHighPriorityPmWorkItem(item: PmWorkItem): boolean {
   return item.priority === 'urgent' || item.priority === 'high'
 }
 

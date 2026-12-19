@@ -22,7 +22,7 @@ const SETTINGS_TABS: { id: SettingsTab; labelKey: 'general' | 'document' | 'agen
   { id: 'agent', labelKey: 'agent' },
 ]
 
-export type TranslationSettingsAssistantOption = {
+type TranslationSettingsAssistantOption = {
   id: string
   name: string
 }

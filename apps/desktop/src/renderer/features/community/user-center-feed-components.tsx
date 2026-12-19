@@ -6,7 +6,7 @@ import { useCommunityCommentExpansion } from './useCommunityCommentExpansion'
 import { useI18n } from '../../i18n/useI18n'
 import type { FeedStat } from './user-center-panel-utils'
 
-export function FeedStatIcon({ kind }: { kind: FeedStat['kind'] }) {
+function FeedStatIcon({ kind }: { kind: FeedStat['kind'] }) {
   if (kind === 'like') {
     return (
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">

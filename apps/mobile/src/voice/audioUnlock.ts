@@ -80,26 +80,6 @@ function warmEdgeTtsApi(): void {
   })
 }
 
-export function isAudioPlaybackUnlocked(): boolean {
-  return Boolean((globalThis as AudioHost)[AUDIO_UNLOCKED_KEY])
-}
-
-export function resetAudioUnlockStateForTests(): void {
-  const host = globalThis as AudioHost
-  delete host[AUDIO_UNLOCKED_KEY]
-  delete host[WARMED_TTS_KEY]
-  delete host[SPEECH_UNLOCKED_KEY]
-  const audio = host[AUDIO_KEY]
-  if (audio) {
-    try {
-      audio.pause()
-    } catch {
-      // ignore
-    }
-  }
-  delete host[AUDIO_KEY]
-}
-
 export function unlockAudioPlayback(): void {
   if (typeof window === 'undefined') return
   const host = globalThis as AudioHost

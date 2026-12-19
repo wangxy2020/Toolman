@@ -303,11 +303,6 @@ describe('SketchUp agent loop integration', () => {
       { name: mcp('get_scene_info'), arguments: '{}' },
       { name: mcp('review_model_against_import_source'), arguments: '{"project_path":"."}' },
       { name: mcp('verify_scene_against_design_model'), arguments: '{"project_path":"."}' },
-      { name: mcp('capture_design'), arguments: '{"output_path":"scripts/su_phases/model_capture.png"}' },
-      {
-        name: 'toolman_view_image',
-        arguments: '{"path":"scripts/su_phases/model_capture.png","purpose":"核对落模"}',
-      },
       { name: 'toolman_finish_task', arguments: '{"summary":"落模完成"}' },
     ]
     updateAgentTaskRecord(parsed.id, {
@@ -320,6 +315,5 @@ describe('SketchUp agent loop integration', () => {
     expect(modeled.status).toBe('completed')
     expect(modeled.metadata?.awaitingFloorplanConfirm).not.toBe(true)
     expect(modeled.history.some((step) => step.title === 'verify_scene_against_design_model')).toBe(true)
-    expect(modeled.metadata?.floorplanModelVisionReviewed).toBe(true)
   })
 })

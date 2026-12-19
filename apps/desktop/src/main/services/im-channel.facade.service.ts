@@ -1,6 +1,5 @@
 import { ImChannelTestInputSchema } from '@toolman/shared'
 import {
-  getWebhookPort,
   listImChannelConfigsPublic,
   upsertImChannelConfig,
 } from './channel-config.service'
@@ -53,4 +52,3 @@ export async function shutdownChannels(): Promise<void> {
   await stopChannelManager()
 }
 
-export { getWebhookPort }

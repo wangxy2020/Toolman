@@ -20,7 +20,7 @@ import {
 import type { GanttMenuDropdownKey } from './useProjectGanttMenuBar'
 import type { GanttMenuAction, GanttMenuItem } from './ProjectGanttMenuBarTypes'
 
-export const GANTT_MENU_ICON_SIZE = 16
+const GANTT_MENU_ICON_SIZE = 16
 
 export function buildGanttMenuItems(input: {
   t: (key: string) => string

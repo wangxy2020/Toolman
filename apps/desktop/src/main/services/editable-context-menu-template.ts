@@ -1,4 +1,4 @@
-export type EditableContextMenuParams = {
+type EditableContextMenuParams = {
   isEditable: boolean
   selectionText?: string
   editFlags?: {
@@ -11,7 +11,7 @@ export type EditableContextMenuParams = {
   }
 }
 
-export type EditableContextMenuItem =
+type EditableContextMenuItem =
   | { role: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'; enabled: boolean }
   | { type: 'separator' }
 

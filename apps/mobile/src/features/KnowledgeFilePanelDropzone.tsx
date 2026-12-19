@@ -1,7 +1,7 @@
 import { Pressable, Text } from 'react-native'
 import { styles } from './KnowledgeFilePanelStyles'
 
-export type KnowledgeFilePanelDropzoneProps = {
+type KnowledgeFilePanelDropzoneProps = {
   isUrlMode: boolean
   dragOver: boolean
   disabled: boolean

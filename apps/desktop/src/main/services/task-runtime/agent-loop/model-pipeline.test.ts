@@ -22,7 +22,6 @@ function project(model: Record<string, unknown>): string {
 const OK_OUTPUT: Record<string, string> = {
   execute_project_model: '{"status":"success"}',
   verify_scene_against_design_model: '{"status":"passed"}',
-  capture_design: '{"status":"ok","output_path":"scripts/su_phases/model_capture.png"}',
   toolman_wall_contour_floors: '{"status":"needs_confirmation","floors_created":3}',
   toolman_ceiling_zones: '{"status":"passed","ceilings_created":1}',
   organize_project_entities: '{"status":"success"}',
@@ -47,9 +46,8 @@ describe('floorplan model pipeline', () => {
       'toolman_ceiling_zones',
       'organize_project_entities',
       'verify_scene_against_design_model',
-      'capture_design',
     ])
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
   })
 
   it('applies the user size before execute when it conflicts with the drawing', async () => {
@@ -62,7 +60,7 @@ describe('floorplan model pipeline', () => {
       await runFloorplanModelPipeline({
         workingDirectory: root,
         toolNames: TOOLS,
-        goalText: '客厅 4.2×3.0，净高 2800，按图纸建模',
+        requirementsText: '客厅 4.2×3.0，净高 2800',
         runStep: runner([], {
           toolman_place_mep: '{"status":"passed"}',
           toolman_capture_presentation: '{"status":"passed","shots":[]}',
@@ -87,7 +85,8 @@ describe('floorplan model pipeline', () => {
       await runFloorplanModelPipeline({
         workingDirectory: root,
         toolNames: TOOLS,
-        goalText: '按图纸做全屋建模，包括开关插座和游览视频',
+        includeMep: true,
+        includePresentation: true,
         runStep: runner(calls, {
           toolman_place_mep: '{"status":"passed","device_count":3,"pipe_count":1}',
           toolman_capture_presentation: '{"status":"passed","rendered":false,"shots":[{"room":"客厅","path":"scripts/su_phases/presentation_客厅.png"}]}',
@@ -99,7 +98,7 @@ describe('floorplan model pipeline', () => {
     expect(calls.indexOf('toolman_place_mep')).toBeLessThan(calls.indexOf('organize_project_entities'))
     expect(calls).toContain('toolman_capture_presentation')
     expect(calls).toContain('toolman_export_walkthrough')
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
   })
 
   it('does not place lights or export a walkthrough when the user asked only for walls, floors and openings', async () => {
@@ -112,14 +111,13 @@ describe('floorplan model pipeline', () => {
       await runFloorplanModelPipeline({
         workingDirectory: root,
         toolNames: TOOLS,
-        goalText: '工作区中有一份dwg图纸，其中没有布置家具，按图纸建模，包括墙、地、门窗。',
         runStep: runner(calls),
       }),
     )
     expect(calls).not.toContain('toolman_place_mep')
     expect(calls).not.toContain('toolman_capture_presentation')
     expect(calls).not.toContain('toolman_export_walkthrough')
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
   })
 
   it('applies recorded finishes after grouping and before the scene check', async () => {
@@ -140,7 +138,7 @@ describe('floorplan model pipeline', () => {
     )
     expect(calls.indexOf('toolman_apply_finishes')).toBeGreaterThan(calls.indexOf('organize_project_entities'))
     expect(calls.indexOf('toolman_apply_finishes')).toBeLessThan(calls.indexOf('verify_scene_against_design_model'))
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
   })
 
   it('places parsed furniture before grouping when the design model has furniture', async () => {
@@ -158,7 +156,7 @@ describe('floorplan model pipeline', () => {
     )
     expect(calls).toContain('place_parsed_furniture')
     expect(calls.indexOf('place_parsed_furniture')).toBeLessThan(calls.indexOf('organize_project_entities'))
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
   })
 
   it('passes clean_before_execute when running execute_project_model', async () => {
@@ -175,7 +173,7 @@ describe('floorplan model pipeline', () => {
         },
       }),
     )
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
     expect(argsLog.find((row) => row.name === 'execute_project_model')?.args).toMatchObject({
       clean_before_execute: true,
     })
@@ -205,7 +203,7 @@ describe('floorplan model pipeline', () => {
     )
     expect(calls).toContain('verify_scene_against_design_model')
     expect(organizeArgs[0]?.force).toBe(true)
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
   })
 
   it('skips execute/floors when geometry was already built', async () => {
@@ -223,7 +221,7 @@ describe('floorplan model pipeline', () => {
     expect(calls).not.toContain('toolman_wall_contour_floors')
     expect(calls).toContain('organize_project_entities')
     expect(calls).toContain('verify_scene_against_design_model')
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
     expect(result.geometry_ready).toBe(true)
   })
 
@@ -256,7 +254,7 @@ describe('floorplan model pipeline', () => {
     expect(calls.filter((name) => name === 'organize_project_entities')).toHaveLength(2)
     expect(calls).toContain('execute_project_model')
     expect(calls).toContain('toolman_wall_contour_floors')
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
     expect(result.geometry_ready).toBe(true)
   })
 
@@ -274,7 +272,7 @@ describe('floorplan model pipeline', () => {
       }),
     )
     expect(calls).toContain('organize_project_entities')
-    expect(result.status).toBe('needs_vision')
+    expect(result.status).toBe('passed')
   })
 
   it('stops at the first failed step and hands the rest to the model', async () => {
@@ -294,6 +292,24 @@ describe('floorplan model pipeline', () => {
       failed_stage: 'verify_scene_against_design_model',
       geometry_ready: true,
     })
+  })
+
+  it('still captures when verify compared the scene and found a mismatch', async () => {
+    const root = project({ walls: { w1: {} } })
+    const calls: string[] = []
+    const result = JSON.parse(
+      await runFloorplanModelPipeline({
+        workingDirectory: root,
+        toolNames: TOOLS,
+        runStep: runner(calls, {
+          verify_scene_against_design_model:
+            '{"status":"failed","missing":[{"kind":"ceiling","id":"ceiling_001","name":"吊顶_ceiling_001"}],"bbox_mismatch":[]}',
+        }),
+      }),
+    )
+    expect(calls).not.toContain('capture_design')
+    expect(result.status).toBe('passed')
+    expect(result.warnings.join(' ')).toContain('吊顶_ceiling_001')
   })
 
   it('refuses to model a leftover CAD design when the current drawing is an image without walls', async () => {
@@ -360,8 +376,8 @@ describe('floorplan model pipeline', () => {
     )
     expect(calls.filter((name) => name === 'organize_project_entities')).toHaveLength(2)
     expect(calls).toContain('verify_scene_against_design_model')
-    expect(calls).toContain('capture_design')
-    expect(result.status).toBe('needs_vision')
+    expect(calls).not.toContain('capture_design')
+    expect(result.status).toBe('passed')
     expect(result.warnings.join(' ')).toContain('分组回执丢失')
   })
 

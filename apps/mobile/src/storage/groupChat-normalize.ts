@@ -113,7 +113,7 @@ export function normalizeActivity(value: unknown): GroupActivity | null {
   }
 }
 
-export function normalizeInvite(value: unknown): GroupInvite | null {
+function normalizeInvite(value: unknown): GroupInvite | null {
   if (!value || typeof value !== 'object') return null
   const item = value as Partial<GroupInvite>
   if (

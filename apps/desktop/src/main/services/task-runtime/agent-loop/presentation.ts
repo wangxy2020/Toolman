@@ -1,6 +1,6 @@
 /** Room cameras for presentation captures. */
 
-export interface RoomCamera {
+interface RoomCamera {
   room: string
   eye: [number, number, number]
   target: [number, number, number]

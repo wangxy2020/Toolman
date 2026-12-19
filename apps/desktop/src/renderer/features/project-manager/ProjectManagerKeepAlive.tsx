@@ -4,7 +4,7 @@ import { memo } from 'react'
 /** Keep visited panels mounted, but freeze inactive ones so parent re-renders
  * (e.g. chat context updates) do not re-render hidden heavy trees.
  */
-export const KeepAliveSlotBody = memo(
+const KeepAliveSlotBody = memo(
   function KeepAliveSlotBody({
     active,
     children,

@@ -135,6 +135,11 @@ def run(ctx: dict) -> None:
                 )
             raw_segs = chosen_cluster
             wall_cluster_selection += f"; selected_of_{len(clusters)}"
+        from .plan_region import summarize_plan_candidates
+
+        ctx["plan_candidates"] = summarize_plan_candidates(
+            clusters, raw_segs if len(clusters) > 1 else clusters[0], ctx.get("cad_to_mm") or 1.0
+        )
     wall_xs = [seg[key] for seg in raw_segs for key in ("x1", "x2")]
     wall_ys = [seg[key] for seg in raw_segs for key in ("y1", "y2")]
     if wall_xs and wall_ys:

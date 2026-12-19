@@ -21,7 +21,7 @@ import { formatCommunityCount } from './communityListFormat'
 import { colors } from '../theme'
 import { uiStyles } from './communityPanelUi.styles'
 
-export type CommunityCardActionHandlers = {
+type CommunityCardActionHandlers = {
   onLike?: () => void
   onDislike?: () => void
   onFavorite?: () => void

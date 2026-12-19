@@ -124,7 +124,7 @@ function markLocalHubNotRunning(): void {
 }
 
 /** Re-attach when the cached client points at a dead port (common in dual-instance dev). */
-export async function refreshCommunityHubClientIfNeeded(): Promise<boolean> {
+async function refreshCommunityHubClientIfNeeded(): Promise<boolean> {
   if (
     httpClient &&
     currentStatus.running &&

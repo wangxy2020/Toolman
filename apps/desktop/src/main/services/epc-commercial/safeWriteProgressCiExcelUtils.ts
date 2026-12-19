@@ -1,6 +1,6 @@
 import ExcelJS from 'exceljs'
 
-export const HIGHLIGHT_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }
+const HIGHLIGHT_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }
 
 export const cellText = (cell: ExcelJS.Cell): string => {
   try {

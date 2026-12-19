@@ -100,7 +100,7 @@ function resolveAuthingAccessTokenForIdentity(identityId: string): string | null
   return decryptSecret(session.accessTokenRef ?? session.idTokenRef)
 }
 
-export async function syncAuthingUserProfileForIdentity(options?: {
+async function syncAuthingUserProfileForIdentity(options?: {
   identityId?: string
   authingUserId?: string
   accessToken?: string | null

@@ -22,7 +22,7 @@ import {
   type KnowledgeSettingsTab,
 } from './knowledgeSettingsUtils'
 
-export type KnowledgeSettingsModalProps = {
+type KnowledgeSettingsModalProps = {
   visible: boolean
   onClose: () => void
 }

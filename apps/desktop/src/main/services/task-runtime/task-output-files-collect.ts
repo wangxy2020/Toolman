@@ -25,9 +25,10 @@ import { resolveTaskOutputFilePath } from './task-output-files-resolve'
 /** Mtime heuristic: only likely task exports, not pre-existing docx/pdf in the folder. */
 const RECENT_OUTPUT_FILE_PATTERN = /\.(xlsx|xls|csv|md|txt)$/i
 
-export function collectTaskArtifactOutputPaths(task: AgentTask): string[] {
+export function collectTaskArtifactOutputPaths(task: AgentTask, registeredSince = 0): string[] {
   const paths = new Set<string>()
   for (const artifact of listTaskArtifacts({ taskId: task.id }).items) {
+    if (artifact.createdAt < registeredSince) continue
     const absolutePath = artifact.absolutePath?.trim()
     if (absolutePath && existsSync(absolutePath)) {
       paths.add(absolutePath)

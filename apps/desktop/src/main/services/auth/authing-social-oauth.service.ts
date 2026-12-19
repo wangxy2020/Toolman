@@ -14,7 +14,7 @@ import { loginWithWechatOAuth as loginWithLegacyWechatOAuth, loginWithWechatIden
 import { resolveWechatAuthIdentity } from './wechat-oauth.service.js'
 import type { AuthSession } from '@toolman/shared'
 
-export interface AuthingSocialIdentity {
+interface AuthingSocialIdentity {
   subjectId: string
   nickname: string
   accessToken: string

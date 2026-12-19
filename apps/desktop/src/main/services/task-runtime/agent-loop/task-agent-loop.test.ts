@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ProviderError } from '@toolman/model-gateway'
 import type { AgentTask } from '@toolman/shared'
 
 const harness = vi.hoisted(() => ({
@@ -119,21 +120,28 @@ vi.mock('./recipe-tools', async () => {
 })
 
 vi.mock('./completion-gate', () => ({
-  evaluateCompletionGate: vi.fn(() => ({ ok: false, gaps: ['还没有复核'], awaitingConfirm: false })),
+  evaluateCompletionGate: vi.fn(() => ({ ok: false, gaps: ['还没有复核'] })),
 }))
 
 import { runHeadlessToolLoop } from '../../agent-generation/headless-tool-loop'
 import { emitTaskReflection } from '../task-event.service'
+import { registerTaskArtifact } from '../artifact.service'
 import { executeToolCall } from '../../tool-executor.service'
 import { resolveToolDefinitions } from '../../tool-registry/resolve'
 import { evaluateCompletionGate } from './completion-gate'
 import {
   looksLikeBridgeInfrastructureFailure,
   maxRoundsFor,
+  destructiveCleanExecute,
+  executeBuiltNothing,
   repeatedFailedCall,
   resolveChosenToolName,
+  LOAD_TOOLS_NAME,
+  binaryReadNotice,
+  resolveLoadToolNames,
   runTaskAgentLoop,
-  toolsForStage,
+  agentTools,
+  toolsToSend,
 } from './task-agent-loop'
 
 function baseTask(): AgentTask {
@@ -166,7 +174,7 @@ describe('task agent loop', () => {
     harness.task = baseTask()
     harness.updates = []
     vi.mocked(evaluateCompletionGate).mockReset()
-    vi.mocked(evaluateCompletionGate).mockReturnValue({ ok: false, gaps: ['还没有复核'], awaitingConfirm: false })
+    vi.mocked(evaluateCompletionGate).mockReturnValue({ ok: false, gaps: ['还没有复核'] })
   })
 
   it('caps local tasks so a stalled loop cannot run for hundreds of rounds', () => {
@@ -181,6 +189,39 @@ describe('task agent loop', () => {
       ),
     ).toBe(true)
     expect(looksLikeBridgeInfrastructureFailure('{"status":"success"}')).toBe(false)
+  })
+
+  it('blocks a second clean execute when the scene is only missing floors and ceilings', () => {
+    const done = (id: string, toolName: string, text: string): AgentTask['history'][number] => ({
+      id,
+      kind: 'tool',
+      title: toolName,
+      status: 'completed',
+      retryCount: 0,
+      input: { toolName, argsJson: '{}' },
+      output: { text },
+    })
+    const history = [
+      done('1', 'mcp__sketchup-mcp-server__execute_project_model', '{"status":"success"}'),
+      done(
+        '2',
+        'mcp__sketchup-mcp-server__verify_scene_against_design_model',
+        '{"status":"failed","missing":[{"name":"地面_*"},{"name":"吊顶_*"}]}',
+      ),
+    ]
+    expect(
+      destructiveCleanExecute(history, 'mcp__sketchup-mcp-server__execute_project_model', '{"clean_before_execute":true}'),
+    ).toContain('地面、天花和分组随之删除')
+    expect(
+      destructiveCleanExecute(history, 'mcp__sketchup-mcp-server__execute_project_model', '{"clean_before_execute":false}'),
+    ).toBeNull()
+  })
+
+  it('flags an execute that wrote no walls', () => {
+    const name = 'mcp__sketchup-mcp-server__execute_project_model'
+    expect(executeBuiltNothing(name, '{"status":"success","geometry_qa":{"raw_count":0}}')).toContain('没有写入任何墙')
+    expect(executeBuiltNothing(name, '{"status":"success","geometry_qa":{"raw_count":26}}')).toBeNull()
+    expect(executeBuiltNothing('mcp__sketchup-mcp-server__get_scene_info', '{"status":"success","raw_count":0}')).toBeNull()
   })
 
   it('stops after two model-pipeline failures even when arguments differ', () => {
@@ -238,14 +279,39 @@ describe('task agent loop', () => {
     expect(result.status).toBe('failed')
   })
 
-  it('persists each tool call as a completed step and fails when the gate stays open', async () => {
+  it('tells a text answer about open items once, then accepts the second text answer', async () => {
+    vi.mocked(runHeadlessToolLoop).mockClear()
     const result = await runTaskAgentLoop(harness.task!.id)
-    expect(result.status).toBe('failed')
+    expect(runHeadlessToolLoop).toHaveBeenCalledTimes(2)
+    const second = vi.mocked(runHeadlessToolLoop).mock.calls[1]![0].messages
+    expect(String(second.at(-1)?.content)).toContain('你用文字回复了')
+    expect(result.status).toBe('completed')
     expect(harness.task?.history.some((step) => step.title === 'toolman_read_design_model')).toBe(true)
-    expect(String(harness.task?.metadata?.orchestratorFailureReason ?? result.metadata?.orchestratorFailureReason)).toContain('缺口')
+    expect(result.metadata?.finishOverride).toMatchObject({ gaps: ['还没有复核'] })
   })
 
-  it('does not execute toolman_read_design_model again while design_model is unchanged', async () => {
+  it('finishes with open items only when the model gives a reason', async () => {
+    vi.mocked(runHeadlessToolLoop).mockImplementationOnce(async (options) => {
+      const blocked = await options.executeTool({ id: 'f1', name: 'toolman_finish_task', arguments: '{"summary":"好了"}' }, 0)
+      expect(blocked.result).toContain('"status":"blocked"')
+      const done = await options.executeTool(
+        {
+          id: 'f2',
+          name: 'toolman_finish_task',
+          arguments: JSON.stringify({ summary: '已解析', open_items_reason: '用户只要解析' }),
+        },
+        1,
+      )
+      expect(done.result).toContain('"status":"finished"')
+      return { rounds: 2, hitRoundLimit: false, finalText: '', stopped: true }
+    })
+    const result = await runTaskAgentLoop(harness.task!.id)
+    expect(result.status).toBe('completed')
+    expect(result.metadata?.finishOverride).toMatchObject({ reason: '用户只要解析', gaps: ['还没有复核'] })
+    expect(result.metadata?.agentNarration).toBe('已解析')
+  })
+
+  it('runs every toolman_read_design_model call, including another section of an unchanged model', async () => {
     harness.root = mkdtempSync(join(tmpdir(), 'tm-loop-read-'))
     writeFileSync(join(harness.root, 'design_model.json'), JSON.stringify({ walls: {} }))
     vi.mocked(runHeadlessToolLoop).mockImplementationOnce(async (options) => {
@@ -258,15 +324,15 @@ describe('task agent loop', () => {
         1,
       )
       expect(first.result).not.toContain('"reused":true')
-      expect(second.result).toContain('"reused":true')
+      expect(second.result).not.toContain('"reused":true')
       return { rounds: 2, hitRoundLimit: false, finalText: '', stopped: true }
     })
     await runTaskAgentLoop(harness.task!.id)
     const texts = (harness.task?.history ?? [])
       .filter((step) => step.title === 'toolman_read_design_model')
       .map((step) => (step.output && typeof step.output === 'object' && 'text' in step.output ? String(step.output.text) : ''))
-    expect(texts.filter((text) => !text.includes('"reused":true'))).toHaveLength(1)
-    expect(texts.filter((text) => text.includes('"reused":true'))).toHaveLength(1)
+    expect(texts).toHaveLength(2)
+    expect(texts.some((text) => text.includes('"reused":true'))).toBe(false)
     harness.root = ''
   })
 
@@ -302,9 +368,70 @@ describe('task agent loop', () => {
     expect(JSON.stringify(result.metadata?.completionGate)).toContain('还没有复核')
   })
 
-  it('waits for confirmation without a model round when the gate is already closed', async () => {
-    vi.mocked(runHeadlessToolLoop).mockClear()
-    vi.mocked(evaluateCompletionGate).mockReturnValue({ ok: true, gaps: [], awaitingConfirm: true })
+  it('fails an edit request whose loop the program had to stop, saying no edit was made', async () => {
+    harness.task = { ...baseTask(), title: '吊顶分组', goal: '将结构群组中的几个吊顶再创建成二级群组' }
+    vi.mocked(evaluateCompletionGate).mockReturnValue({ ok: true, gaps: [] } as never)
+    const query = 'mcp__sketchup-mcp-server__query_entities'
+    vi.mocked(resolveToolDefinitions).mockResolvedValueOnce([
+      { type: 'function', function: { name: query, description: 'q', parameters: { type: 'object', properties: {} } } },
+    ] as never)
+    vi.mocked(executeToolCall).mockResolvedValue('{"status":"success","entities":[]}')
+    vi.mocked(runHeadlessToolLoop).mockImplementationOnce(async (options) => {
+      for (let round = 0; round < 20; round += 1) {
+        const call = { id: `q${round}`, name: query, arguments: '{"entity_type":"face","name_contains":"ceiling"}' }
+        options.onModelTurn?.({ toolCalls: [call] } as never)
+        await options.executeTool(call, round)
+        if (options.shouldContinue && !options.shouldContinue()) break
+      }
+      return { rounds: 20, hitRoundLimit: false, finalText: '', stopped: true }
+    })
+    const result = await runTaskAgentLoop(harness.task.id)
+    expect(result.status).toBe('failed')
+    expect(String(result.metadata?.orchestratorFailureReason)).toContain('本次没有执行任何修改操作')
+  })
+
+  it('fails when the model never answers, even with no floorplan gaps', async () => {
+    harness.task = { ...baseTask(), title: '墙分组', goal: '在 01_结构群组里，把墙模型创建成二级群组，命名为 013_墙' }
+    vi.mocked(evaluateCompletionGate).mockReturnValue({ ok: true, gaps: [] } as never)
+    vi.mocked(runHeadlessToolLoop).mockImplementationOnce(async () => {
+      throw new ProviderError('模型长时间没有返回，已停止本轮', true)
+    })
+    const result = await runTaskAgentLoop(harness.task.id)
+    expect(result.status).toBe('failed')
+    const reason = String(result.metadata?.orchestratorFailureReason)
+    expect(reason).toContain('模型长时间没有返回')
+    expect(reason).toContain('本次没有执行任何修改操作')
+  })
+
+  it('does not attach previews left in the workspace by an earlier parse', async () => {
+    harness.root = mkdtempSync(join(tmpdir(), 'tm-loop-stale-'))
+    const overlay = join(harness.root, 'scripts/su_phases/floorplan_wall_overlay.png')
+    mkdirSync(join(harness.root, 'scripts/su_phases'), { recursive: true })
+    writeFileSync(overlay, 'png')
+    const old = new Date(Date.now() - 3_600_000)
+    utimesSync(overlay, old, old)
+    harness.task = { ...baseTask(), title: '删除构件', goal: '删除模型里的沙发' }
+    vi.mocked(evaluateCompletionGate).mockReturnValue({ ok: true, gaps: [] } as never)
+    vi.mocked(registerTaskArtifact).mockClear()
+    vi.mocked(runHeadlessToolLoop).mockImplementationOnce(async (options) => {
+      await options.executeTool({ id: 'f1', name: 'toolman_finish_task', arguments: '{"summary":"已删除"}' }, 0)
+      return { rounds: 1, hitRoundLimit: false, finalText: '', stopped: true }
+    })
+    const result = await runTaskAgentLoop(harness.task.id)
+    expect(result.status).toBe('completed')
+    expect(registerTaskArtifact).not.toHaveBeenCalled()
+    harness.root = ''
+  })
+
+  it('waits for the user when the model asks for confirmation', async () => {
+    vi.mocked(evaluateCompletionGate).mockReturnValue({ ok: true, gaps: [] })
+    vi.mocked(runHeadlessToolLoop).mockImplementationOnce(async (options) => {
+      await options.executeTool(
+        { id: 'f1', name: 'toolman_finish_task', arguments: '{"summary":"请确认识别结果","awaiting_confirmation":true}' },
+        0,
+      )
+      return { rounds: 1, hitRoundLimit: false, finalText: '', stopped: true }
+    })
     const result = await runTaskAgentLoop(harness.task!.id)
     expect(result.status).toBe('completed')
     expect(result.metadata?.awaitingFloorplanConfirm).toBe(true)
@@ -313,11 +440,9 @@ describe('task agent loop', () => {
       expect.anything(),
       expect.objectContaining({ verdict: 'pass', summary: expect.stringContaining('识别完成') }),
     )
-    expect(harness.task?.history ?? []).toEqual([])
-    expect(runHeadlessToolLoop).not.toHaveBeenCalled()
   })
 
-  it('runs the model pipeline before asking the model to repair gaps', async () => {
+  it('asks the model before any floorplan pipeline runs', async () => {
     harness.root = mkdtempSync(join(tmpdir(), 'tm-loop-model-'))
     harness.task = { ...baseTask(), title: '继续落模', goal: '继续落模', workspaceRoot: harness.root }
     writeFileSync(
@@ -342,73 +467,77 @@ describe('task agent loop', () => {
     vi.mocked(runHeadlessToolLoop).mockClear()
     await runTaskAgentLoop(harness.task.id)
     const titles = harness.task?.history.map((step) => step.title) ?? []
-    expect(titles).toContain('toolman_floorplan_model_pipeline')
+    expect(titles).not.toContain('toolman_floorplan_model_pipeline')
     expect(runHeadlessToolLoop).toHaveBeenCalled()
     const offered = vi.mocked(runHeadlessToolLoop).mock.calls[0]?.[0]?.tools?.map((tool) => tool.function.name) ?? []
     expect(offered).toContain('mcp__sketchup-mcp-server__execute_project_model')
     expect(offered).toContain('toolman_floorplan_model_pipeline')
-    expect(existsSync(join(harness.root, '.toolman/su/modeling_confirmation.json'))).toBe(true)
+    expect(existsSync(join(harness.root, '.toolman/su/modeling_confirmation.json'))).toBe(false)
     harness.root = ''
   })
 
-  it('lets parse and model stages choose scripts and SketchUp tools', () => {
+  it('offers every tool for every request', () => {
     const def = (name: string) => ({ type: 'function' as const, function: { name, description: '', parameters: {} } })
     const tools = [
       def('toolman_floorplan_parse_pipeline'),
-      def('toolman_write_vision_geometry'),
-      def('toolman_floorplan_vector_parse'),
-      def('toolman_view_image'),
-      def('fs_list'),
       def('toolman_finish_task'),
-      def('mcp__sketchup-mcp-server__review_import_stages'),
-      def('mcp__sketchup-mcp-server__query_entities'),
-      def('mcp__sketchup-mcp-server__capture_design'),
       def('mcp__sketchup-mcp-server__execute_project_model'),
-      def('mcp__sketchup-mcp-server__create_wall'),
+      def('mcp__sketchup-mcp-server__create_box'),
+      def('mcp__sketchup-mcp-server__create_rectangular_room'),
       def('bash'),
       def('fs_read'),
-      def('fs_write'),
     ]
-    const parse = toolsForStage('parse', tools).map((tool) => tool.function.name)
-    expect(parse).toContain('bash')
-    expect(parse).toContain('fs_write')
-    expect(parse).toContain('mcp__sketchup-mcp-server__create_wall')
-    expect(parse).not.toContain('mcp__sketchup-mcp-server__execute_project_model')
-    expect(parse).not.toContain('mcp__sketchup-mcp-server__capture_design')
-    const model = toolsForStage('model', [...tools, def('mcp__sketchup-mcp-server__boolean_operation')]).map((tool) => tool.function.name)
-    expect(model).toContain('bash')
-    expect(model).toContain('toolman_floorplan_parse_pipeline')
-    expect(model).toContain('mcp__sketchup-mcp-server__create_wall')
-    expect(model).toContain('mcp__sketchup-mcp-server__boolean_operation')
-    expect(
-      toolsForStage('model', [...tools, def('mcp__sketchup-mcp-server__import_project_component_asset')]).map(
-        (tool) => tool.function.name,
-      ),
-    ).toContain('mcp__sketchup-mcp-server__import_project_component_asset')
-    expect(toolsForStage('model', [...tools, def('mcp__sketchup-mcp-server__create_box')]).map((tool) => tool.function.name)).toContain(
-      'mcp__sketchup-mcp-server__create_box',
+    expect(agentTools(tools).map((tool) => tool.function.name).sort()).toEqual(
+      tools.map((tool) => tool.function.name).sort(),
     )
-    expect(toolsForStage('model', [...tools, def('mcp__sketchup-mcp-server__create_stairs')]).map((tool) => tool.function.name)).not.toContain(
-      'mcp__sketchup-mcp-server__create_stairs',
-    )
-    const edit = toolsForStage('edit', [
-      ...tools,
-      def('mcp__sketchup-mcp-server__create_box'),
-      def('mcp__sketchup-mcp-server__create_stairs'),
-      def('mcp__sketchup-mcp-server__create_rectangular_room'),
-    ]).map((tool) => tool.function.name)
-    expect(edit).not.toContain('bash')
-    expect(edit).toContain('mcp__sketchup-mcp-server__execute_project_model')
-    expect(edit).toContain('mcp__sketchup-mcp-server__create_box')
-    expect(edit).toContain('mcp__sketchup-mcp-server__create_stairs')
-    expect(edit).toContain('mcp__sketchup-mcp-server__create_rectangular_room')
-    expect(edit).toContain('fs_read')
-    expect(parse).not.toContain('mcp__sketchup-mcp-server__execute_project_model')
-    const withCorrect = [...tools, def('toolman_correct_interpretation')]
-    expect(toolsForStage('parse', withCorrect).map((tool) => tool.function.name)).toContain('toolman_correct_interpretation')
-    expect(toolsForStage('model', withCorrect).map((tool) => tool.function.name)).toContain(
-      'toolman_correct_interpretation',
-    )
+  })
+
+  it('sends scene tools in full, floorplan tools only while floorplan work is open, and lists the rest', () => {
+    const def = (name: string, description = '') => ({
+      type: 'function' as const,
+      function: { name, description, parameters: {} },
+    })
+    const allowed = [
+      def('toolman_finish_task'),
+      def('toolman_floorplan_parse_pipeline'),
+      def('bash'),
+      def('mcp__sketchup-mcp-server__create_group'),
+      def('mcp__sketchup-mcp-server__apply_material'),
+      def('mcp__sketchup-mcp-server__execute_project_model'),
+      def('mcp__sketchup-mcp-server__search_warehouse', '在 3D Warehouse 搜索模型。返回结果列表'),
+    ]
+    const names = (tools: ReturnType<typeof toolsToSend>) => tools.map((tool) => tool.function.name)
+    const first = toolsToSend(allowed, new Set())
+    expect(names(first)).toEqual([
+      'toolman_finish_task',
+      'mcp__sketchup-mcp-server__create_group',
+      'mcp__sketchup-mcp-server__apply_material',
+      LOAD_TOOLS_NAME,
+    ])
+    expect(first.at(-1)!.function.description).toContain('search_warehouse')
+    expect(first.at(-1)!.function.description).toContain('toolman_floorplan_parse_pipeline')
+    expect(names(toolsToSend(allowed, new Set(), true))).toEqual([
+      'toolman_finish_task',
+      'toolman_floorplan_parse_pipeline',
+      'bash',
+      'mcp__sketchup-mcp-server__create_group',
+      'mcp__sketchup-mcp-server__apply_material',
+      'mcp__sketchup-mcp-server__execute_project_model',
+      LOAD_TOOLS_NAME,
+    ])
+
+    const { loaded, unknown } = resolveLoadToolNames(['search_warehouse', 'nope'], allowed)
+    expect(loaded).toEqual(['mcp__sketchup-mcp-server__search_warehouse'])
+    expect(unknown).toEqual(['nope'])
+    const after = toolsToSend(allowed, new Set(loaded))
+    expect(names(after)).toContain('mcp__sketchup-mcp-server__search_warehouse')
+    expect(after.at(-1)!.function.description).not.toContain('search_warehouse')
+  })
+
+  it('points fs_read on a drawing to the parse report instead of returning bytes', () => {
+    expect(binaryReadNotice('PLY.dwg')).toContain('floorplan_parse_report.md')
+    expect(binaryReadNotice('scripts/su_phases/floorplan_wall_overlay.png')).toContain('toolman_view_image')
+    expect(binaryReadNotice('.toolman/su/floorplan_parse_report.md')).toBeNull()
   })
 
   it('stops repeating the same failed tool call', () => {

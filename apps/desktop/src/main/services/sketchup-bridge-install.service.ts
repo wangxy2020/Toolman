@@ -174,6 +174,56 @@ export function getSketchupBridgeStatus(): SketchupBridgeStatusOutput {
   })
 }
 
+function rubyFilesUnder(root: string, prefix = ''): Map<string, string> {
+  const files = new Map<string, string>()
+  if (!existsSync(root)) return files
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    const full = join(root, entry.name)
+    if (entry.isDirectory()) {
+      for (const [key, value] of rubyFilesUnder(full, rel)) files.set(key, value)
+    } else if (entry.name.endsWith('.rb')) {
+      files.set(rel, readFileSync(full, 'utf8'))
+    }
+  }
+  return files
+}
+
+function sameRubyTree(left: string, right: string): boolean {
+  const a = rubyFilesUnder(left)
+  const b = rubyFilesUnder(right)
+  if (a.size !== b.size) return false
+  for (const [rel, content] of a) if (b.get(rel) !== content) return false
+  return true
+}
+
+interface SketchupBridgeSyncResult {
+  updated: boolean
+  pluginsDir?: string
+  backupPath?: string | null
+}
+
+/**
+ * Where SuBridge is already installed, keep it identical to the bundled source
+ * (backing up the old copy). Never installs where the user has not installed it.
+ */
+export function syncInstalledSketchupBridge(
+  pluginsDir = resolveTargetPluginsDir(listSketchupVersions()[0]),
+): SketchupBridgeSyncResult {
+  const bridgeSource = resolveSketchupBridgeDirectory()
+  const loaderSource = resolveSketchupLoaderSource()
+  if (!bridgeSource || !loaderSource) return { updated: false }
+  const target = join(pluginsDir, BRIDGE_DIR_NAME)
+  const loader = join(pluginsDir, LOADER_NAME)
+  if (!existsSync(target) || !existsSync(loader)) return { updated: false }
+  const current =
+    sameRubyTree(join(bridgeSource, 'lib'), join(target, 'lib')) &&
+    readFileSync(loaderSource, 'utf8') === readFileSync(loader, 'utf8')
+  if (current) return { updated: false, pluginsDir }
+  const result = installSketchupBridge({ pluginsDir, force: true })
+  return { updated: true, pluginsDir, backupPath: result.backupPath }
+}
+
 export function installSketchupBridge(input: unknown): SketchupBridgeInstallOutput {
   const data = SketchupBridgeInstallInputSchema.parse(input ?? {})
   const bridgeSource = resolveSketchupBridgeDirectory()

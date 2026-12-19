@@ -25,7 +25,7 @@ export function formatCommunityCount(value: number): string {
   return String(value)
 }
 
-export function stripHtmlText(text: string): string {
+function stripHtmlText(text: string): string {
   return text
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')

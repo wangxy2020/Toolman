@@ -11,7 +11,7 @@ import {
   toggleSetValue,
 } from './groupResourcePickerUtils'
 
-export type GroupResourcePickerModalProps = {
+type GroupResourcePickerModalProps = {
   visible: boolean
   title: string
   hint: string

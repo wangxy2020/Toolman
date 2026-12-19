@@ -7,9 +7,9 @@ import {
   type P2pGroupChatWalPayload,
 } from '@toolman/shared'
 
-export const P2P_REPLICATION_VERSION = 1
+const P2P_REPLICATION_VERSION = 1
 
-export type ReplicationMessage =
+type ReplicationMessage =
   | {
       type: 'sync.hello'
       v?: number

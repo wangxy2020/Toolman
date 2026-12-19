@@ -8,8 +8,6 @@ import {
   type KnowledgeFilePanelProps,
 } from './useKnowledgeFilePanel'
 
-export type { KnowledgeFilePanelProps }
-
 export function KnowledgeFilePanel(props: KnowledgeFilePanelProps) {
   const {
     documents,

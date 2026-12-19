@@ -26,7 +26,7 @@ function sessionPath(transferId: string): string {
   return join(sessionsDir(), `${transferId}.json`)
 }
 
-export function loadBlobReceiveSession(transferId: string): PersistedBlobReceiveSession | null {
+function loadBlobReceiveSession(transferId: string): PersistedBlobReceiveSession | null {
   const path = sessionPath(transferId)
   if (!existsSync(path)) return null
   try {

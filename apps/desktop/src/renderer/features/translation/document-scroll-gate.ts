@@ -11,10 +11,6 @@ export function setDocumentScrollBusy(busy: boolean): void {
   }
 }
 
-export function isDocumentScrollBusy(): boolean {
-  return scrollBusy
-}
-
 /** Resolve on the next idle stretch (or immediately if not scrolling). */
 export function waitForDocumentScrollIdle(pollMs = 50): Promise<void> {
   if (!scrollBusy) return Promise.resolve()

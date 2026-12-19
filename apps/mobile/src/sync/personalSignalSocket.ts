@@ -19,7 +19,7 @@ export function drainPersonalSignalCiphertexts(): string[] {
   return queue.splice(0, queue.length)
 }
 
-export async function ensurePersonalSignalSocket(pairing: DevicePairingRecord): Promise<boolean> {
+async function ensurePersonalSignalSocket(pairing: DevicePairingRecord): Promise<boolean> {
   const host = pairing.signalHost
   const token = pairing.signalToken
   const peerId = pairing.signalPeerId

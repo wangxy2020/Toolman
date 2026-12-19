@@ -16,13 +16,13 @@ import {
 } from './p2p-sync-broadcast'
 import { MAX_SEQ_CONFLICT_RETRIES } from './p2p-sync-sequencing'
 
-export interface WorkspaceSyncState {
+interface WorkspaceSyncState {
   status: P2pSyncStatus
   error?: string
   lastSyncAt?: number
 }
 
-export const workspaceStates = new Map<string, WorkspaceSyncState>()
+const workspaceStates = new Map<string, WorkspaceSyncState>()
 export const syncingWorkspaces = new Set<string>()
 export const reconnectRecoveryInFlight = new Set<string>()
 export const reconnectRecoveryLastRunAt = new Map<string, number>()
@@ -38,7 +38,7 @@ export function getCursorRepo(): P2pSyncCursorRepository {
   return new P2pSyncCursorRepository(getDatabase())
 }
 
-export function getMemberRepo(): P2pMemberRepository {
+function getMemberRepo(): P2pMemberRepository {
   return new P2pMemberRepository(getDatabase())
 }
 

@@ -32,7 +32,7 @@ export async function loadSyncIdentityId(): Promise<string | null> {
   return getCurrentDataIdentity() ?? (await loadIdentity())?.identityId ?? null
 }
 
-export class ForeignSyncHubError extends Error {
+class ForeignSyncHubError extends Error {
   readonly foreign = true
   constructor(readonly baseUrl: string) {
     super('SYNC_HUB_FOREIGN_IDENTITY')
@@ -57,7 +57,7 @@ export type MobileSyncTransport = 'lan-hub' | 'community-hub' | 'personal-mailbo
 /** Same-origin Community Hub proxy used by hosted web (avoids browser CORS to hub.toolman.app). */
 export const COMMUNITY_HUB_SYNC_PROXY_BASE = COMMUNITY_HUB_PROXY_PREFIX
 
-export function isCommunityHubSyncProxyBase(baseUrl: string): boolean {
+function isCommunityHubSyncProxyBase(baseUrl: string): boolean {
   const normalized = baseUrl.trim().replace(/\/+$/, '')
   return (
     normalized === COMMUNITY_HUB_SYNC_PROXY_BASE ||
@@ -91,11 +91,6 @@ export function isWanCommunitySyncUrl(baseUrl: string): boolean {
 
 export function classifyMobileSyncTransport(baseUrl: string): MobileSyncTransport {
   return isWanCommunitySyncUrl(baseUrl) ? 'community-hub' : 'lan-hub'
-}
-
-export type ReachableMobileSyncTarget = {
-  baseUrl: string
-  transport: MobileSyncTransport
 }
 
 export function createMobileSyncClient(baseUrl?: string): ToolmanSyncClient {
@@ -281,13 +276,6 @@ export async function resolveReachableMobileSyncBaseUrl(
   )
 }
 
-export async function resolveReachableMobileSyncTarget(
-  communityHubBaseUrl?: string | null,
-): Promise<ReachableMobileSyncTarget> {
-  const baseUrl = await resolveReachableMobileSyncBaseUrl(communityHubBaseUrl)
-  return { baseUrl, transport: classifyMobileSyncTransport(baseUrl) }
-}
-
 export async function createReachableMobileSyncClient(
   communityHubBaseUrl?: string | null,
 ): Promise<ToolmanSyncClient> {
@@ -301,10 +289,6 @@ export function getMobileSyncBaseUrl(): string {
   )
 }
 
-export function getMobileSyncTransport(): MobileSyncTransport {
-  return classifyMobileSyncTransport(getMobileSyncBaseUrl())
-}
-
 /** Live probe of desktop agent hosts (does not depend on prior sync state). */
 export async function countDesktopHostsOnline(client?: ToolmanSyncClient): Promise<number> {
   try {
@@ -315,12 +299,6 @@ export async function countDesktopHostsOnline(client?: ToolmanSyncClient): Promi
     return 0
   }
 }
-
-export const AUTO_SYNC_PAGE_MODULES: ReadonlySet<string> = new Set([
-  'notes',
-  'knowledge',
-  'classroom',
-])
 
 export const AUTO_SYNC_INTERVAL_MS = 180_000
 export const AUTO_SYNC_MIN_GAP_MS = 30_000

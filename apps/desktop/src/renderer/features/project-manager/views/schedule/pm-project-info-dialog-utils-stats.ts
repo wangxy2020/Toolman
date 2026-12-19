@@ -81,17 +81,17 @@ export function computeResourceStats(rows: PmResourceRow[]) {
   }
 }
 
-export type CostStatsCurrencyContext = {
+type CostStatsCurrencyContext = {
   costCurrencies: Record<string, string>
   unsetCostCurrency: string
 }
 
-export type CostAmountByCurrency = {
+type CostAmountByCurrency = {
   currency: string
   amount: number | null
 }
 
-export function resolveCostSectionCurrency(
+function resolveCostSectionCurrency(
   sectionKey: string,
   currency?: CostStatsCurrencyContext,
 ): string {

@@ -7,8 +7,6 @@ import { AssistantLibLocalKbPickerModal } from './AssistantLibLocalKbPickerModal
 import type { AssistantLibCreateCourseInput } from './assistant-lib-create-course-utils'
 import { useAssistantLibCreateCourseDialog } from './hooks/useAssistantLibCreateCourseDialog'
 
-export type { AssistantLibCreateCourseInput }
-export { useAssistantLibCreateCourseDialog } from './hooks/useAssistantLibCreateCourseDialog'
 
 type Props = {
   workspaceId: string

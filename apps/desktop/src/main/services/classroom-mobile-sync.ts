@@ -24,7 +24,7 @@ import { logStructured } from './structured-log.service'
 
 let applyingInbound = false
 
-export function isClassroomSyncEnabled(): boolean {
+function isClassroomSyncEnabled(): boolean {
   return isClassroomSyncPreferenceEnabled() && isMobileSyncEnabled()
 }
 

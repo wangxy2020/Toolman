@@ -9,14 +9,12 @@ export {
   PM_COST_PRIMARY_TYPES,
   PM_COST_RESOURCE_TYPES,
   PM_COST_TYPES,
-  costTypeMenuRank,
   isPmCostPracticeQuotaType,
   isPmCostResourceType,
   isPmCostType,
   toPriceListCostType,
   toSharedCostCatalogType,
   type PmCostPracticeQuotaType,
-  type PmCostResourceType,
   type PmCostRow,
   type PmCostType,
 } from './pm-cost-catalog-types'
@@ -41,18 +39,14 @@ export {
 } from './pm-cost-catalog-rollup'
 
 export {
-  COST_SECTION_FILTER_SUMMARY,
   buildCostSectionalDisplayEntries,
   compareCostItemCodes,
-  compareCostSectionalWorkKeys,
   costSectionalGroupMapKey,
   costSectionalWorkKey,
   costSubprojectKey,
-  filterCostSectionalGroupRows,
   isCostSectionSummaryFilter,
   patchCostSectionMeta,
   uniqueSortedSectionalKeys,
-  type CostSectionalDisplayEntry,
   type CostSectionalGroupBy,
   type CostSectionalSummary,
 } from './pm-cost-catalog-sectional'
@@ -68,7 +62,6 @@ export {
 
 export {
   hydrateSharedCostCatalogFromMain,
-  readProjectCostCatalog,
   readSharedCostCatalog,
   readSharedCostLastSavedAt,
   readSharedCostSaveHistory,

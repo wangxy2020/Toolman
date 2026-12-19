@@ -17,7 +17,7 @@ export function appViewFromLocationHash(hash: string): AppView | null {
   return HASH_TO_VIEW[path] ?? null
 }
 
-export function locationHashForAppView(view: AppView): string | null {
+function locationHashForAppView(view: AppView): string | null {
   return VIEW_TO_HASH[view] ?? null
 }
 

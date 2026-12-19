@@ -28,13 +28,9 @@ export {
 
 export {
   isLiveNodeFeatureRow,
-  isLiveProcurementFeatureRow,
   persistFeatureCatalogRows,
   pruneLegacyScheduleFeaturePlaceholders,
-  stripLiveCostFeatureRows,
   stripLiveFeatureRows,
-  stripLiveNodeFeatureRows,
-  stripLiveProcurementFeatureRows,
   stripScheduleFeatureRows,
 } from './pm-features-catalog-strip'
 

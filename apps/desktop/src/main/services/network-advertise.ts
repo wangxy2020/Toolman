@@ -5,7 +5,7 @@ function isIPv4(addr: { family: string | number; internal: boolean }): boolean {
 }
 
 /** Non-loopback IPv4 addresses (LAN + Tailscale CGNAT 100.x). */
-export function listNonInternalIPv4Addresses(): string[] {
+function listNonInternalIPv4Addresses(): string[] {
   const out: string[] = []
   for (const addrs of Object.values(networkInterfaces())) {
     for (const addr of addrs ?? []) {

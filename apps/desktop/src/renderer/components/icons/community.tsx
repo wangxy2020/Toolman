@@ -1,22 +1,5 @@
 import type { IconProps } from './types'
 
-export function IconSubscribe({ size = 16, className }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      className={className}
-    >
-      <path d="M4 4h16v12H5.17L4 17.17V4z" />
-      <path d="m9 9 3 3 3-3" />
-    </svg>
-  )
-}
-
 export function IconSkill({ size = 16, className }: IconProps) {
   return (
     <svg
@@ -33,25 +16,6 @@ export function IconSkill({ size = 16, className }: IconProps) {
       <path d="M22 5h-4" />
       <path d="M4 17v2" />
       <path d="M5 18H3" />
-    </svg>
-  )
-}
-
-export function IconNews({ size = 16, className }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      className={className}
-    >
-      <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2" />
-      <path d="M18 14h-8" />
-      <path d="M15 18h-5" />
-      <path d="M10 6h8v4h-8V6Z" />
     </svg>
   )
 }

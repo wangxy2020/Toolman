@@ -37,7 +37,7 @@ export const KnowledgeBundleManifestSchema = z.object({
   createdAt: z.string().optional(),
 })
 
-export type KnowledgeBundleManifest = z.infer<typeof KnowledgeBundleManifestSchema>
+type KnowledgeBundleManifest = z.infer<typeof KnowledgeBundleManifestSchema>
 
 export interface CommunityKnowledgeBundleImportResult {
   kbId: string
@@ -47,7 +47,7 @@ export interface CommunityKnowledgeBundleImportResult {
   failed: Array<{ path: string; message: string }>
 }
 
-export function findCommunityKnowledgeBundleManifestPath(packagePath: string): string | null {
+function findCommunityKnowledgeBundleManifestPath(packagePath: string): string | null {
   for (const relativePath of COMMUNITY_KNOWLEDGE_BUNDLE_MANIFEST_RELATIVE_PATHS) {
     const absolutePath = join(packagePath, relativePath)
     if (existsSync(absolutePath)) {

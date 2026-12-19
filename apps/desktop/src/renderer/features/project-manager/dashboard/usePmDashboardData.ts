@@ -23,7 +23,7 @@ interface Options {
   refreshKey?: number
 }
 
-export interface PmDashboardData {
+interface PmDashboardData {
   records: EpcProjectRecord[]
   aggregates: EpcPortfolioAggregates
   projects: PmProject[]

@@ -1,7 +1,7 @@
 import { type ParseFileOptions } from '@toolman/knowledge'
 import { buildChatPdfOcrOptions } from './knowledge-parse-options.service'
 
-export interface BuildChatParseOptionsInput {
+interface BuildChatParseOptionsInput {
   documentOcrEnabled?: boolean
   onStatus?: (message: string) => void
 }

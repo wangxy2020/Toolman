@@ -15,7 +15,7 @@ import { COMMUNITY_SESSION_CHANGED_EVENT } from '../user/community-session'
 import { useCommunityResourceInteractions } from './useCommunityResourceInteractions'
 import { useCommunityResourceLoader } from './useCommunityResourceLoader'
 
-export interface UseCommunityResourcesOptions {
+interface UseCommunityResourcesOptions {
   resourceType?: CommunityResourceType
   query?: Omit<CommunityResourceListInput, 'resourceType'>
   autoLoad?: boolean

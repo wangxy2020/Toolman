@@ -16,7 +16,7 @@ import { getTencentWebConfig } from './tencent-auth.config.js'
 
 const BUILD_REGION_ENV_KEYS = ['TOOLMAN_AUTH_BUILD_REGION', 'TOOLMAN_BUILD_REGION'] as const
 
-export function resolveAuthBuildRegion(): AuthBuildRegion {
+function resolveAuthBuildRegion(): AuthBuildRegion {
   for (const key of BUILD_REGION_ENV_KEYS) {
     const raw = process.env[key]?.trim().toLowerCase()
     if (!raw) continue

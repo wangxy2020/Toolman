@@ -11,9 +11,9 @@ import type {
 
 const AUTH_STORE_KEY = 'toolman.mobile.authStore.v1'
 
-export const EMPTY_STORE: MobileAuthStore = { accounts: [], session: null }
+const EMPTY_STORE: MobileAuthStore = { accounts: [], session: null }
 
-export async function getItem(key: string): Promise<string | null> {
+async function getItem(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
     try {
       return globalThis.localStorage?.getItem(key) ?? null
@@ -28,7 +28,7 @@ export async function getItem(key: string): Promise<string | null> {
   }
 }
 
-export async function setItem(key: string, value: string): Promise<void> {
+async function setItem(key: string, value: string): Promise<void> {
   if (Platform.OS === 'web') {
     try {
       globalThis.localStorage?.setItem(key, value)
@@ -40,7 +40,7 @@ export async function setItem(key: string, value: string): Promise<void> {
   await SecureStore.setItemAsync(key, value)
 }
 
-export function migrateAccount(raw: Record<string, unknown>): MobileAuthAccountRecord | null {
+function migrateAccount(raw: Record<string, unknown>): MobileAuthAccountRecord | null {
   const identityId = typeof raw.identityId === 'string' ? raw.identityId : null
   const email = typeof raw.email === 'string' ? raw.email : ''
   const passwordHash = typeof raw.passwordHash === 'string' ? raw.passwordHash : null
@@ -94,7 +94,7 @@ export function migrateAccount(raw: Record<string, unknown>): MobileAuthAccountR
   }
 }
 
-export function migrateSession(
+function migrateSession(
   raw: Record<string, unknown> | null,
   accounts: MobileAuthAccountRecord[],
 ): MobileAuthSession | null {

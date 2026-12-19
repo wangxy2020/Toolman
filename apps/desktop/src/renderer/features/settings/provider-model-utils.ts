@@ -1,30 +1,17 @@
 import type { Provider, ProviderModel, ProviderType } from '@toolman/shared'
 import {
   enrichProviderModel,
-  getDefaultModelTypes,
   getDisplayModelTypes,
-  getModelTypeSupport,
-  hasSavedModelTypes,
   inferModelGroup,
   isChatModelEntry,
-  isEmbeddingModelId,
-  normalizeModelTypes,
   type ModelTypeKey,
-  type ModelTypeState,
 } from '@toolman/shared'
 import type { ProviderPreset, ProviderPresetId } from './provider-presets'
 
-export type { ModelTypeKey, ModelTypeState }
+export type { ModelTypeKey }
 export {
-  enrichProviderModel,
-  getDefaultModelTypes,
-  getDisplayModelTypes,
-  getModelTypeSupport,
-  hasSavedModelTypes,
   inferModelGroup,
   isChatModelEntry,
-  isEmbeddingModelId,
-  normalizeModelTypes,
 }
 
 export type ModelCategory =
@@ -71,7 +58,7 @@ export function isDeepSeekSupportedModelId(model: string): boolean {
   return DEEPSEEK_SUPPORTED_MODEL_IDS.has(normalizeDeepSeekModelId(model))
 }
 
-export function isFreeModel(model: ProviderModel, providerType?: ProviderType): boolean {
+function isFreeModel(model: ProviderModel, providerType?: ProviderType): boolean {
   if (providerType === 'ollama') return true
   if (model.inputPrice !== undefined) return model.inputPrice <= 0
   return false

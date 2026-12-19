@@ -5,7 +5,7 @@ import { useI18n } from '../../../../i18n/useI18n'
 import { ProjectCostRowFilterOptions } from './ProjectCostRowFilterOptions'
 import type { DatabaseRowFilter } from './pm-cost-row-filter'
 
-export interface ProjectCostMenuBarSectionPanelProps {
+interface ProjectCostMenuBarSectionPanelProps {
   pos: { top: number; left: number } | null
   databaseRowFilter: DatabaseRowFilter
   subprojectOptions: readonly string[]

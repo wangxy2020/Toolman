@@ -1,7 +1,7 @@
 import type { Message } from '@toolman/shared'
 
 /** Fixed accounting cost for one vision image (base64 must not be counted as text/4). */
-const IMAGE_DATA_URL_TOKEN_COST = 256
+export const IMAGE_DATA_URL_TOKEN_COST = 256
 const IMAGE_DATA_URL_RE = /data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+/gi
 
 /**

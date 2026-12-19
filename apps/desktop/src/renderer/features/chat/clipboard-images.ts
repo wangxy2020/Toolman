@@ -24,7 +24,7 @@ export function getClipboardImageFiles(clipboardData: DataTransfer): File[] {
   return files
 }
 
-export function getClipboardPlainText(clipboardData: DataTransfer): string {
+function getClipboardPlainText(clipboardData: DataTransfer): string {
   try {
     return clipboardData.getData('text/plain') ?? ''
   } catch {

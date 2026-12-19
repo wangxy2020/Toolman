@@ -14,7 +14,7 @@ export type GroupSidebarAction = (typeof GROUP_SIDEBAR_ACTIONS)[number]
 
 export const DEFAULT_GROUP_ACTION: GroupSidebarAction = 'messages'
 
-export type GroupSidebarMenu = {
+type GroupSidebarMenu = {
   id: GroupSidebarAction
   label: string
   title: string

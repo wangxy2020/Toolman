@@ -18,7 +18,7 @@ interface ItemProps {
   onMouseEnter?: () => void
 }
 
-export function InputPopupMenuRow({
+function InputPopupMenuRow({
   command,
   description,
   active = false,

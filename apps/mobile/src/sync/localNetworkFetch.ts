@@ -6,7 +6,7 @@
 import { hostnameOfBaseUrl, isLoopbackHostname, isPrivateOrLoopbackHostname } from '@toolman/shared'
 
 /** Chrome Local Network Access / mixed-content exemption for public HTTPS → loopback. */
-export type FetchTargetAddressSpace = 'loopback' | 'local' | 'public' | 'unknown'
+type FetchTargetAddressSpace = 'loopback' | 'local' | 'public' | 'unknown'
 
 type LocalNetworkRequestInit = RequestInit & {
   targetAddressSpace?: FetchTargetAddressSpace
@@ -107,11 +107,7 @@ export function isLocalNetworkPrimed(): boolean {
   return primedOk
 }
 
-export function hasLocalNetworkAccessAttempted(): boolean {
-  return Boolean((globalThis as LnaHost)[LNA_ATTEMPTED_KEY]) || primedOk
-}
-
-export function markLocalNetworkAccessAttempted(): void {
+function markLocalNetworkAccessAttempted(): void {
   ;(globalThis as LnaHost)[LNA_ATTEMPTED_KEY] = true
 }
 
@@ -142,7 +138,7 @@ async function probeLoopbackHealth(): Promise<boolean> {
 
 const LNA_PERMISSION_NAMES = ['loopback-network', 'local-network-access', 'local-network'] as const
 
-export type LocalNetworkPermissionState = 'granted' | 'denied' | 'prompt' | 'unknown'
+type LocalNetworkPermissionState = 'granted' | 'denied' | 'prompt' | 'unknown'
 
 async function queryPermissionName(name: (typeof LNA_PERMISSION_NAMES)[number]): Promise<PermissionState | null> {
   const permissions = globalThis.navigator?.permissions

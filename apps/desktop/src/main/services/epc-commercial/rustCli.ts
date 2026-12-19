@@ -13,13 +13,13 @@ import type {
 
 const logger = loggerService.withContext('EpcCommercialRustCli')
 
-export { isRustEngineAvailable, resolveCliPath } from './rustCliCore.js'
+export { isRustEngineAvailable } from './rustCliCore.js'
 
 export const rustGetMachineId = async (): Promise<{ machineId: string }> => {
   return invokeCli({ command: 'get-machine-id' })
 }
 
-export interface RustWorkspaceIpcWorkflowRequest {
+interface RustWorkspaceIpcWorkflowRequest {
   workspaceRoot: string
   period?: string
   masterPricePath?: string
@@ -27,19 +27,19 @@ export interface RustWorkspaceIpcWorkflowRequest {
   ignoreRevisions?: boolean
 }
 
-export interface RustWorkspaceBoqFormatWorkflowRequest {
+interface RustWorkspaceBoqFormatWorkflowRequest {
   workspaceRoot: string
   dataDir: string
 }
 
-export interface RustWorkspacePaymentWorkflowRequest {
+interface RustWorkspacePaymentWorkflowRequest {
   workspaceRoot: string
   period?: string
   dataDir: string
   ignoreRevisions?: boolean
 }
 
-export interface RustWorkspaceShippingCiWorkflowRequest {
+interface RustWorkspaceShippingCiWorkflowRequest {
   workspaceRoot: string
   dataDir: string
   deferLedgerSuccess?: boolean

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative } from 'node:path'
 
 import {
   ProviderError,
@@ -56,33 +56,27 @@ import { getTaskWorkspacePaths, resolveTaskToolWorkingDirectory } from '../task-
 import {
   DESIGN_PREVIEW_PATH,
   IMPORTS_DIR,
-  MODEL_CAPTURE_PATH,
   pruneFloorplanWorkspace,
+  writeFloorplanConfirmation,
   resolveInterpretation,
   resolveParseJson,
-  applyDrawingWallHeights,
   WALL_OVERLAY_PATH,
-  writeFloorplanConfirmation,
 } from '../floorplan-artifacts'
-import { evaluateCompletionGate, type CompletionGateResult } from './completion-gate'
-import {
-  hasCompletedModelPipeline,
-  modelPipelineBlockers,
-  runFloorplanModelPipeline,
-} from './model-pipeline'
+import { resolveFloorplanParseSource } from '../planner/plan-repair-sketchup'
+import { readAgentUserTurns } from './agent-route'
+import { evaluateCompletionGate } from './completion-gate'
+import { runFloorplanModelPipeline } from './model-pipeline'
 import {
   SCRIPT_STAGE_LOCAL_TOOLS,
   designModelStamp,
-  hasCompletedParsePipeline,
   runFloorplanParsePipeline,
   summarizeParseQuality,
   SURFACE_PREVIEW_PATH,
 } from './parse-pipeline'
 import { isRecipeTool, RECIPE_TOOL_NAMES } from './recipe-tool-names'
+import { createRepeatedReadTracker, isReadOnlyTool } from './read-tracker'
 import { executeRecipeTool, SKETCHUP_RECIPE_TOOL_DEFS } from './recipe-tools'
-import { sketchUpUserIntentText } from '../planner/plan-repair-goals'
-import { looksLikeSketchUpBriefModelGoal } from './brief-model'
-import { buildStageSkillPrompt, resolveSketchUpTaskStage, type SketchUpTaskStage } from './stage-skills'
+import { buildSkillPrompt } from './stage-skills'
 import { guardSketchUpToolCall, shortToolName } from './tool-guard'
 
 export class TaskAgentLoopError extends Error {
@@ -95,14 +89,36 @@ export class TaskAgentLoopError extends Error {
   }
 }
 
-export interface TaskAgentLoopOptions {
+interface TaskAgentLoopOptions {
   workerId?: string
   signal?: AbortSignal
 }
 
+/** Consecutive rounds that only repeat reads already answered (nothing changed in between). */
 const STALL_LIMIT = 4
-/** Keep model history short; full JSON lives under task tool-results/. */
-const HISTORY_TOOL_RESULT_CHARS = 1_200
+const BINARY_FILE_RE = /\.(dwg|dxf|skp|skb|pdf|png|jpe?g|webp|gif|zip)$/i
+
+/** fs_read on a drawing or image returns bytes, not anything the model can use. */
+export function binaryReadNotice(path: string): string | null {
+  if (!BINARY_FILE_RE.test(path.trim())) return null
+  return /\.(dwg|dxf)$/i.test(path.trim())
+    ? `${path} 是 CAD 二进制文件，fs_read 读出来是乱码。toolman_floorplan_parse_pipeline 会解析它；解析后的报告在 .toolman/su/floorplan_parse_report.md，叠加图用 toolman_view_image 看 scripts/su_phases/floorplan_wall_overlay.png。`
+    : `${path} 是二进制文件，fs_read 读出来是乱码。图片用 toolman_view_image 查看。`
+}
+/** Tool results longer than this are shrunk for the model; the full text stays under task tool-results/. */
+const MODEL_TOOL_RESULT_CHARS = 6_000
+/** Text the model asked to read in full (a skill, a file). */
+const FULL_TEXT_TOOL_RESULT_CHARS = 30_000
+const FULL_RESULT_MARK = '\n…（完整结果'
+
+/** Scene listings: the model picks ids out of these, so they get room for every row. */
+const ENTITY_LIST_TOOL_RESULT_CHARS = 12_000
+const ENTITY_LIST_TOOLS = new Set(['query_entities', 'resolve_entities', 'get_selection_info'])
+
+export function toolResultCharLimit(toolName: string): number {
+  if (toolName === RECIPE_TOOL_NAMES.readSkill || shortToolName(toolName) === 'fs_read') return FULL_TEXT_TOOL_RESULT_CHARS
+  return ENTITY_LIST_TOOLS.has(shortToolName(toolName)) ? ENTITY_LIST_TOOL_RESULT_CHARS : MODEL_TOOL_RESULT_CHARS
+}
 const RECENT_TOOL_RESULTS = 8
 /** Same completion gaps this many outer loops → stop instead of burning tokens. */
 const UNCHANGED_GAP_OUTER_LIMIT = 3
@@ -120,6 +136,26 @@ function toolResultsDir(task: AgentTask): string {
   const dir = join(getTaskWorkspacePaths(task).taskRoot, 'tool-results')
   mkdirSync(dir, { recursive: true })
   return dir
+}
+
+const KEPT_MODEL_ROUNDS = 40
+
+/** The exact request and raw reply of each model round, so a failed task can be replayed against any model. */
+function recordModelRound(
+  task: AgentTask,
+  entry: { model: string; round: number; messages: ChatMessage[]; tools: ToolDefinition[]; text: string; thinking: string; toolCalls: unknown[] },
+): void {
+  try {
+    const dir = join(getTaskWorkspacePaths(task).taskRoot, 'logs', 'model-rounds')
+    mkdirSync(dir, { recursive: true })
+    const { tools, ...rest } = entry
+    const name = `${Date.now()}-r${String(entry.round).padStart(2, '0')}.json`
+    writeFileSync(join(dir, name), JSON.stringify({ ...rest, tools }, null, 1))
+    const files = readdirSync(dir).filter((file) => file.endsWith('.json')).sort()
+    for (const old of files.slice(0, Math.max(0, files.length - KEPT_MODEL_ROUNDS))) rmSync(join(dir, old), { force: true })
+  } catch (error) {
+    logStructured('task-runtime', 'warn', `model round not recorded: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 function parseArgs(raw: string): Record<string, unknown> {
@@ -168,104 +204,178 @@ function slimOrganization(value: unknown): unknown {
   }
 }
 
-function compactToolResultForModel(output: string): string {
-  if (output.length <= HISTORY_TOOL_RESULT_CHARS) {
-    // Still strip known bulky keys under the threshold (organize trees, furniture lists).
-    const start = output.indexOf('{')
-    const end = output.lastIndexOf('}')
-    if (start >= 0 && end > start) {
-      try {
-        const parsed = JSON.parse(output.slice(start, end + 1)) as Record<string, unknown>
-        if (parsed.organization || parsed.already_placed || parsed.tree || parsed.operations_preview) {
-          const slim = {
-            ...parsed,
-            organization: slimOrganization(parsed.organization),
-            tree: undefined,
-            operations_preview: undefined,
-            already_placed: Array.isArray(parsed.already_placed)
-              ? parsed.already_placed.slice(0, 5)
-              : parsed.already_placed,
-            placed: Array.isArray(parsed.placed) ? parsed.placed.slice(0, 5) : parsed.placed,
-            skipped: Array.isArray(parsed.skipped) ? parsed.skipped.slice(0, 5) : parsed.skipped,
-            already_placed_count:
-              parsed.already_placed_count ??
-              (Array.isArray(parsed.already_placed) ? parsed.already_placed.length : undefined),
-            placed_count:
-              parsed.placed_count ?? (Array.isArray(parsed.placed) ? parsed.placed.length : undefined),
-          }
-          return JSON.stringify(slim)
-        }
-      } catch {
-        // fall through
-      }
-    }
-    return output
+const COMPACT_ENTITY_LIMIT = 60
+/** Row counts tried without boxes (~70 chars a row) until the listing fits. */
+const LEAN_ENTITY_LIMITS = [150, 100, 60, 30]
+const ID_LIST_LIMIT = 500
+
+function compactIdList(value: unknown): unknown {
+  if (!Array.isArray(value)) return value
+  return value.length <= ID_LIST_LIMIT ? value : [...value.slice(0, ID_LIST_LIMIT), `…另 ${value.length - ID_LIST_LIMIT} 个`]
+}
+
+function roundBox(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return undefined
+  const box = value as { min?: unknown; max?: unknown }
+  const round = (point: unknown) =>
+    Array.isArray(point) ? point.map((n) => (typeof n === 'number' ? Math.round(n) : n)) : point
+  return { min: round(box.min), max: round(box.max) }
+}
+
+/** Entity rows keep whatever addresses the entity (id, parent) — the model acts on these. */
+function compactEntity(item: unknown, lean = false): unknown {
+  if (!item || typeof item !== 'object') return item
+  const entity = item as Record<string, unknown>
+  const row: Record<string, unknown> = {
+    id: entity.entityID ?? entity.entity_id ?? entity.entityId ?? entity.id,
+    name: entity.name || undefined,
+    type: entity.type ?? entity.entity_type,
+    layer: entity.layer,
+    parent: entity.parent ?? entity.parent_name ?? entity.outliner_path,
+    material: entity.material,
+    material_opacity: entity.material_opacity,
+    area_m2: entity.area_m2,
+    bbox_mm: lean ? undefined : roundBox(entity.bounding_box ?? entity.bbox),
   }
+  return Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined && value !== ''))
+}
+
+const COMPACT_FACE_IDS_PER_MATERIAL = 30
+
+/** Named groups and components first; bare faces and edges are counted, and faces listed by material. */
+function compactEntityList(entities: unknown[], lean = false, rowLimit = COMPACT_ENTITY_LIMIT): Record<string, unknown> {
+  const isObject = (item: unknown): item is Record<string, unknown> => Boolean(item) && typeof item === 'object'
+  const addressable = (item: unknown) =>
+    isObject(item) && (Boolean(item.name) || item.type === 'group' || item.type === 'component')
+  const parentOf = (item: unknown) =>
+    isObject(item) ? String(item.parent ?? item.parent_name ?? item.outliner_path ?? '') : ''
+  // Top-level groups first: whatever is cut, the model still sees the whole first level of the Outliner.
+  const kept = entities.filter(addressable).sort((a, b) => Number(Boolean(parentOf(a))) - Number(Boolean(parentOf(b))))
+  const bare = entities.filter((item) => !addressable(item))
+  const pool = kept.length ? kept : bare
+  const rows = pool.slice(0, rowLimit)
+  const omittedByParent: Record<string, number> = {}
+  for (const item of pool.slice(rowLimit)) {
+    const parent = parentOf(item) || '(model)'
+    omittedByParent[parent] = (omittedByParent[parent] ?? 0) + 1
+  }
+  const counts: Record<string, number> = {}
+  // Faces have no names; their material is what tells frame from glass, so list ids per material.
+  const facesByMaterial: Record<string, { count: number; ids: string[] }> = {}
+  for (const item of bare) {
+    const type = isObject(item) ? String(item.type ?? item.entity_type ?? 'unknown') : 'unknown'
+    counts[type] = (counts[type] ?? 0) + 1
+    if (type !== 'face' || !isObject(item)) continue
+    const key = String(item.material || '(无材质)')
+    const bucket = (facesByMaterial[key] ??= { count: 0, ids: [] })
+    bucket.count += 1
+    if (bucket.ids.length < COMPACT_FACE_IDS_PER_MATERIAL) bucket.ids.push(String(item.entityID ?? item.id ?? ''))
+  }
+  const omitted = pool.length - rows.length
+  return {
+    entities: rows.map((row) => compactEntity(row, lean)),
+    ...(lean ? { note: '实体较多，已省略 bbox_mm；需要坐标时按 id 或 parent_id 缩小范围再查。' } : {}),
+    ...(kept.length && bare.length ? { unnamed_geometry_counts: counts } : {}),
+    ...(kept.length && Object.keys(facesByMaterial).length ? { faces_by_material: facesByMaterial } : {}),
+    ...(omitted > 0 ? { entities_omitted: omitted, omitted_by_parent: omittedByParent } : {}),
+  }
+}
+
+const SHRINK_STEPS: Array<[items: number, chars: number]> = [
+  [20, 600],
+  [10, 300],
+  [5, 160],
+  [2, 80],
+]
+
+/** Every key stays; long arrays keep their first items and long strings their start. */
+function shrinkValue(value: unknown, items: number, chars: number, depth = 0): unknown {
+  if (typeof value === 'string') return value.length > chars ? `${value.slice(0, chars)}…` : value
+  if (Array.isArray(value)) {
+    const head = value.slice(0, items).map((item) => shrinkValue(item, items, chars, depth + 1))
+    return value.length > items ? [...head, `…另有 ${value.length - items} 项`] : head
+  }
+  if (!value || typeof value !== 'object') return value
+  if (depth >= 6) return '{…}'
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, shrinkValue(item, items, chars, depth + 1)]),
+  )
+}
+
+function shrinkJson(parsed: Record<string, unknown>, limit: number): string {
+  const { tree: _tree, operations_preview: _preview, ...rest } = parsed
+  const body: Record<string, unknown> = { ...rest }
+  if (body.organization) body.organization = slimOrganization(body.organization)
+  // Ids and entity rows are what the model acts on: they stay out of the generic shrinking.
+  const entities = Array.isArray(parsed.entities) ? parsed.entities : null
+  const ids = entities && Array.isArray(parsed.entity_ids) ? { entity_ids: compactIdList(parsed.entity_ids) } : {}
+  if (entities) {
+    delete body.entities
+    delete body.entity_ids
+  }
+  let text = ''
+  // Every row without boxes beats some rows with boxes.
+  const variants: Array<[lean: boolean, rows: number]> = !entities
+    ? [[false, 0]]
+    : [
+        ...(entities.length <= COMPACT_ENTITY_LIMIT ? [[false, COMPACT_ENTITY_LIMIT] as [boolean, number]] : []),
+        ...LEAN_ENTITY_LIMITS.map((rows) => [true, rows] as [boolean, number]),
+      ]
+  for (const [lean, rowLimit] of variants) {
+    const entityRows = entities
+      ? { entity_count: entities.length, ...compactEntityList(entities, lean, rowLimit) }
+      : {}
+    for (const [items, chars] of SHRINK_STEPS) {
+      text = JSON.stringify({ ...(shrinkValue(body, items, chars) as Record<string, unknown>), ...ids, ...entityRows })
+      if (text.length <= limit) return text
+    }
+  }
+  return text.slice(0, limit)
+}
+
+/**
+ * What the model sees of a tool result. Short results pass unchanged; longer ones keep
+ * every key with arrays and strings cut short, and say where the full text is.
+ */
+export function compactToolResultForModel(
+  output: string,
+  options: { limit?: number; file?: string } = {},
+): string {
+  const limit = options.limit ?? MODEL_TOOL_RESULT_CHARS
+  if (output.includes(FULL_RESULT_MARK)) return output
+  const where = options.file
+    ? `${FULL_RESULT_MARK}共 ${output.length} 字符，需要时用 fs_read 读取 ${options.file}）`
+    : `${FULL_RESULT_MARK}共 ${output.length} 字符，在任务 tool-results 目录）`
   const start = output.indexOf('{')
   const end = output.lastIndexOf('}')
-  if (start < 0 || end <= start) return `${output.slice(0, 2000)}\n…（完整结果见任务 tool-results）`
-  try {
-    const parsed = JSON.parse(output.slice(start, end + 1)) as Record<string, unknown>
-    const walls = parsed.walls && typeof parsed.walls === 'object' ? (parsed.walls as Record<string, unknown>) : null
-    const isDesignFile = !parsed.status && (parsed.kind === 'design_model_index' || walls || parsed.domains)
-    const org = slimOrganization(parsed.organization)
-    const summary = isDesignFile
-      ? {
-          status: 'ok',
-          note: '这是 design_model 文件摘要。修复时使用核对结果里的 missing / bbox_mismatch，需要坐标时只读一次 walls 索引。',
-          wall_count: walls ? Object.keys(walls).length : undefined,
-          domains: parsed.domains,
-          import_sessions: parsed.import_sessions ? Object.keys(parsed.import_sessions as object) : undefined,
-        }
-      : {
-          status: parsed.status ?? parsed.overall_status,
-          overall_status: parsed.overall_status,
-          stage_statuses: parsed.stage_statuses,
-          recommended_tools: parsed.recommended_tools,
-          import_id: parsed.import_id,
-          geometry_qa: parsed.geometry_qa,
-          counts: parsed.counts ?? parsed.generated_counts,
-          failure_count: parsed.failure_count,
-          failures: Array.isArray(parsed.failures) ? parsed.failures.slice(0, 8) : undefined,
-          missing_count: parsed.missing_count,
-          missing: Array.isArray(parsed.missing) ? parsed.missing.slice(0, 12) : undefined,
-          pending_openings: parsed.ambiguous_opening_count ?? parsed.pending,
-          furniture_count: parsed.furniture_count,
-          placed_count: parsed.placed_count,
-          already_placed_count: parsed.already_placed_count,
-          bbox_mismatch_count: parsed.bbox_mismatch_count,
-          bbox_mismatch: Array.isArray(parsed.bbox_mismatch) ? parsed.bbox_mismatch.slice(0, 8) : undefined,
-          duplicate_count: parsed.duplicate_count,
-          duplicates: Array.isArray(parsed.duplicates) ? parsed.duplicates.slice(0, 8) : undefined,
-          entity_count: Array.isArray(parsed.entities) ? parsed.entities.length : undefined,
-          entities: Array.isArray(parsed.entities)
-            ? parsed.entities.slice(0, 20).map((item) => {
-                if (!item || typeof item !== 'object') return item
-                const entity = item as Record<string, unknown>
-                return { id: entity.id ?? entity.entity_id, name: entity.name, type: entity.type ?? entity.entity_type, layer: entity.layer }
-              })
-            : undefined,
-          section: parsed.section,
-          data: parsed.data === undefined ? undefined : compactData(parsed.data),
-          reason: typeof parsed.reason === 'string' ? parsed.reason.slice(0, 400) : parsed.reason,
-          organization: org,
-          quality: parsed.quality ?? (org && typeof org === 'object' ? (org as { quality?: unknown }).quality : undefined),
-          vector_parse: parsed.vector_parse,
-          import: parsed.import,
-          review: parsed.review,
-          validate: parsed.validate,
-          failed_stage: parsed.failed_stage,
-          next_step: parsed.next_step,
-          steps: parsed.steps,
-          capture: parsed.capture,
-          floors_created: parsed.floors_created,
-          floors_expected: parsed.floors_expected,
-          warnings: Array.isArray(parsed.warnings) ? parsed.warnings.slice(0, 5) : parsed.warnings,
-        }
-    return `${JSON.stringify(summary)}\n…（完整结果已写入任务 tool-results。按上面的 missing、bbox_mismatch 和门槛缺口修复，不要反复读取 design_model。）`
-  } catch {
-    return `${output.slice(0, 2000)}\n…（完整结果见任务 tool-results）`
+  let parsed: Record<string, unknown> | null = null
+  if (start >= 0 && end > start && !output.slice(0, start).trim()) {
+    try {
+      const value = JSON.parse(output.slice(start, end + 1)) as unknown
+      if (value && typeof value === 'object' && !Array.isArray(value)) parsed = value as Record<string, unknown>
+    } catch {
+      parsed = null
+    }
   }
+  if (output.length <= limit) {
+    if (parsed && (parsed.organization || parsed.tree || parsed.operations_preview)) return shrinkJson(parsed, limit)
+    return output
+  }
+  if (!parsed) return `${output.slice(0, limit)}${where}`
+  const walls = parsed.walls && typeof parsed.walls === 'object' ? (parsed.walls as Record<string, unknown>) : null
+  const isDesignFile = !parsed.status && (parsed.kind === 'design_model_index' || walls || parsed.domains)
+  if (isDesignFile) {
+    const summary = {
+      status: 'ok',
+      note: '这是 design_model 文件摘要。门窗、空间的索引用 toolman_read_design_model 的 openings / spaces。',
+      wall_count: walls ? Object.keys(walls).length : undefined,
+      walls: walls ? compactData(walls) : undefined,
+      domains: parsed.domains,
+      import_sessions: parsed.import_sessions ? Object.keys(parsed.import_sessions as object) : undefined,
+    }
+    return `${shrinkJson(summary, limit)}${where}`
+  }
+  return `${shrinkJson(parsed, limit)}${where}`
 }
 
 function parseSourceImage(workingDirectory: string): { rel: string; dataUrl: string } | null {
@@ -284,27 +394,6 @@ function parseSourceImage(workingDirectory: string): { rel: string; dataUrl: str
   } catch {
     return null
   }
-}
-
-function rasterWallsReadyForImport(workingDirectory: string): boolean {
-  try {
-    const parsed = JSON.parse(
-      readFileSync(join(workingDirectory, resolveInterpretation(workingDirectory)), 'utf8'),
-    ) as { walls?: unknown; modeling_allowed?: unknown }
-    return Array.isArray(parsed.walls) && parsed.walls.length >= 4 && parsed.modeling_allowed !== false
-  } catch {
-    return false
-  }
-}
-
-function lastParsePipelineNeedsVision(task: AgentTask): boolean {
-  for (let index = task.history.length - 1; index >= 0; index -= 1) {
-    const step = task.history[index]!
-    if (!isTaskToolStepRecord(step) || step.status !== 'completed') continue
-    if (parseTaskToolStepInput(step.input).toolName !== RECIPE_TOOL_NAMES.parsePipeline) continue
-    return /"status"\s*:\s*"needs_vision"/.test(step.output?.text ?? '')
-  }
-  return false
 }
 
 function latestImportId(task: AgentTask): string | null {
@@ -334,35 +423,15 @@ function latestImportId(task: AgentTask): string | null {
 }
 
 function buildSystemPrompt(task: AgentTask, workingDirectory: string): string {
-  const { stage, prompt } = buildStageSkillPrompt(task, evaluateCompletionGate(task).gaps)
-  const stageText =
-    stage === 'parse'
-      ? '当前阶段：图纸解析。下一步由你决定。通过门槛后等待用户确认。'
-      : stage === 'model'
-        ? looksLikeSketchUpBriefModelGoal(sketchUpUserIntentText(`${task.title ?? ''}\n${task.goal ?? ''}`))
-          ? '当前阶段：按用户给出的房间尺寸建模。程序会先写入 design_model，再落墙、地面、吊顶、分组、核对和截图。尺寸不全时先问用户，不要猜。'
-          : '当前阶段：按图纸建模。程序会先按图纸完成落模、地面、家具、分组、核对和截图。你只处理剩下的缺口，不要在解析完成后结束任务。'
-        : '当前阶段：模型编辑或局部任务。'
+  const prompt = buildSkillPrompt(task, evaluateCompletionGate(task).gaps)
   return [
-    '你是 Toolman 的 SketchUp 建模智能体。先观察工作区和上一步结果，再自己决定下一步用脚本还是工具。',
-    stageText,
+    '你是 Toolman 的 SketchUp 建模智能体。用户要什么（只解析、建模、局部修改、提问，还是先等用户确认）、下一步用哪个工具，都由你读用户原话和工具结果后自己决定。',
     `工作目录：${workingDirectory}。路径参数使用相对路径。constraints_path 可以省略，校验工具会在项目目录里查找。`,
-    stage === 'parse'
-      ? [
-          '量测流水线 toolman_floorplan_parse_pipeline 可以使用。工作区保留 design_model.json 索引、有内容的专业文件和 QA 预览图，不要在项目根写调试脚本或长报告。DWG/DXF 由脚本量测；图片只做盘点和 OCR，墙体由你看原图后写入。',
-          '需要看图时调用 toolman_view_image。图片先看源图，再 toolman_write_vision_geometry。DWG/DXF 对照 scripts/su_phases/floorplan_wall_overlay.png 和 design_model_preview.svg。',
-          '局部错误用 toolman_correct_interpretation 或 bash 修数据，再重新导入。不要用零散 create_wall 代替识别结果。',
-          '用户确认识别之前不要调用 execute_project_model。图纸无法确定的洞口或家具用 accept_issue 记录。',
-        ].join('')
-      : [
-          '主路径：toolman_floorplan_model_pipeline（execute 清场落模 → 地面 → 吊顶/家具 → 分组 → 材质 → 核对 → 截图）。用户要求水电、开关插座、全屋或精装时才放置开关插座与管线；用户要求机位图或游览视频时才做这两步。只要求墙、地、门窗时不要补做这些。确认后的图纸任务做完当次要求，不停在白模截图。用户当次明确尺寸与图纸冲突时，以用户尺寸为准并记录差异。程序会先跑一遍；你只处理失败缺口。',
-          '流水线返回 needs_model 或核对失败时：用 bash / toolman_correct_interpretation 修 design_model，或 delete_entity 清错实体，然后必须再次调用 toolman_floorplan_model_pipeline。禁止靠零散 create_wall/create_door 往脏场景叠几何。',
-          '对照 model_capture.png、图纸和 design_model_preview.svg / surface_preview.svg。需要坐标时 toolman_read_design_model；场景定位用 query_entities / resolve_entities。',
-          '不要在项目根生成对用户无用的中间文件；临时脚本和调试图放 .toolman/work。地面/吊顶 warnings 写入完成说明。同一工具相同参数失败两次后换做法。',
-        ].join(''),
-    '每一步先看上一步完整结果再决定下一步；缺口还在时继续修复。核对通过后调用 toolman_finish_task。',
+    '下面的技能只是参考，用不用由你判断。',
+    '程序会列出本任务已开始的工作还有哪些没做完（“当前状态”）。这些是事实，不是命令：和用户要求无关的项可以不做。',
+    '结束时调用 toolman_finish_task：summary 写给用户的结果；还有未完成项而你认为不需要做时，在 open_items_reason 写明原因；需要用户先确认（例如确认识别结果再落模）时设 awaiting_confirmation=true。只是回答问题时直接用文字回复。',
     '工具名必须使用提供的完整名称（MCP 工具形如 mcp__sketchup-mcp-server__xxx）。',
-    '任务完成时调用 toolman_finish_task；summary 用简体中文写结果和待确认项，不要罗列内部路径或工具清单。',
+    'summary 用简体中文写结果和待确认项，不要罗列内部路径或工具清单。',
     '',
     prompt,
   ].join('\n')
@@ -371,6 +440,21 @@ function buildSystemPrompt(task: AgentTask, workingDirectory: string): string {
 function floorsGeometryAlreadyBuilt(task: AgentTask): boolean {
   // Explicit false wins (e.g. scene was cleared / bridge down) over older history.
   if (task.metadata?.floorplanGeometryReady === false) return false
+  // Only trust geometry-ready after an execute that actually wrote walls.
+  let wroteWallsAt = -1
+  for (let i = task.history.length - 1; i >= 0; i -= 1) {
+    const step = task.history[i]
+    if (!isTaskToolStepRecord(step) || step.status !== 'completed') continue
+    const short = shortToolName(parseTaskToolStepInput(step.input).toolName)
+    if (short === 'import_floorplan_to_model' || short === 'toolman_floorplan_parse_pipeline') break
+    if (short !== 'execute_project_model') continue
+    const text = step.output?.text ?? ''
+    if (/"status"\s*:\s*"success"/.test(text) && !/"raw_count"\s*:\s*0/.test(text) && !/"created"\s*:\s*0/.test(text)) {
+      wroteWallsAt = i
+      break
+    }
+  }
+  if (wroteWallsAt < 0) return false
   if (task.metadata?.floorplanGeometryReady === true) return true
   for (let i = task.history.length - 1; i >= 0; i -= 1) {
     const step = task.history[i]
@@ -417,10 +501,7 @@ function floorsGeometryAlreadyBuilt(task: AgentTask): boolean {
 
 /** Rebuild the conversation from persisted steps so a resumed task keeps its observations. */
 function rebuildMessages(task: AgentTask, workingDirectory: string): ChatMessage[] {
-  const messages: ChatMessage[] = [
-    { role: 'system', content: buildSystemPrompt(task, workingDirectory) },
-    { role: 'user', content: (task.goal?.trim() || task.title).slice(0, 6000) },
-  ]
+  const messages: ChatMessage[] = [{ role: 'system', content: buildSystemPrompt(task, workingDirectory) }]
   const lastRead = new Map<string, string>()
   for (const step of task.history) {
     if (!isTaskToolStepRecord(step) || step.status === 'pending') continue
@@ -431,35 +512,31 @@ function rebuildMessages(task: AgentTask, workingDirectory: string): ChatMessage
   }
   const toolSteps = task.history.filter((step) => isTaskToolStepRecord(step) && step.status !== 'pending')
   const recentStart = Math.max(0, toolSteps.length - RECENT_TOOL_RESULTS)
+  // Floorplan memory and drawing refs describe open floorplan work; for anything else they are noise.
+  const floorplanOpen = evaluateCompletionGate(task).gaps.length > 0
   const memory = task.metadata?.floorplanWorkMemory
-  if (memory && typeof memory === 'object') {
+  if (floorplanOpen && memory && typeof memory === 'object') {
+    // lastStatus repeats a tool result that is already in the conversation.
+    const { lastStatus: _lastStatus, lastTool: _lastTool, ...facts } = memory as Record<string, unknown>
     messages.push({
       role: 'user',
-      content: `工作记忆：${JSON.stringify(memory)}`,
+      content: `工作记忆：${JSON.stringify(facts)}`,
     })
   }
-  const stage = resolveSketchUpTaskStage(task)
   // Path-only refs by default. Re-injecting PNG base64 every rebuild blew local token
   // estimates and context; the model must call toolman_view_image when it needs pixels.
-  const sourceImage = parseSourceImage(workingDirectory)
-  if (stage === 'parse' && sourceImage) {
+  const sourceImage = floorplanOpen ? parseSourceImage(workingDirectory) : null
+  if (sourceImage) {
     messages.push({
       role: 'user',
       content: `源图纸：${sourceImage.rel}（需要看图时调用 toolman_view_image）`,
     })
   }
   const overlayPath = join(workingDirectory, 'scripts/su_phases/floorplan_wall_overlay.png')
-  if (stage === 'parse' && existsSync(overlayPath)) {
+  if (floorplanOpen && existsSync(overlayPath)) {
     messages.push({
       role: 'user',
       content: '墙体叠加图：scripts/su_phases/floorplan_wall_overlay.png（需要看图时调用 toolman_view_image）',
-    })
-  }
-  const capturePath = join(workingDirectory, 'scripts/su_phases/model_capture.png')
-  if (stage === 'model' && existsSync(capturePath)) {
-    messages.push({
-      role: 'user',
-      content: '落模截图：scripts/su_phases/model_capture.png（需要看图时调用 toolman_view_image）',
     })
   }
   if (recentStart > 0) {
@@ -468,7 +545,31 @@ function rebuildMessages(task: AgentTask, workingDirectory: string): ChatMessage
       content: `此前已执行 ${recentStart} 步。下面保留最近 ${RECENT_TOOL_RESULTS} 次工具结果，完整 JSON 在任务文件里。更早的核对结论在工作记忆里。`,
     })
   }
+  const turns = readAgentUserTurns(task)
+  let nextTurn = 0
+  const pushTurnsUpTo = (historyIndex: number) => {
+    while (nextTurn < turns.length && turns[nextTurn]!.historyStart <= historyIndex) {
+      const turn = turns[nextTurn]!
+      const latest = nextTurn === turns.length - 1
+      const next = turns[nextTurn + 1]
+      // A resent message whose earlier run left no tool results only repeats the request.
+      if (next && next.historyStart === turn.historyStart && next.text.trim() === turn.text.trim()) {
+        nextTurn += 1
+        continue
+      }
+      messages.push({
+        role: 'user',
+        content: latest
+          ? turns.length > 1
+            ? `（本轮消息）${turn.text.slice(0, 6000)}`
+            : turn.text.slice(0, 6000)
+          : `（之前的消息，下面是当时的工具结果）${turn.text.slice(0, 1500)}`,
+      })
+      nextTurn += 1
+    }
+  }
   for (const [index, step] of toolSteps.entries()) {
+    pushTurnsUpTo(task.history.indexOf(step))
     const input = parseTaskToolStepInput(step.input)
     const callId = input.toolCallId || step.id
     messages.push({
@@ -484,101 +585,47 @@ function rebuildMessages(task: AgentTask, workingDirectory: string): ChatMessage
       tool_call_id: callId,
       content:
         index < recentStart
-          ? '{"status":"ok","note":"较早结果已省略，按当前门槛缺口继续。"}'
+          ? '{"status":"ok","note":"较早结果已省略，按当前状态继续。"}'
           : superseded
             ? '{"status":"ok","reused":true,"note":"同一读取的后续结果见最后一次。"}'
-            : compactToolResultForModel(text),
+            : compactToolResultForModel(text, { limit: toolResultCharLimit(input.toolName) }),
     })
   }
-  if (task.history.length > 0) {
+  pushTurnsUpTo(Number.POSITIVE_INFINITY)
+  const turnStart = Number(task.metadata?.turnHistoryStart ?? 0)
+  if (task.history.length > turnStart) {
     const gate = evaluateCompletionGate(task)
     messages.push({
       role: 'user',
       content: gate.gaps.length
-        ? `以上是已执行的工具结果。当前还差：\n- ${gate.gaps.join('\n- ')}\n下一步由你决定用脚本还是工具。处理完调用 toolman_finish_task。`
-        : '以上是已执行的工具结果，门槛已满足，调用 toolman_finish_task 给出中文总结。',
+        ? `以上是已执行的工具结果。当前状态（本任务已开始、还没做完的项）：\n- ${gate.gaps.join('\n- ')}\n要不要做、怎么做由你按用户要求决定。`
+        : '以上是已执行的工具结果。用户的要求是否已经做到，由你对照这些结果判断。',
     })
   }
   return messages
 }
 
+/** Successful scene/file edits of the current turn, e.g. "create_group ×1、delete_entity ×2". */
+export function summarizeTurnEdits(task: AgentTask): string {
+  const turnStart = Number(task.metadata?.turnHistoryStart ?? 0)
+  const counts = new Map<string, number>()
+  for (const step of task.history.slice(turnStart)) {
+    if (!isTaskToolStepRecord(step) || step.status !== 'completed') continue
+    const toolName = parseTaskToolStepInput(step.input).toolName || step.title
+    if (!toolName || isReadOnlyTool(toolName) || toolName === RECIPE_TOOL_NAMES.finish) continue
+    const short = shortToolName(toolName)
+    counts.set(short, (counts.get(short) ?? 0) + 1)
+  }
+  return [...counts].map(([name, count]) => `${name} ×${count}`).join('、')
+}
+
 interface ToolRun {
   output: string
+  /** The persisted step text: the result as the model should see it, with the full-result path. */
+  forModel?: string
   failed: boolean
   images?: Array<{ label: string; dataUrl: string }>
 }
-
-/** Floorplan modeling: design_model → execute/verify/organize (+ local geometry patches). */
-export const MODEL_STAGE_MCP_TOOLS = new Set([
-  'execute_project_model',
-  'verify_scene_against_design_model',
-  'review_model_against_import_source',
-  'capture_design',
-  'get_scene_info',
-  'get_bridge_info',
-  'launch_sketchup_bridge',
-  'organize_project_entities',
-  'query_entities',
-  'resolve_entities',
-  'create_line',
-  'create_face',
-  'create_box',
-  'push_pull',
-  'delete_entity',
-  'set_layer',
-  'rename_entity',
-  'create_wall',
-  'create_door',
-  'create_window',
-  'move_entity',
-  'rotate_entity',
-  'scale_entity',
-  'copy_entity',
-  'create_group',
-  'set_camera_view',
-  'place_component',
-  'place_parsed_furniture',
-  'search_components',
-  'search_local_library',
-  'get_component_manifest',
-  'import_project_component_asset',
-  'register_project_component',
-  'register_selected_component',
-  'place_lighting',
-  'apply_material',
-  'apply_style',
-  'prepare_render_brief',
-  'record_render_artifact',
-  'execute_bridge_operation_batch',
-  'apply_design_model_correction',
-  'boolean_operation',
-])
-
-/** Edit / simple modeling: SKILL fast paths (box, stairs, room shell) + shared mutators. */
-export const EDIT_STAGE_MCP_TOOLS = new Set([
-  ...MODEL_STAGE_MCP_TOOLS,
-  'create_stairs',
-  'create_rectangular_room',
-  'build_and_execute_rectangular_space',
-])
-
-/** Parse must not expose whole-house execute tools (guard is backup only). */
-export const PARSE_STAGE_BLOCKED_MCP_TOOLS = new Set([
-  'execute_project_model',
-  'build_and_execute_rectangular_space',
-  'create_rectangular_room',
-  'organize_project_entities',
-  'verify_scene_against_design_model',
-  'review_model_against_import_source',
-  'capture_design',
-  'toolman_floorplan_model_pipeline',
-  'toolman_wall_contour_floors',
-  'toolman_ceiling_zones',
-  'toolman_apply_finishes',
-  'toolman_place_mep',
-  'toolman_capture_presentation',
-  'toolman_export_walkthrough',
-])
 
 /** True when SketchUp bridge / socket is down — more LLM rounds cannot fix this. */
 export function looksLikeBridgeInfrastructureFailure(text: string): boolean {
@@ -613,6 +660,66 @@ export function repeatedFailedCall(
   return `${toolName} 已经失败 ${failures.length} 次。不要再空转重试同一流水线；先处理桥接/场景，或换做法。`
 }
 
+function stepOutputText(step: TaskStepRecord): string {
+  const output = step.output
+  if (typeof output === 'string') return output
+  if (output && typeof output === 'object' && 'text' in output && typeof output.text === 'string') return output.text
+  return ''
+}
+
+/** A second clean execute rebuilds walls and deletes floors, ceilings, and groups. */
+export function destructiveCleanExecute(
+  history: ReadonlyArray<TaskStepRecord>,
+  toolName: string,
+  argsJson: string,
+): string | null {
+  if (shortToolName(toolName) !== 'execute_project_model') return null
+  let clean = true
+  try {
+    const args = JSON.parse(argsJson || '{}') as { clean_before_execute?: unknown }
+    if (args.clean_before_execute === false) clean = false
+  } catch {
+    clean = true
+  }
+  if (!clean) return null
+
+  let executeAt = -1
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const step = history[index]!
+    if (!isTaskToolStepRecord(step) || step.status !== 'completed') continue
+    if (shortToolName(parseTaskToolStepInput(step.input).toolName) !== 'execute_project_model') continue
+    const text = stepOutputText(step)
+    if (/"status"\s*:\s*"success"/.test(text) && !/"raw_count"\s*:\s*0/.test(text) && !/"created"\s*:\s*0/.test(text)) {
+      executeAt = index
+      break
+    }
+  }
+  if (executeAt < 0) return null
+
+  for (let index = history.length - 1; index > executeAt; index -= 1) {
+    const step = history[index]!
+    if (!isTaskToolStepRecord(step) || step.status === 'pending') continue
+    if (shortToolName(parseTaskToolStepInput(step.input).toolName) !== 'verify_scene_against_design_model') continue
+    const text = `${step.error ?? ''} ${stepOutputText(step)}`
+    const missing = [...text.matchAll(/"name"\s*:\s*"([^"]+)"/g)].map((match) => match[1]!)
+    const onlySurfaces =
+      missing.length > 0 && missing.every((name) => name.startsWith('地面') || name.startsWith('吊顶'))
+    const wallProblem = /缺失 墙_|bbox_mismatch|"kind"\s*:\s*"wall"/.test(text)
+    if (onlySurfaces && !wallProblem) {
+      return '这次 execute_project_model 清场重建了墙和门窗，之前的地面、天花和分组随之删除。需要时重新调用 toolman_wall_contour_floors、toolman_ceiling_zones 和 organize_project_entities。'
+    }
+    return null
+  }
+  return null
+}
+
+/** execute_project_model reports success with raw_count 0 when design_model has no walls. */
+export function executeBuiltNothing(toolName: string, output: string): string | null {
+  if (shortToolName(toolName) !== 'execute_project_model') return null
+  if (!/"status"\s*:\s*"success"/.test(output) || !/"raw_count"\s*:\s*0\b/.test(output)) return null
+  return 'execute_project_model 没有写入任何墙：design_model 里没有墙。先调用 toolman_floorplan_parse_pipeline 导入图纸，再落模。'
+}
+
 /** Keep the model's chosen SketchUp tool when it used a short or toolman_ name. */
 export function resolveChosenToolName(name: string, tools: ToolDefinition[]): string {
   if (tools.some((tool) => tool.function.name === name)) return name
@@ -622,57 +729,129 @@ export function resolveChosenToolName(name: string, tools: ToolDefinition[]): st
   return matches.length === 1 ? matches[0]!.function.name : name
 }
 
-export function toolsForStage(
-  stage: SketchUpTaskStage,
-  tools: ToolDefinition[],
-): ToolDefinition[] {
-  if (stage === 'parse') {
-    return tools.filter((tool) => {
-      const name = tool.function.name
-      if (isRecipeTool(name)) {
-        return (
-          name !== RECIPE_TOOL_NAMES.modelPipeline &&
-          name !== RECIPE_TOOL_NAMES.floors &&
-          name !== RECIPE_TOOL_NAMES.ceilings &&
-          name !== RECIPE_TOOL_NAMES.finishes &&
-          name !== RECIPE_TOOL_NAMES.mep &&
-          name !== RECIPE_TOOL_NAMES.presentation &&
-          name !== RECIPE_TOOL_NAMES.walkthrough
-        )
-      }
-      if (name.includes('__')) {
-        if (!/sketchup-mcp-server/i.test(name)) return false
-        return !PARSE_STAGE_BLOCKED_MCP_TOOLS.has(shortToolName(name))
-      }
-      return SCRIPT_STAGE_LOCAL_TOOLS.has(name)
-    })
-  }
-  if (stage === 'model') {
-    const modelTools = new Set([
-      ...MODEL_STAGE_MCP_TOOLS,
-      'import_floorplan_to_model',
-      'review_import_stages',
-      'validate_import_source_constraints',
-      'repair_imported_boundary_coverage',
-      'repair_imported_region',
-      'repair_imported_corner_notch',
-      'repair_imported_shell_overreach',
-    ])
-    return tools.filter((tool) => {
-      const name = tool.function.name
-      if (isRecipeTool(name)) return true
-      if (name.includes('__')) return /sketchup-mcp-server/i.test(name) && modelTools.has(shortToolName(name))
-      return SCRIPT_STAGE_LOCAL_TOOLS.has(name)
-    })
-  }
+/** Recipe tools, SketchUp MCP tools and the local script tools. Same set for every request. */
+export function agentTools(tools: ToolDefinition[]): ToolDefinition[] {
   return tools.filter((tool) => {
     const name = tool.function.name
-    if (isRecipeTool(name)) {
-      return name === RECIPE_TOOL_NAMES.readModel || name === RECIPE_TOOL_NAMES.viewImage || name === RECIPE_TOOL_NAMES.finish
-    }
-    if (name.includes('__')) return /sketchup-mcp-server/i.test(name) && EDIT_STAGE_MCP_TOOLS.has(shortToolName(name))
-    return name === 'fs_read'
+    if (isRecipeTool(name)) return true
+    if (name.includes('__')) return /sketchup-mcp-server/i.test(name)
+    return SCRIPT_STAGE_LOCAL_TOOLS.has(name) || name === 'fs_read'
   })
+}
+
+export const LOAD_TOOLS_NAME = 'toolman_load_tools'
+
+/** Reading and editing what is already in the scene: any request may need these. */
+const SCENE_TOOLS = new Set([
+  'get_scene_info',
+  'get_selection_info',
+  'get_bridge_info',
+  'launch_sketchup_bridge',
+  'query_entities',
+  'resolve_entities',
+  'create_group',
+  'move_into_group',
+  'explode_group',
+  'delete_entity',
+  'rename_entity',
+  'set_layer',
+  'apply_material',
+  'move_entity',
+  'rotate_entity',
+  'scale_entity',
+  'copy_entity',
+  'create_box',
+  'search_components',
+  'place_component',
+])
+
+const ALWAYS_SENT_LOCAL_TOOLS = new Set<string>([
+  RECIPE_TOOL_NAMES.finish,
+  RECIPE_TOOL_NAMES.viewImage,
+  RECIPE_TOOL_NAMES.readSkill,
+  'fs_read',
+  'fs_list',
+])
+
+/** Tools the floorplan stages name in skills and gaps; sent while the task has floorplan work open. */
+const FLOORPLAN_SKETCHUP_TOOLS = new Set([
+  'execute_project_model',
+  'verify_scene_against_design_model',
+  'organize_project_entities',
+  'capture_design',
+  'create_wall',
+  'create_door',
+  'create_window',
+  'create_box',
+  'create_stairs',
+  'create_rectangular_room',
+  'build_and_execute_rectangular_space',
+  'create_line',
+  'create_face',
+  'push_pull',
+  'boolean_operation',
+  'search_components',
+  'place_component',
+  'place_lighting',
+  'execute_bridge_operation_batch',
+  'apply_design_model_correction',
+  'get_import_summary',
+  'set_camera_view',
+  'cleanup_model',
+])
+
+/**
+ * Tools whose schemas go to the model this round: the scene tools, finish/skill/file reading,
+ * the floorplan tools while floorplan work is open, anything already loaded, and a loader whose
+ * description lists every other tool. Every allowed tool stays callable; the rest only cost a
+ * catalog line until used. Small models lose track of the request under ~50k chars of schemas.
+ */
+export function toolsToSend(
+  allowed: ToolDefinition[],
+  loaded: ReadonlySet<string>,
+  floorplanOpen = false,
+): ToolDefinition[] {
+  const sent: ToolDefinition[] = []
+  const rest: ToolDefinition[] = []
+  for (const tool of allowed) {
+    const name = tool.function.name
+    const short = shortToolName(name)
+    const core = name.includes('__')
+      ? SCENE_TOOLS.has(short) || (floorplanOpen && FLOORPLAN_SKETCHUP_TOOLS.has(short))
+      : ALWAYS_SENT_LOCAL_TOOLS.has(name) || floorplanOpen
+    if (core || loaded.has(name)) sent.push(tool)
+    else rest.push(tool)
+  }
+  if (rest.length === 0) return sent
+  sent.push({
+    type: 'function',
+    function: {
+      name: LOAD_TOOLS_NAME,
+      description: `加载更多工具的完整参数说明，加载后下一轮即可调用（也可以直接调用）。可加载：${rest.map((tool) => shortToolName(tool.function.name)).join('、')}`,
+      parameters: {
+        type: 'object',
+        properties: {
+          names: { type: 'array', items: { type: 'string' }, description: '要加载的工具名' },
+        },
+        required: ['names'],
+      },
+    },
+  })
+  return sent
+}
+
+/** Resolve loader names (short or full) to allowed tool names. */
+export function resolveLoadToolNames(names: unknown, allowed: ToolDefinition[]): { loaded: string[]; unknown: string[] } {
+  const loaded: string[] = []
+  const unknown: string[] = []
+  for (const raw of Array.isArray(names) ? names : [names]) {
+    const name = String(raw ?? '').trim()
+    if (!name) continue
+    const resolved = resolveChosenToolName(name, allowed)
+    if (allowed.some((tool) => tool.function.name === resolved)) loaded.push(resolved)
+    else unknown.push(name)
+  }
+  return { loaded, unknown }
 }
 
 /** Parse passed: tell the user what still needs their eyes before modeling. */
@@ -729,6 +908,7 @@ async function presentParseConfirmation(
   emitTaskReflection(task, { verdict: 'pass', summary })
   // Parse confirm: only the surface preview is useful to open; the long markdown stays internal.
   for (const [rel, name] of [[SURFACE_PREVIEW_PATH, '地面吊顶预览.svg']] as const) {
+    if (!turnProducedFloorplanOutput(task)) break
     const source = join(root, rel)
     if (!existsSync(source)) continue
     try {
@@ -745,6 +925,29 @@ async function presentParseConfirmation(
   }
 }
 
+const FLOORPLAN_OUTPUT_TOOLS = new Set<string>([
+  RECIPE_TOOL_NAMES.parsePipeline,
+  RECIPE_TOOL_NAMES.modelPipeline,
+  RECIPE_TOOL_NAMES.parse,
+  RECIPE_TOOL_NAMES.correct,
+  RECIPE_TOOL_NAMES.writeGeometry,
+  RECIPE_TOOL_NAMES.writeBrief,
+  'import_floorplan_to_model',
+  'import_source_pipeline',
+  'execute_project_model',
+  'apply_design_model_correction',
+])
+
+/** Parse and model previews belong to a turn only when that turn parsed or built; the files stay on disk across turns. */
+function turnProducedFloorplanOutput(task: AgentTask): boolean {
+  const turnStart = Number(task.metadata?.turnHistoryStart ?? 0)
+  return task.history.slice(turnStart).some((step) => {
+    if (!isTaskToolStepRecord(step) || step.status !== 'completed') return false
+    const toolName = parseTaskToolStepInput(step.input).toolName || step.title
+    return FLOORPLAN_OUTPUT_TOOLS.has(shortToolName(toolName))
+  })
+}
+
 function presentModelDeliverables(task: AgentTask): void {
   let root: string
   try {
@@ -754,8 +957,8 @@ function presentModelDeliverables(task: AgentTask): void {
   }
   if (!root) return
   pruneFloorplanWorkspace(root)
+  if (!turnProducedFloorplanOutput(task)) return
   for (const [rel, name] of [
-    [MODEL_CAPTURE_PATH, '落模截图.png'],
     [WALL_OVERLAY_PATH, '墙体叠加图.png'],
     [DESIGN_PREVIEW_PATH, '设计预览.svg'],
     [SURFACE_PREVIEW_PATH, '地面吊顶预览.svg'],
@@ -770,27 +973,40 @@ function presentModelDeliverables(task: AgentTask): void {
   }
 }
 
-async function completeTask(
-  task: AgentTask,
-  gate: CompletionGateResult,
-  remainingGaps: string[] = [],
-): Promise<AgentTask> {
-  const confirmation = gate.awaitingConfirm ? await presentParseConfirmation(task, remainingGaps) : null
-  if (!gate.awaitingConfirm) presentModelDeliverables(task)
+interface FinishDecision {
+  /** The model wants the user to confirm (e.g. the parse) before it goes on. */
+  awaitingConfirmation?: boolean
+  /** Why the model finished while some state facts were still open. */
+  openItemsReason?: string
+  summary?: string
+}
+
+async function completeTask(task: AgentTask, decision: FinishDecision = {}): Promise<AgentTask> {
+  const openGaps = evaluateCompletionGate(task).gaps
+  const awaiting = decision.awaitingConfirmation === true
+  const confirmation = awaiting
+    ? await presentParseConfirmation(task, openGaps.filter((gap) => !gap.startsWith('识别已通过')))
+    : null
+  if (!awaiting) presentModelDeliverables(task)
+  const reason = decision.openItemsReason?.trim()
   const completed = updateAgentTaskRecord(task.id, {
     status: 'completed',
     currentStepId: null,
     metadata: {
       ...task.metadata,
-      completionGate: remainingGaps.length
-        ? { ok: false, gaps: remainingGaps, at: Date.now() }
-        : { ok: true, gaps: [], at: Date.now() },
-      awaitingFloorplanConfirm: gate.awaitingConfirm,
+      completionGate: { ok: openGaps.length === 0, gaps: openGaps, at: Date.now() },
+      awaitingFloorplanConfirm: awaiting,
       ...(confirmation ? { floorplanConfirmation: confirmation } : {}),
+      ...(openGaps.length && reason && !awaiting ? { finishOverride: { gaps: openGaps, reason, at: Date.now() } } : {}),
+      ...(decision.summary?.trim() ? { agentNarration: decision.summary.trim().slice(0, 4000) } : {}),
     },
   })
   emitTaskFinished(completed, 'completed')
-  logStructured('task-runtime', 'info', `task agent loop completed: ${task.id} awaitingConfirm=${gate.awaitingConfirm}`)
+  logStructured(
+    'task-runtime',
+    'info',
+    `task agent loop completed: ${task.id} awaitingConfirm=${awaiting} open=${openGaps.length}`,
+  )
   return completed
 }
 
@@ -901,6 +1117,17 @@ async function rememberWork(task: AgentTask, gaps: string[], toolName: string, o
   return updateAgentTaskRecord(task.id, { metadata: { ...task.metadata, floorplanWorkMemory: memory } })
 }
 
+/** Paths in tool results are relative to the working directory, where fs_read resolves them. */
+function modelVisiblePath(task: AgentTask, file: string): string {
+  try {
+    const root = resolveTaskToolWorkingDirectory(task)
+    const rel = relative(root, file)
+    return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : file
+  } catch {
+    return file
+  }
+}
+
 function persistStep(task: AgentTask, call: ToolCall, status: TaskStepRecord['status'], output: string): AgentTask {
   const stepId = randomUUID()
   const file = join(toolResultsDir(task), `${stepId}.txt`)
@@ -909,10 +1136,10 @@ function persistStep(task: AgentTask, call: ToolCall, status: TaskStepRecord['st
   } catch {
     // History still keeps the (possibly shortened) text.
   }
-  const stored =
-    output.length > HISTORY_TOOL_RESULT_CHARS
-      ? `${compactToolResultForModel(output)}\n…（完整结果见 ${file}）`
-      : output
+  const stored = compactToolResultForModel(output, {
+    limit: toolResultCharLimit(call.name),
+    file: modelVisiblePath(task, file),
+  })
   const step: TaskStepRecord = {
     id: stepId,
     kind: 'tool',
@@ -939,8 +1166,7 @@ function storeStepOutput(task: AgentTask, stepId: string, output: string): strin
   } catch {
     // ignore
   }
-  if (output.length <= HISTORY_TOOL_RESULT_CHARS) return output
-  return `${compactToolResultForModel(output)}\n…（完整结果见 ${file}）`
+  return compactToolResultForModel(output, { file: modelVisiblePath(task, file) })
 }
 
 function markPendingStepFailed(task: AgentTask, step: TaskStepRecord, output: string): AgentTask {
@@ -1083,43 +1309,26 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
       autonomousMode: true,
       computerUseEnabled: false,
     })
-    const stage = resolveSketchUpTaskStage(task)
-    if (stage === 'model') {
-      const root = resolveTaskToolWorkingDirectory(task)
-      writeFloorplanConfirmation(root)
-      applyDrawingWallHeights(root)
-    }
-    if (stage === 'parse') {
-      const viewedThisRun = task.history.some((step) => {
-        if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
-        return /toolman_view_image/i.test(parseTaskToolStepInput(step.input).toolName)
-      })
-      if (!viewedThisRun && task.metadata?.floorplanVisionReviewed === true) {
-        task = updateAgentTaskRecord(task.id, {
-          metadata: { ...task.metadata, floorplanVisionReviewed: false },
-        })
-      }
-    }
     const allTools: ToolDefinition[] = [...SKETCHUP_RECIPE_TOOL_DEFS, ...mcpTools]
     const toolNames = allTools.map((tool) => tool.function.name)
-    let tools = toolsForStage(stage, allTools)
+    let tools = agentTools(allTools)
+    const loadedTools = new Set<string>()
+    const sentTools: ToolDefinition[] = []
+    let floorplanOpen = evaluateCompletionGate(task).gaps.length > 0
+    const refreshSentTools = () =>
+      sentTools.splice(0, sentTools.length, ...toolsToSend(tools, loadedTools, floorplanOpen))
     const workingDirectory = context.workingDirectory ?? '.'
     let visionSupported = configuredModelVisionSupported(task)
 
-    // Branch macros / resume pending tools must run here (not only in classic Executor).
-    {
-      const drained = await drainPendingToolSteps(task, {
+    // Tool steps left pending by an interrupted run go first; the model then sees their results.
+    task = (
+      await drainPendingToolSteps(task, {
         context,
         latestImportId: latestImportId(task),
         signal: options.signal,
         visionSupported,
       })
-      task = drained.task
-      const gateAfterDrain = evaluateCompletionGate(task)
-      if (gateAfterDrain.ok && !drained.hardFailed) {
-        return await completeTask(task, gateAfterDrain)
-      }
-    }
+    ).task
 
     const runToolCall = async (initialCall: ToolCall, enforceAllowedTools = false): Promise<ToolRun> => {
       let call = { ...initialCall, name: resolveChosenToolName(initialCall.name, tools) }
@@ -1128,9 +1337,30 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
       let output = ''
       let failed = false
       let images: ToolRun['images']
+      // Advice for the model, attached to the real result. The call still runs.
+      const notice = destructiveCleanExecute(current.history, call.name, call.arguments || '{}')
       try {
+        if (call.name === LOAD_TOOLS_NAME) {
+          const { loaded, unknown } = resolveLoadToolNames(parseArgs(call.arguments).names, tools)
+          for (const name of loaded) loadedTools.add(name)
+          refreshSentTools()
+          output = JSON.stringify({
+            status: loaded.length ? 'passed' : 'failed',
+            loaded: loaded.map(shortToolName),
+            ...(unknown.length ? { unknown } : {}),
+            next_step: loaded.length ? '这些工具的完整参数已加入，下一轮直接调用' : '名字不在可加载目录里',
+          })
+          failed = loaded.length === 0
+        }
+        if (!output && call.name === 'fs_read') {
+          const binaryNotice = binaryReadNotice(String(parseArgs(call.arguments).path ?? ''))
+          if (binaryNotice) {
+            output = JSON.stringify({ status: 'error', message: binaryNotice })
+            failed = true
+          }
+        }
         const repeated = repeatedFailedCall(current.history, call.name, call.arguments || '{}')
-        if (enforceAllowedTools && repeated) {
+        if (!output && enforceAllowedTools && repeated) {
           output = JSON.stringify({ status: 'blocked', reason: repeated })
           failed = true
           // A blocked pipeline retry cannot change the scene. Stop instead of
@@ -1140,62 +1370,20 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
         if (!output && enforceAllowedTools && !tools.some((tool) => tool.function.name === call.name)) {
           output = JSON.stringify({
             status: 'blocked',
-            reason: `${call.name} 不在当前阶段的工具里。按核对结果的 missing / bbox_mismatch 修复。`,
+            reason: `${call.name} 不在这个助手的可用工具里。`,
           })
           failed = true
         }
-        if (!output && call.name === RECIPE_TOOL_NAMES.readModel) {
-          const stamp = currentDesignModelStamp(current)
-          const memory =
-            current.metadata?.floorplanWorkMemory && typeof current.metadata.floorplanWorkMemory === 'object'
-              ? (current.metadata.floorplanWorkMemory as { designModelStamp?: unknown })
-              : null
-          let prior: TaskStepRecord | null = null
-          for (const step of current.history) {
-            if (!isTaskToolStepRecord(step) || step.status !== 'completed') continue
-            if (parseTaskToolStepInput(step.input).toolName !== call.name) continue
-            prior = step
-          }
-          if (prior && memory?.designModelStamp === stamp) {
-            output = JSON.stringify({
-              status: 'ok',
-              reused: true,
-              previous_step: prior.id,
-              note: 'design_model 没有变化，不再重复读取。按核对结果的 missing / bbox_mismatch 和门槛缺口修复。',
-            })
-          }
-        }
-        const repeatableRead = call.name === 'fs_read'
-        if (!output && repeatableRead) {
-          const argsJson = call.arguments || '{}'
-          let prior: TaskStepRecord | null = null
-          let reusedBefore = false
-          for (const step of current.history) {
-            if (!isTaskToolStepRecord(step) || step.status !== 'completed') continue
-            const input = parseTaskToolStepInput(step.input)
-            if (input.toolName !== call.name || (input.argsJson || '{}') !== argsJson) continue
-            prior = step
-            if ((step.output?.text ?? '').includes('"reused":true')) reusedBefore = true
-          }
-          if (prior && reusedBefore) {
-            output = JSON.stringify({
-              status: 'blocked',
-              reason: '同一读取已经返回过，不再重复。按核对结果的 missing / bbox_mismatch 修复，然后调用 toolman_finish_task。',
-            })
-            failed = true
-          } else if (prior) {
-            output = JSON.stringify({
-              status: 'ok',
-              reused: true,
-              previous_step: prior.id,
-              note: '相同读取已经完成，结果在上文。按核对结果的 missing / bbox_mismatch 修复，不要再读同一份内容。',
-            })
-          }
-        }
         if (!output && call.name === RECIPE_TOOL_NAMES.parsePipeline) {
-          const source = parseArgs(call.arguments).source
+          const { source, plan, plan_only: planOnly } = parseArgs(call.arguments)
+          const resolvedSource = resolveFloorplanParseSource(
+            current,
+            typeof source === 'string' ? source : '',
+          )
           output = await runFloorplanParsePipeline({
-            source: typeof source === 'string' && source.trim() ? source.trim() : undefined,
+            source: resolvedSource || undefined,
+            plan: typeof plan === 'string' && plan.trim() ? plan.trim() : undefined,
+            planOnly: planOnly === true,
             workingDirectory,
             toolNames,
             runStep: async (toolName, args) => {
@@ -1231,11 +1419,15 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
               metadata: { ...current.metadata, modelPipelineAttempts: attempts + 1 },
             })
           }
+          // Calling the model pipeline is the model's decision that the user wants the build.
+          if (!failed) writeFloorplanConfirmation(workingDirectory)
           output = output || (await runFloorplanModelPipeline({
             workingDirectory,
             toolNames,
             skipGeometry,
-            goalText: `${current.goal ?? ''} ${current.title ?? ''}`,
+            includeMep: pipelineArgs.include_mep === true,
+            includePresentation: pipelineArgs.include_presentation === true,
+            requirementsText: typeof pipelineArgs.user_requirements === 'string' ? pipelineArgs.user_requirements : '',
             runStep: async (toolName, args) => {
               const child = await runToolCall({
                 id: `${call.id}_${shortToolName(toolName)}`,
@@ -1295,11 +1487,9 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
             }
           }
           if (call.name === RECIPE_TOOL_NAMES.viewImage && images?.length) {
-            const path = String(parseArgs(call.arguments).path ?? '')
-            const meta = { ...current.metadata }
-            if (/model_capture|capture|screenshot/i.test(path)) meta.floorplanModelVisionReviewed = true
-            else meta.floorplanVisionReviewed = true
-            current = updateAgentTaskRecord(current.id, { metadata: meta })
+            current = updateAgentTaskRecord(current.id, {
+              metadata: { ...current.metadata, floorplanVisionReviewed: true },
+            })
           }
         } else if (!output) {
           const guard = guardSketchUpToolCall(current, call.name, call.arguments || '{}', {
@@ -1313,55 +1503,37 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
               ? absolutizeTaskMcpToolArgs(call.name, guard.argsJson, context.workingDirectory)
               : guard.argsJson
             call = { ...call, arguments: executedArgs }
+            if (enforceAllowedTools && !sentTools.some((tool) => tool.function.name === call.name)) {
+              loadedTools.add(call.name)
+              refreshSentTools()
+            }
+            // The SketchUp server builds only confirmed data; the model calling execute is that confirmation.
+            if (shortToolName(call.name) === 'execute_project_model') writeFloorplanConfirmation(workingDirectory)
             output = await executeToolCall(call.name, executedArgs, context)
             failed = looksLikeMcpSoftToolFailure(output) || /^(Error\b|.*\bfailed:)/i.test(output.trim())
             if (!failed) images = captureImageFromOutput(workingDirectory, call.name, output) ?? images
+            const emptyExecute = executeBuiltNothing(call.name, output)
+            if (emptyExecute) {
+              output = JSON.stringify({ status: 'empty', reason: emptyExecute, detail: output.slice(0, 400) })
+              failed = true
+            }
           }
         }
       } catch (error) {
         output = JSON.stringify({ status: 'error', message: error instanceof Error ? error.message : String(error) })
         failed = true
       }
+      if (notice) output = `${output}\n提示：${notice}`
       current = persistStep(current, call, failed ? 'failed' : 'completed', output)
+      const forModel = current.history.at(-1)?.output?.text
       current = await rememberWork(current, evaluateCompletionGate(current).gaps, call.name, output)
       emitTaskToolFinished(current, { toolName: call.name, toolCallId: call.id, success: !failed })
       task = current
-      return { output, failed, images }
+      return { output, forModel, failed, images }
     }
 
-    if (stage === 'model') {
-      task = getAgentTask(task.id) ?? task
-      const briefGoal = looksLikeSketchUpBriefModelGoal(sketchUpUserIntentText(`${task.title ?? ''}\n${task.goal ?? ''}`))
-      if (briefGoal) {
-        if (modelPipelineBlockers(workingDirectory).length > 0) {
-          await runToolCall({
-            id: `auto_${randomUUID().slice(0, 8)}`,
-            name: RECIPE_TOOL_NAMES.writeBrief,
-            arguments: '{}',
-          })
-          task = getAgentTask(task.id) ?? task
-        }
-      } else if (!hasCompletedParsePipeline(task.history) || !existsSync(join(workingDirectory, 'design_model.json'))) {
-        await runToolCall({
-          id: `auto_${randomUUID().slice(0, 8)}`,
-          name: RECIPE_TOOL_NAMES.parsePipeline,
-          arguments: '{}',
-        })
-        task = getAgentTask(task.id) ?? task
-      }
-      if (!hasCompletedModelPipeline(task.history) && (!briefGoal || modelPipelineBlockers(workingDirectory).length === 0)) {
-        await runToolCall({
-          id: `auto_${randomUUID().slice(0, 8)}`,
-          name: RECIPE_TOOL_NAMES.modelPipeline,
-          arguments: '{}',
-        })
-        task = getAgentTask(task.id) ?? task
-      }
-    }
-
-    const gateBeforeModel = evaluateCompletionGate(task)
-    if (gateBeforeModel.ok) return await completeTask(task, gateBeforeModel)
-    tools = toolsForStage(stage, allTools)
+    tools = agentTools(allTools)
+    refreshSentTools()
 
     const { providerConfig, model, modelId } = await resolveToolCallingModel(task, tools)
     if (task.plannerModelId !== modelId) task = updateAgentTaskRecord(task.id, { plannerModelId: modelId })
@@ -1370,7 +1542,6 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
       metadata: {
         ...task.metadata,
         floorplanVisionUnsupported: !visionSupported,
-        floorplanModelVisionUnsupported: !visionSupported,
       },
     })
 
@@ -1378,33 +1549,44 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
 
     let finished = false
     let idleReadRounds = 0
+    const readTracker = createRepeatedReadTracker()
     let blockedFinishGaps = ''
     let blockedFinishCount = 0
     let finishStalled = false
     let repairStalled = false
     let infrastructureBlocked = false
+    let passNoticeSent = false
+    let finishDecision: FinishDecision = {}
+    let textAnswers = 0
+    let emptyAnswers = 0
+    let textAnswerNudge = ''
+    let stopCause = ''
+    let roundThinking = ''
 
-    const loopOnce = async (): Promise<'done' | 'again' | 'stopped' | 'confirm' | 'stalled'> => {
+    const loopOnce = async (): Promise<'done' | 'again' | 'stopped' | 'stalled'> => {
       // Fresh lean context each outer attempt — do not keep stacking prior LLM turns.
       task = getAgentTask(task!.id) ?? task!
       messages = rebuildMessages(task, workingDirectory)
+      if (textAnswerNudge) messages.push({ role: 'user', content: textAnswerNudge })
+      textAnswerNudge = ''
       const result = await runHeadlessToolLoop({
         providerConfig,
         model,
         messages,
-        tools,
+        tools: sentTools,
         temperature: 0.2,
         maxTokens: Math.max(runtime.maxTokens ?? 0, 4096),
         maxRounds: maxRoundsFor(task!),
         signal: options.signal,
         compactAfterRounds: 6,
         ...(providerConfig.type === 'ollama' ? { extraBody: { think: false } } : {}),
-        onModelTurn: ({ toolCalls }) => {
-          const onlyReads =
-            toolCalls.length > 0 &&
-            toolCalls.every((call) => call.name === 'fs_read' || call.name === RECIPE_TOOL_NAMES.readModel || call.name === 'fs_list')
-          if (onlyReads) idleReadRounds += 1
-          else if (toolCalls.length > 0) idleReadRounds = 0
+        onThinking: (text) => {
+          roundThinking += text
+        },
+        onModelTurn: ({ round, text, toolCalls }) => {
+          idleReadRounds = readTracker.observe(toolCalls)
+          recordModelRound(task!, { model, round, messages, tools: sentTools, text, thinking: roundThinking, toolCalls })
+          roundThinking = ''
         },
         shouldContinue: () => {
           if (finished || finishStalled || repairStalled || infrastructureBlocked || idleReadRounds >= STALL_LIMIT) return false
@@ -1423,6 +1605,7 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
             blockedFinishCount = 0
             blockedFinishGaps = ''
             finishStalled = false
+            emptyAnswers = 0
           }
           const criticalInfra =
             call.name === RECIPE_TOOL_NAMES.modelPipeline ||
@@ -1437,57 +1620,18 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
           const images = ran.images
           let current = getAgentTask(task!.id) ?? task!
 
-          if (stage === 'parse' && call.name === RECIPE_TOOL_NAMES.writeGeometry && !ran.failed) {
-            await runToolCall({
-              id: `auto_${randomUUID().slice(0, 8)}`,
-              name: RECIPE_TOOL_NAMES.parsePipeline,
-              arguments: '{}',
-            })
-            current = getAgentTask(task!.id) ?? current
-          }
-
-          if (
-            stage === 'parse' &&
-            rasterWallsReadyForImport(workingDirectory) &&
-            lastParsePipelineNeedsVision(current)
-          ) {
-            await runToolCall({
-              id: `auto_${randomUUID().slice(0, 8)}`,
-              name: RECIPE_TOOL_NAMES.parsePipeline,
-              arguments: '{}',
-            })
-            current = getAgentTask(task!.id) ?? current
-          }
-
-          // After import / parse / correction clears blockers, re-enter the fixed pipeline
-          // instead of leaving the run on the first needs_model / scattered create_wall.
-          const repairTool =
-            /^(import_floorplan_to_model|toolman_floorplan_parse_pipeline|toolman_correct_interpretation)$/i.test(
-              shortToolName(call.name),
-            )
-          if (
-            stage === 'model' &&
-            repairTool &&
-            !ran.failed &&
-            !hasCompletedModelPipeline(current.history) &&
-            modelPipelineBlockers(workingDirectory).length === 0
-          ) {
-            await runToolCall({
-              id: `auto_${randomUUID().slice(0, 8)}`,
-              name: RECIPE_TOOL_NAMES.modelPipeline,
-              arguments: '{}',
-            })
-            current = getAgentTask(task!.id) ?? current
-          }
-
           if (call.name !== 'toolman_finish_task') {
             const gate = evaluateCompletionGate(current)
+            if (floorplanOpen !== gate.gaps.length > 0) {
+              floorplanOpen = gate.gaps.length > 0
+              refreshSentTools()
+            }
             const shortName = shortToolName(call.name)
             // Bash dumps and long MCP payloads flood the chat; keep a one-line stub for noise tools.
             const compact =
               shortName === 'bash'
                 ? compactBashResultForModel(output)
-                : compactToolResultForModel(output)
+                : (ran.forModel ?? compactToolResultForModel(output, { limit: toolResultCharLimit(call.name) }))
             const needsModelHint =
               call.name === RECIPE_TOOL_NAMES.modelPipeline && /"status"\s*:\s*"needs_model"/.test(compact)
                 ? '\n下一步：按 next_step 修好后再次调用 toolman_floorplan_model_pipeline。'
@@ -1498,9 +1642,12 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
               current = updateAgentTaskRecord(current.id, {
                 metadata: { ...current.metadata, lastGapKey: gapKey },
               })
-              output = `${compact}${needsModelHint}\n当前还差：\n- ${gate.gaps.slice(0, 6).join('\n- ')}${
+              output = `${compact}${needsModelHint}\n当前状态（未完成项）：\n- ${gate.gaps.slice(0, 6).join('\n- ')}${
                 gate.gaps.length > 6 ? `\n- …另有 ${gate.gaps.length - 6} 项` : ''
               }`
+            } else if (gate.ok && !passNoticeSent) {
+              passNoticeSent = true
+              output = `${compact}${needsModelHint}\n当前状态：本任务已开始的工作没有未完成项。`
             } else {
               output = `${compact}${needsModelHint}`
             }
@@ -1508,14 +1655,28 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
 
           if (call.name === 'toolman_finish_task') {
             const gate = evaluateCompletionGate(current)
+            const args = parseArgs(call.arguments)
+            const reason = typeof args.open_items_reason === 'string' ? args.open_items_reason.trim() : ''
+            // Asking the user to confirm hands the open items to the user, which is a reason in itself.
+            const accepted = gate.ok || reason.length > 0 || args.awaiting_confirmation === true
             output = JSON.stringify({
-              status: gate.ok ? 'passed' : 'blocked',
-              awaiting_confirm: gate.awaitingConfirm,
-              gaps: gate.gaps,
-              ...(gate.ok ? {} : { instruction: '门槛还没过。下一步由你决定，处理完再次调用 toolman_finish_task。' }),
+              status: accepted ? 'finished' : 'blocked',
+              open_items: gate.gaps,
+              ...(accepted
+                ? {}
+                : {
+                    instruction:
+                      '还有未完成项。和用户要求有关的就处理；不需要做的，在 open_items_reason 写明原因后再调用 toolman_finish_task。',
+                  }),
             })
-            if (gate.ok) finished = true
-            if (!gate.ok) {
+            if (accepted) {
+              finished = true
+              finishDecision = {
+                awaitingConfirmation: args.awaiting_confirmation === true,
+                openItemsReason: reason,
+                summary: typeof args.summary === 'string' ? args.summary : '',
+              }
+            } else {
               const gapKey = gate.gaps.join('\n')
               if (gapKey && gapKey === blockedFinishGaps) blockedFinishCount += 1
               else {
@@ -1528,7 +1689,11 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
               const history = [...latest.history]
               const index = history.map((step) => step.id).lastIndexOf(latest.history.at(-1)?.id ?? '')
               if (index >= 0 && history[index]?.title === 'toolman_finish_task') {
-                history[index] = { ...history[index]!, status: 'failed', error: `门槛未通过：${gate.gaps.join('；')}`.slice(0, 500) }
+                history[index] = {
+                  ...history[index]!,
+                  status: 'failed',
+                  error: `未完成项没有说明原因：${gate.gaps.join('；')}`.slice(0, 500),
+                }
                 task = updateAgentTaskRecord(latest.id, { history })
               }
             }
@@ -1545,36 +1710,41 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
       }
 
       if (finished) return 'done'
-      if (finishStalled || repairStalled) {
-        const current = getAgentTask(task!.id) ?? task!
-        if (
-          resolveSketchUpTaskStage(current) === 'parse' &&
-          (current.metadata?.floorplanVisionReviewed === true || current.metadata?.floorplanVisionUnsupported === true)
-        ) {
-          return 'confirm'
-        }
-        return 'stalled'
-      }
-      if (infrastructureBlocked) return 'stalled'
+      if (finishStalled || repairStalled || infrastructureBlocked) return 'stalled'
       if (idleReadRounds >= STALL_LIMIT) {
-        // More "please try something else" user turns were a major token burner.
+        stopCause = `模型连续 ${idleReadRounds} 轮重复读取已读过的内容，没有调用其它工具`
         return 'stalled'
       }
       if (result.stopped) return 'stopped'
       if (result.hitRoundLimit) {
-        const current = getAgentTask(task!.id) ?? task!
-        const gate = evaluateCompletionGate(current)
-        if (gate.ok) return 'done'
-        // Round limit with open gaps: stop. Restarting another fat loop caused multi-M estimates.
+        // Round limit: stop. Restarting another fat loop caused multi-M estimates.
+        stopCause = `已用完本任务的 ${maxRoundsFor(task!)} 轮工具调用，模型没有结束任务`
         return 'stalled'
       }
-      // Model answered in text without calling finish_task — one nudge max via outer rebuild, then stall.
-      const gate = evaluateCompletionGate(task!)
+      // A turn with neither tool calls nor text is not an answer.
+      if (!result.finalText?.trim()) {
+        emptyAnswers += 1
+        if (emptyAnswers >= 2) {
+          stopCause = '模型连续两轮既没有调用工具，也没有输出任何文字，没有给出结果'
+          return 'stalled'
+        }
+        textAnswerNudge =
+          '你上一轮既没有调用工具，也没有输出文字。要继续就调用工具；已经做完就调用 toolman_finish_task 说明结果。'
+        return 'again'
+      }
+      // The model answered in text. With open items it hears them once; a second text answer stands.
+      const gate = evaluateCompletionGate(getAgentTask(task!.id) ?? task!)
+      textAnswers += 1
       if (gate.ok) return 'done'
+      if (textAnswers >= 2) {
+        finishDecision = { openItemsReason: '模型用文字回复结束，未说明未完成项' }
+        return 'done'
+      }
+      textAnswerNudge = `你用文字回复了，但本任务还有未完成项：\n- ${gate.gaps.join('\n- ')}\n要继续就调用工具；要结束就调用 toolman_finish_task，并在 open_items_reason 写明为什么不做。只是回答问题可以再次直接用文字回复。`
       return 'again'
     }
 
-    let state: 'done' | 'again' | 'stopped' | 'confirm' | 'stalled' = 'again'
+    let state: 'done' | 'again' | 'stopped' | 'stalled' = 'again'
     let outerRounds = 0
     let outerGapKey = ''
     let outerGapHits = 0
@@ -1601,20 +1771,25 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
     task = getAgentTask(task.id) ?? task
     if (state === 'stopped' || task.status === 'paused' || task.status === 'cancelled') return task
 
+    // Only the model ends a task. Every other way out of the loop is the program stopping it.
+    if (state === 'done') return await completeTask(task, finishDecision)
     const gate = evaluateCompletionGate(task)
-    if (state === 'confirm') {
-      // Only treat as parse-complete when the gate actually passes; stalled+vision
-      // with remaining blockers must fail instead of fake-confirm.
-      if (gate.ok) return await completeTask(task, gate)
-      const reason = `识别尚未达到可确认门槛：${gate.gaps.join('；')}`
-      const failed = updateAgentTaskRecord(task.id, {
-        metadata: { ...task.metadata, completionGate: { ok: false, gaps: gate.gaps, at: Date.now() } },
-      })
-      return failTask(failed, reason)
-    }
-    if (gate.ok) return await completeTask(task, gate)
+    const cause =
+      stopCause ||
+      (infrastructureBlocked
+        ? 'SketchUp 桥接不可用'
+        : state === 'again'
+          ? `已用完本任务的 ${maxRoundsFor(task)} 轮，模型没有结束任务`
+          : '程序停止了循环，模型没有结束任务')
 
-    const reason = `任务结束时仍有缺口：${gate.gaps.join('；')}`
+    const edits = summarizeTurnEdits(task)
+    const reason = [
+      `${cause}，任务没有完成`,
+      gate.gaps.length ? `仍有缺口：${gate.gaps.join('；')}` : '',
+      edits ? `本次已执行的修改：${edits}` : '本次没有执行任何修改操作',
+    ]
+      .filter(Boolean)
+      .join('。')
     const failed = updateAgentTaskRecord(task.id, {
       metadata: { ...task.metadata, completionGate: { ok: false, gaps: gate.gaps, at: Date.now() } },
     })
@@ -1624,10 +1799,17 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
       const current = getAgentTask(task.id) ?? task
       if (isTerminalTaskStatus(current.status)) return current
       const gate = evaluateCompletionGate(current)
-      if (gate.ok) return await completeTask(current, gate)
+      const edits = summarizeTurnEdits(current)
       const reason =
         error instanceof ProviderError
-          ? `模型服务出错，未能继续修复：${error.message.slice(0, 300)}。仍有缺口：${gate.gaps.join('；') || '无'}。可以换用其他模型或释放显存后重试。`
+          ? [
+              `模型服务出错，任务没有完成：${error.message.slice(0, 300)}`,
+              gate.gaps.length ? `仍有缺口：${gate.gaps.join('；')}` : '',
+              edits ? `本次已执行的修改：${edits}` : '本次没有执行任何修改操作',
+              '本地模型可能正在处理别的请求或已卡住，可以稍后重试或换用其他模型',
+            ]
+              .filter(Boolean)
+              .join('。')
           : error.message
       return failTask(current, reason)
     }

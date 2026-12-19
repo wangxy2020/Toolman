@@ -7,8 +7,6 @@ import type { Props } from './pm-gantt-task-grid-utils'
 import { useProjectGanttTaskGrid } from './useProjectGanttTaskGrid'
 
 export type {
-  GanttColumnKey,
-  GanttEditableField,
   GanttColumnLabels,
 } from './pm-gantt-task-grid-utils'
 

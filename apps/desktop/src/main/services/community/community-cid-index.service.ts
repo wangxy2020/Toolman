@@ -15,7 +15,7 @@ import { signCidPackageManifest } from './community-cid-signing.service'
 
 const ARCHIVE_NAMES = ['package.zip', 'package.tar.gz', 'package.tgz', 'package.tar']
 
-export interface IndexedCommunityPackage {
+interface IndexedCommunityPackage {
   manifest: CidPackageManifest
   archivePath: string
 }
@@ -28,7 +28,7 @@ async function readArchiveBytes(archivePath: string): Promise<Buffer> {
   return readFile(archivePath)
 }
 
-export async function buildManifestForArchive(input: {
+async function buildManifestForArchive(input: {
   resourceType: string
   resourceId: string
   version: string

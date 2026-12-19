@@ -13,14 +13,13 @@ import {
   type AuthingOtpIntent,
 } from './authingOtp-helpers'
 
-export type { AuthingOtpIntent } from './authingOtp-helpers'
 export {
   loginWithAuthingPassword,
   registerWithVerificationCode,
   resetPasswordWithVerificationCode,
 } from './authingOtp-auth'
 
-export type SendRegisterCodeResult =
+type SendRegisterCodeResult =
   | {
       ok: true
       channel: 'email' | 'phone'

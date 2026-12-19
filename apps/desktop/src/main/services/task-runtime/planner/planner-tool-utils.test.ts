@@ -1,4 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import {
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 vi.mock('../task-workspace.service', () => ({
   resolveTaskToolWorkingDirectory: vi.fn(() => '/Users/wangxy/Desktop/test'),
@@ -22,16 +27,18 @@ vi.mock('../../agent-runtime', () => ({
   parseAssistantRuntime: vi.fn(() => ({ mcpServerIds: ['sketchup-mcp-server'], skillIds: [] })),
 }))
 
-import { tryMatchSketchUpBranchEditMacro } from '../branch-edit-macros'
-import { getCachedPlannerToolNames } from '../task-runtime-tool-context'
-import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
+import {
+  getCachedPlannerToolNames,
+} from '../task-runtime-tool-context'
+import {
+  resolveTaskToolWorkingDirectory,
+} from '../task-workspace.service'
 import {
   isUnsupportedPlannerTool,
   listPlannerToolNamesForTask,
   normalizePlannerToolArgs,
   normalizePlannerToolName,
   normalizePlannerToolStep,
-  REMOTE_SERVER_PLANNER_TOOLS,
   resolvePlannerToolNameAgainstAllowed,
 } from './planner-tool-utils'
 
@@ -61,48 +68,6 @@ describe('planner-tool-utils', () => {
     expect(isUnsupportedPlannerTool(su('delete_entity'), task)).toBe(false)
     expect(isUnsupportedPlannerTool(su('organize_project_entities'), task)).toBe(false)
     expect(isUnsupportedPlannerTool(su('place_parsed_furniture'), task)).toBe(false)
-  })
-
-  it('blocks import / remodel tools only on modify-only tasks', () => {
-    vi.mocked(getCachedPlannerToolNames).mockReturnValue([su('execute_project_model')])
-
-    expect(isUnsupportedPlannerTool(su('execute_project_model'), task)).toBe(false)
-    expect(
-      isUnsupportedPlannerTool(su('execute_project_model'), {
-        ...task,
-        metadata: { branchOnlyEdit: true },
-      }),
-    ).toBe(true)
-    vi.mocked(getCachedPlannerToolNames).mockReturnValue(null)
-  })
-
-  it('allows every SketchUp tool a quick-rule macro can emit', () => {
-    const allowed = new Set(REMOTE_SERVER_PLANNER_TOOLS['sketchup-mcp-server'])
-    const requests = [
-      '1、将模型中的所有门窗都删除，但保留洞口。2、按模型类型创建群组。',
-      '删除所有门',
-      '删除 门_001',
-      '删除选中',
-      '改名为 主卧床',
-      '放到 家具 层',
-      '放大 1.2 倍',
-      '右复制 500mm',
-      '沙发左移 20cm',
-      '旋转 45 度',
-      '换成 Paint_White 材质',
-      '创建一个边长1000mm的立方体',
-      '在客厅加一面墙，长4000mm高2400mm',
-      '建一个宽4000mm深5000mm高3000mm的矩形房间',
-      '在 SketchUp 里放一张床',
-    ]
-    for (const request of requests) {
-      const match = tryMatchSketchUpBranchEditMacro(request)
-      expect(match, request).not.toBeNull()
-      for (const step of match!.steps) {
-        const short = step.tool?.toolName.split('__').pop()
-        if (short) expect(allowed.has(short), `${request} → ${short}`).toBe(true)
-      }
-    }
   })
 
   it('maps common hallucinated tool names', () => {

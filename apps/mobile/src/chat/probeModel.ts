@@ -4,7 +4,7 @@ import { buildApiAuthHeaders } from './apiHeaders'
 import { completeChatOnce } from './completeChatOnce'
 import { shouldUseTrialLlm } from './trialLlm'
 
-export type ModelProbeResult = {
+type ModelProbeResult = {
   ok: boolean
   message: string
 }

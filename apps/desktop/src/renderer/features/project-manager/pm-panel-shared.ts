@@ -10,7 +10,7 @@ export function formatPathProjectLabel(project: PmProject): string {
   return name || code || project.id
 }
 
-export type HScrollMetrics = {
+type HScrollMetrics = {
   overflowing: boolean
   thumbSize: number
   thumbOffset: number

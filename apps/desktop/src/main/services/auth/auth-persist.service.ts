@@ -18,7 +18,7 @@ import { bindP2pDeviceToIdentity, refreshP2pDeviceIdentityBinding } from '../p2p
 import { AuthLoginError } from './auth-login.error.js'
 import { applyDocumentsFolderSlugAccountSync, bootstrapToolmanUserDocumentLayout } from '../knowledge-folder.service'
 
-export interface PersistAuthLoginInput {
+interface PersistAuthLoginInput {
   region: AuthRegion
   provider: AuthProvider
   subjectId: string

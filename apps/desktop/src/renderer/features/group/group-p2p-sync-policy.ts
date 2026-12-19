@@ -9,11 +9,11 @@
 import { IpcChannel } from '@toolman/shared'
 import { clientLog } from '../../lib/client-log'
 
-export type GroupSharedResourceType = 'Agent' | 'Knowledge' | 'Note' | 'Workflow'
+type GroupSharedResourceType = 'Agent' | 'Knowledge' | 'Note' | 'Workflow'
 
-export type GroupActivitySyncKind = 'metadata' | 'content'
+type GroupActivitySyncKind = 'metadata' | 'content'
 
-export type P2pEventLike = {
+type P2pEventLike = {
   workspaceId?: string
   resourceType?: string
   eventType?: string
@@ -24,7 +24,7 @@ const RESOURCE_MUTATIONS = new Set(['Shared', 'Created', 'Updated', 'Deleted'])
 
 const bootstrappedWorkspaceIds = new Set<string>()
 
-export async function bootstrapGroupWorkspace(workspaceId: string, options?: { force?: boolean }): Promise<boolean> {
+async function bootstrapGroupWorkspace(workspaceId: string, options?: { force?: boolean }): Promise<boolean> {
   const result = await window.api.invoke(IpcChannel.P2pSyncCatchUp, {
     workspaceId,
     ...(options?.force ? { force: true } : {}),
@@ -142,7 +142,7 @@ function isWorkflowMetadataUpdate(event: P2pEventLike): boolean {
   return Boolean(event.payload?.permission)
 }
 
-export function classifyGroupResourceActivity(
+function classifyGroupResourceActivity(
   event: P2pEventLike,
   workspaceId: string,
   resourceType: GroupSharedResourceType,
@@ -178,13 +178,13 @@ export function classifyGroupResourceActivity(
   }
 }
 
-export function isKnowledgeResourceListEvent(event: P2pEventLike, workspaceId: string): boolean {
+function isKnowledgeResourceListEvent(event: P2pEventLike, workspaceId: string): boolean {
   if (event.workspaceId !== workspaceId || event.resourceType !== 'Knowledge') return false
   const kind = classifyGroupResourceActivity(event, workspaceId, 'Knowledge')
   return kind === 'metadata' || event.eventType === 'Shared' || event.eventType === 'Deleted'
 }
 
-export function isKnowledgeDocumentContentEvent(
+function isKnowledgeDocumentContentEvent(
   event: P2pEventLike,
   workspaceId: string,
   kbId: string,
@@ -211,7 +211,7 @@ function subscribeActivityEvents(handler: (payload: unknown) => void): () => voi
   }
 }
 
-export interface GroupResourceActivityHandlers {
+interface GroupResourceActivityHandlers {
   onMetadata?: () => void
   onContent?: () => void
 }

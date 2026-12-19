@@ -18,7 +18,7 @@ import type { ProjectManagerPanelView } from './projectManagerPanelView'
 import { useProjectManagerPageHandlers } from './useProjectManagerPageHandlers'
 import { useProjectManagerPageProjects } from './useProjectManagerPageProjects'
 
-export interface UseProjectManagerPageProps {
+interface UseProjectManagerPageProps {
   activeTab: ProjectSidebarMenuTab
   agentContext: Omit<
     ProjectManagementAgentPanelProps,

@@ -6,7 +6,7 @@ export function resolveCodeStyle(codeStyle: CodeStyle): Exclude<CodeStyle, 'auto
   return codeStyle === 'auto' ? 'github' : codeStyle
 }
 
-export function decodeToolmanLocalPath(href: string): string {
+function decodeToolmanLocalPath(href: string): string {
   const raw = href.slice(LOCAL_FILE_LINK_SCHEME.length)
   try {
     return decodeURIComponent(raw).replace(/^[`'"]+|[`'"]+$/g, '').trim()

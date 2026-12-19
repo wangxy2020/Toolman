@@ -1,3 +1,4 @@
+import { Notification } from 'electron'
 import { logStructured } from './services/structured-log.service'
 import { toErrorMessage } from '@toolman/shared'
 import { bootstrapDatabase } from './bootstrap/database'
@@ -29,6 +30,7 @@ import { bootstrapCommunityHub } from './services/community/community-bridge.ser
 import { bootstrapCopyrightProvenance } from './services/copyright-provenance.service'
 import { bootstrapAppUpdateService } from './services/app-update.service'
 import { bootstrapCrashReportService } from './services/crash-report.service'
+import { syncInstalledSketchupBridge } from './services/sketchup-bridge-install.service'
 import { logLibp2pNativeStatus, logP2pNativeStatus } from './index-native-status'
 import { ensureMobileSyncRuntime } from './services/mobile-sync-runtime.service'
 import { isMobileSyncEnabled } from './services/mobile-sync.service'
@@ -49,9 +51,27 @@ function bootstrapMobileSyncHub(): void {
     })
 }
 
+/** A SketchUp running an older SuBridge than Toolman ships acts on stale tool code. */
+function syncSketchupBridgeOnStartup(): void {
+  try {
+    const result = syncInstalledSketchupBridge()
+    if (!result.updated) return
+    logStructured('sketchup', 'info', `SuBridge updated in ${result.pluginsDir} (backup: ${result.backupPath ?? 'none'})`)
+    if (Notification.isSupported()) {
+      new Notification({
+        title: 'SuBridge 已更新',
+        body: '请重启 SketchUp，新的 SketchUp 工具才会生效。旧版已备份在 Plugins 目录。',
+      }).show()
+    }
+  } catch (error) {
+    logStructured('sketchup', 'warn', `SuBridge sync failed: ${toErrorMessage(error, String(error))}`)
+  }
+}
+
 export function bootstrapMainProcessServices(): void {
   try {
     bootstrapDatabase()
+    syncSketchupBridgeOnStartup()
     ensureP2pDeviceIdentity()
     bootstrapCopyrightProvenance()
     ensureLocalDisplayNameSyncedToP2pMembers()

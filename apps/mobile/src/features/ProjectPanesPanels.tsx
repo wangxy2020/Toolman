@@ -16,7 +16,7 @@ import {
 } from './useProjectPanes'
 import { styles } from './ProjectPanesStyles'
 
-export function ProjectPanelHeader(props: {
+function ProjectPanelHeader(props: {
   title: string
   subtitle: string
   actions?: ReactNode
@@ -36,7 +36,7 @@ export function ProjectPanelHeader(props: {
   )
 }
 
-export function IconGrip({ size = 14, color = colors.textSecondary }: { size?: number; color?: string }) {
+function IconGrip({ size = 14, color = colors.textSecondary }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path
@@ -49,7 +49,7 @@ export function IconGrip({ size = 14, color = colors.textSecondary }: { size?: n
   )
 }
 
-export function IconArrowUp({ size = 14, color = colors.textSecondary }: { size?: number; color?: string }) {
+function IconArrowUp({ size = 14, color = colors.textSecondary }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M12 19V5" stroke={color} strokeWidth={1.8} fill="none" strokeLinecap="round" />
@@ -58,7 +58,7 @@ export function IconArrowUp({ size = 14, color = colors.textSecondary }: { size?
   )
 }
 
-export function IconArrowDown({ size = 14, color = colors.textSecondary }: { size?: number; color?: string }) {
+function IconArrowDown({ size = 14, color = colors.textSecondary }: { size?: number; color?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M12 5v14" stroke={color} strokeWidth={1.8} fill="none" strokeLinecap="round" />
@@ -67,7 +67,7 @@ export function IconArrowDown({ size = 14, color = colors.textSecondary }: { siz
   )
 }
 
-export function MenuSwitch(props: { on: boolean; onPress: () => void; label: string }) {
+function MenuSwitch(props: { on: boolean; onPress: () => void; label: string }) {
   return (
     <Pressable
       onPress={props.onPress}

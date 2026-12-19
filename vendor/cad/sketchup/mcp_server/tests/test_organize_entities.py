@@ -200,6 +200,15 @@ def test_classify_path_room_wall_and_opening_pieces():
         assert "设备" not in floor_path[0]
 
 
+def test_kitchen_and_bathroom_ceilings_go_with_the_fixtures():
+    from mcp_server.tools.organize_entities import _infer_category
+
+    for name in ("吊顶_厨房_ceiling_space_005", "吊顶_卫生间_ceiling_space_004", "吊顶_主卫_ceiling_x"):
+        assert _infer_category("group", "Ceilings", name) == "fixture", name
+    assert _infer_category("group", "Ceilings", "吊顶_客厅_ceiling_001") == "structure"
+    assert _infer_category("group", "Floors", "地面_卫生间") == "structure"
+
+
 def test_quality_rejects_wall_pieces_and_furniture_buckets_in_other():
     from mcp_server.tools.organize_entities import OrgLeaf, assess_organization_quality
 
@@ -358,7 +367,7 @@ def test_build_plan_from_design_model_with_entity_ids(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_organize_project_entities_dry_run_and_execute(tmp_path):
+async def test_organize_project_entities_dry_run_and_execute(tmp_path, monkeypatch):
     from mcp_server.server import organize_project_entities as mcp_organize
 
     init_project(tmp_path, template="empty")
@@ -389,7 +398,21 @@ async def test_organize_project_entities_dry_run_and_execute(tmp_path):
     }
     save_design_model(str(path), model)
 
+    def empty_scene(operations, stop_on_error=True):
+        return {
+            "status": "success",
+            "results": [
+                {"operation_id": op["operation_id"], "ok": True, "result": {"entities": []}}
+                for op in operations
+            ],
+        }
+
+    monkeypatch.setattr(
+        "mcp_server.tools.organize_entities.execute_bridge_operations",
+        empty_scene,
+    )
     dry = await mcp_organize(str(tmp_path), dry_run=True, use_scene_fallback=False)
+
     dry_data = json.loads(dry.text)
     assert dry_data["status"] == "dry_run"
     assert dry_data["leaf_count"] == 2
@@ -783,3 +806,60 @@ def test_organize_stops_when_planned_ids_are_no_longer_top_level(tmp_path):
     )
     assert result["status"] == "failed"
     assert "3001" in result["error"]
+
+
+def test_organize_reads_bridge_ids_and_groups_scene_floors(tmp_path):
+    init_project(tmp_path, template="empty")
+    path = find_design_model_path(str(tmp_path))
+    model, _ = load_design_model(str(path))
+    assert model is not None
+    model["walls"] = {
+        "wall_001": {
+            "name": "墙_001",
+            "type": "wall",
+            "layer": "Walls",
+            "path": [[0, 0, 0], [4000, 0, 0]],
+            "height": 2700,
+            "thickness": 200,
+        }
+    }
+    model["openings"] = {
+        "door_001": {
+            "name": "门_001",
+            "type": "door",
+            "layer": "Doors",
+            "host_wall": "wall_001",
+            "offset": 1000,
+            "width": 800,
+            "height": 2100,
+        }
+    }
+    model["execution"] = {
+        "bridge_operations": {
+            "wall_wall_001_with_openings": {
+                "operation_type": "create_wall_with_openings",
+                "entity_ids": ["33451", "33522"],
+                "opening_results": [{"opening_id": "door_001", "entity_ids": ["33593"]}],
+            }
+        }
+    }
+    saved, save_errors = save_design_model(str(path), model)
+    assert saved, save_errors
+
+    plan = build_organization_plan(load_design_model(str(path))[0])
+    by_source = {leaf.source_id: leaf for leaf in plan.leaves}
+    assert by_source["wall_001"].entity_id == "33451"
+    assert by_source["door_001"].entity_id == "33593"
+
+    scene = [
+        {"entityID": "33451", "type": "group", "name": "墙_001", "layer": "Walls"},
+        {"entityID": "33593", "type": "group", "name": "门_001", "layer": "Doors"},
+        {"entityID": "4001", "type": "group", "name": "地面_客厅", "layer": "Floors"},
+        {"entityID": "4002", "type": "group", "name": "吊顶_客厅", "layer": "Ceilings"},
+    ]
+    grouped = build_organization_plan(load_design_model(str(path))[0], scene_entities=scene)
+    paths = {leaf.label: leaf.path for leaf in grouped.leaves}
+    assert paths["地面_客厅"][0] == "01_结构"
+    assert paths["吊顶_客厅"][0] == "01_结构"
+    assert paths["门_001"][0] == "02_门窗"
+    assert _infer_category("group", "Ceilings", "吊顶_客厅") == "structure"

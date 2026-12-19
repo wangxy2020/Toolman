@@ -8,7 +8,7 @@ import { sanitiseWorkbookSharedFormulas } from './exceljsSharedFormulaSanitise'
 
 const logger = loggerService.withContext('SafeWriteIpcData')
 
-export type SafeWriteIpcErrorCode = 'FILE_LOCKED' | 'INTERNAL_ERROR'
+type SafeWriteIpcErrorCode = 'FILE_LOCKED' | 'INTERNAL_ERROR'
 
 export class SafeWriteIpcDataError extends Error {
   readonly code: SafeWriteIpcErrorCode
@@ -23,7 +23,7 @@ export class SafeWriteIpcDataError extends Error {
   }
 }
 
-export interface SafeWriteIpcRowWrite {
+interface SafeWriteIpcRowWrite {
   /** Item / Item No（与母表行匹配） */
   item: string
   unitPrice: number
@@ -31,7 +31,7 @@ export interface SafeWriteIpcRowWrite {
   amount: number
 }
 
-export interface SafeWriteIpcDataParams {
+interface SafeWriteIpcDataParams {
   /** 合同母表或 *_aligned.xlsx 绝对路径 */
   masterFilePath: string
   /** Schedule 工作表名，如 Schedule1-USD */

@@ -232,6 +232,39 @@ RSpec.describe SuBridge::Entities::WallBuilder do
     end
   end
 
+  describe ".create_cut_end_wedge" do
+    let(:origin) { described_class::Vector3d.new(0, 0, 0) }
+    let(:direction) { described_class::Vector3d.new(1, 0, 0) }
+    let(:opening) { { sill_height: 900.0, height: 1500.0 } }
+
+    before { allow(described_class).to receive(:create_wall_piece).and_return(:wedge) }
+
+    it "fills the opening height between the square opening side and an oblique end" do
+      cuts = { "end" => [[1080, 100], [1030, -100]] }
+
+      result = described_class.create_cut_end_wedge(origin, direction, "end", opening, cuts, 1000.0, 200.0, "center", {}, "w_solid_end_wedge")
+
+      expect(result).to eq(:wedge)
+      expect(described_class).to have_received(:create_wall_piece).with(
+        origin, direction, 1000.0, 1002.0, 900.0, 1500.0, 200.0, "center", {}, "w_solid_end_wedge",
+        wall_cuts: { "end" => cuts["end"] }, wall_length: 1000.0
+      )
+    end
+
+    it "builds nothing at a square end or without a cut" do
+      square = { "end" => [[1000, 100], [1000, -100]] }
+
+      expect(described_class.create_cut_end_wedge(origin, direction, "end", opening, square, 1000.0, 200.0, "center", {}, "w")).to be_nil
+      expect(described_class.create_cut_end_wedge(origin, direction, "end", opening, nil, 1000.0, 200.0, "center", {}, "w")).to be_nil
+      expect(described_class).not_to have_received(:create_wall_piece)
+    end
+
+    it "names the wedge as the wall's end piece" do
+      options = { "name" => "墙_022", "wall_id" => "wall_022" }
+      expect(described_class.piece_display_name("wall_022_solid_end_wedge", options)).to eq("墙_022_右端头")
+    end
+  end
+
   describe ".apply_end_cuts" do
     let(:vertices) { described_class.calculate_vertices([0, 0, 0], [1000, 0, 0], 2800, 200, "center") }
 

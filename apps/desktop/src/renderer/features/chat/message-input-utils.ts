@@ -41,7 +41,7 @@ export function shouldSubmitOnEnter(
   return enter && shift
 }
 
-export function sendShortcutPlaceholder(sendShortcut: SendShortcut, t: (key: string) => string): string {
+function sendShortcutPlaceholder(sendShortcut: SendShortcut, t: (key: string) => string): string {
   if (sendShortcut === 'ctrl+enter') return t('chat.input.sendCtrlEnter')
   if (sendShortcut === 'shift+enter') return t('chat.input.sendShiftEnter')
   return t('chat.input.sendEnter')

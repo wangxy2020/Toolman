@@ -56,14 +56,14 @@ export function readJsonToolFailureMessage(output: string): string | null {
   }
 }
 
-export interface TaskToolRunOptions {
+interface TaskToolRunOptions {
   task?: AgentTask
   stepId?: string
   toolCallId?: string
   signal?: AbortSignal
 }
 
-export interface TaskToolRunResult {
+interface TaskToolRunResult {
   output: string
   attempts: number
   elapsedMs: number

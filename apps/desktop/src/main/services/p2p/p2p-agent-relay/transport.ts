@@ -64,7 +64,7 @@ export function slimStreamEventForRelay(
   return event
 }
 
-export function splitFetchOkParts(
+function splitFetchOkParts(
   requestId: string,
   title: string,
   messages: Message[],

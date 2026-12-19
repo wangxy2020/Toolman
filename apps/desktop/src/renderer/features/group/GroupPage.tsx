@@ -12,8 +12,6 @@ import { useGroupPage } from './useGroupPage'
 import { ErrorBoundary } from '../../components/ErrorBoundary'
 import { translateGroupName } from '../../i18n/system-labels'
 
-export type { GroupPageProps } from './group-page-component-types'
-
 function GroupPagePanelErrorReset({ workspaceId }: { workspaceId: string | null }) {
   useClearGroupPanelErrorsOnMemberActivation(workspaceId)
   return null

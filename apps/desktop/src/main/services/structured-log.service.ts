@@ -1,7 +1,7 @@
 import type { DiagnosticLogLevel } from '@toolman/shared'
 import { recordDiagnosticEvent } from './diagnostics-log'
 
-export type StructuredLogLevel = DiagnosticLogLevel
+type StructuredLogLevel = DiagnosticLogLevel
 
 export function logStructured(
   subsystem: string,

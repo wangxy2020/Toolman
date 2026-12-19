@@ -1,4 +1,4 @@
-export function formatCommunityDate(timestamp: number): string {
+function formatCommunityDate(timestamp: number): string {
   return new Date(timestamp).toLocaleString('zh-CN', {
     year: 'numeric',
     month: 'short',
@@ -11,7 +11,7 @@ export function formatCommunityDate(timestamp: number): string {
 /** @deprecated Prefer formatCommunityDate */
 export const formatNewsDate = formatCommunityDate
 
-export function stripHtmlText(text: string): string {
+function stripHtmlText(text: string): string {
   return text
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -26,7 +26,7 @@ export function stripHtmlText(text: string): string {
     .trim()
 }
 
-export function formatCommunityPreview(text: string, maxLength = 120): string {
+function formatCommunityPreview(text: string, maxLength = 120): string {
   const normalized = stripHtmlText(text)
   if (!normalized) return ''
   if (normalized.length <= maxLength) return normalized

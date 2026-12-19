@@ -1,5 +1,5 @@
 /** Align with desktop `slash-commands.ts` group set. */
-export type SlashCommandItem = {
+type SlashCommandItem = {
   id: string
   command: string
   description: string

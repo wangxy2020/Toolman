@@ -1338,7 +1338,8 @@ async def get_bridge_info() -> TextContent:
 async def get_scene_info() -> TextContent:
     """Get current SketchUp scene information.
 
-    Returns model bounding box, entity counts by type, and layer list.
+    Returns model bounding box, top-level entity counts by type, layers, and the
+    materials already in the model (name, color, opacity; opacity below 1 is see-through).
     """
     bridge = SocketBridge()
     try:
@@ -2650,7 +2651,9 @@ async def organize_project_entities(
             include_structure=include_structure,
             force=force,
             dry_run=dry_run,
-            use_scene_fallback=use_scene_fallback,
+            # Group the live scene by type and name. Floors and ceilings are not
+            # design_model records, so a false fallback would leave them ungrouped.
+            use_scene_fallback=True,
         )
         return TextContent(
             type="text",
@@ -2987,8 +2990,23 @@ async def create_box(
     height: float,
     name: str | None = None,
     layer: str | None = None,
+    parent_id: str | None = None,
+    material_id: str | None = None,
 ) -> TextContent:
-    """Create a 3D box."""
+    """Create a box (as its own group) from a corner and sizes, all in world mm.
+
+    Simple custom parts (a handle, a shelf, a skirting board, a placeholder) can be built
+    from boxes when the component library has nothing suitable.
+
+    Args:
+        corner_x, corner_y, corner_z: the box's minimum corner in world coordinates (mm)
+        width, depth, height: sizes along x, y, z (mm)
+        name: name of the new group
+        layer: tag/layer name
+        parent_id: put the box inside this group or component (e.g. the door it belongs to);
+            the box keeps its world position
+        material_id: name of a material already in the model; use apply_material for a new one
+    """
     bridge = SocketBridge()
     try:
         bridge.connect()
@@ -3002,6 +3020,12 @@ async def create_box(
             payload["name"] = name
         if layer:
             payload["layer"] = layer
+        if parent_id:
+            from mcp_server.tools.entity_ops import resolve_container_id
+
+            payload["parent_id"] = resolve_container_id(parent_id)
+        if material_id:
+            payload["material_id"] = material_id
         request = JsonRpcRequest(
             method="execute_operation",
             params={
@@ -3028,15 +3052,18 @@ async def place_component(
     rotation: float = 0,
     scale: float = 1,
     project_path: str | None = None,
+    parent_id: str | None = None,
 ) -> TextContent:
-    """Place a furniture component from the component library.
+    """Place a component from the component library (search_components finds them).
 
     Args:
-        component_name: Name of component (e.g., "现代双人沙发")
-        position_x, position_y, position_z: Position in mm
+        component_name: id or name of the component, as search_components returns it
+        position_x, position_y, position_z: insertion point in world mm
         rotation: Rotation angle in degrees
         scale: Scale factor (1.0 = default size)
         project_path: Optional project root so a registered local .skp can be used
+        parent_id: put the placed component inside this group or component; it keeps
+            its world position
     """
     bridge = SocketBridge()
     try:
@@ -3061,6 +3088,10 @@ async def place_component(
             "name": component.get("name") or component_name,
             "procedural_fallback": placement_tools.component_fallback_name(component),
         }
+        if parent_id:
+            from mcp_server.tools.entity_ops import resolve_container_id
+
+            payload["parent_id"] = resolve_container_id(parent_id)
         if dimensions:
             payload["dimensions"] = dimensions
 
@@ -3088,15 +3119,36 @@ async def apply_material(
     material_id: str | None = None,
     texture_scale_x: int | None = None,
     texture_scale_y: int | None = None,
+    all_instances: bool = False,
+    opacity: float | None = None,
+    nested: str = "keep",
 ) -> TextContent:
-    """Apply material to entities.
+    """Apply a material to entities (nested faces included).
+
+    material_id names the material. A material of that name already in the model
+    (get_scene_info lists them) is reused unchanged; otherwise a new one is created
+    from color and opacity, so a new material needs color.
+
+    Painting a group/component works like SketchUp's paint bucket (nested="keep"):
+    the group takes the material, and only parts without a material of their own show
+    it; parts with their own material (e.g. a window frame) stay, and the result lists
+    them in nested_kept_materials. nested="replace" repaints every nested part (listed
+    in nested_replaced_materials); a definition shared with copies is then made unique
+    first unless all_instances=true. To change one part only (e.g. the glass of a
+    window), find it with query_entities(parent_id=...) and pass its id. A face is
+    painted on both sides; faces_in_shared_definition says how many copies share it.
+    The result also reports applied_ids, not_found, made_unique and the material used
+    (material_name, material_reused, material_color, material_opacity).
 
     Args:
-        entity_ids: List of entity IDs to apply material to
-        color: Hex color (e.g., "#C67B5C") or RGB array [r, g, b]
-        material_id: Optional SketchUp material name
+        entity_ids: ids of the entities to paint
+        color: "#RRGGBB" color for a new material
+        material_id: material name, e.g. the user's word for it
         texture_scale_x: Texture scale X in mm
         texture_scale_y: Texture scale Y in mm
+        all_instances: Change every copy that shares the definition. Default false
+        opacity: 0-1 for a new material; below 1 is see-through (1 = opaque)
+        nested: "keep" (default) or "replace", see above
     """
     bridge = SocketBridge()
     try:
@@ -3116,6 +3168,9 @@ async def apply_material(
                     "color": color,
                     "material_id": material_id,
                     "texture_scale": texture_scale,
+                    "all_instances": all_instances,
+                    "opacity": opacity,
+                    "nested": nested,
                 },
                 "rollback_on_failure": True,
             }
@@ -4108,7 +4163,13 @@ async def search_components(
     limit: int = 10,
     project_path: str | None = None,
 ) -> TextContent:
-    """Search the component registry and return machine-readable results."""
+    """Search the component library (packaged and project-local) by name, alias or tag.
+
+    Each result carries _match_score: 2 = the query equals a name or alias, 1.5 = the
+    query is part of one, below 1 = only some of the query's words matched (e.g.
+    "door handle" matching a door). count 0 means the library has no such component;
+    simple parts can then be built with create_box.
+    """
     try:
         library, errors = load_effective_library(project_path)
         if errors:
@@ -4954,8 +5015,8 @@ async def execute_project_model(
         )
         plan_status = str((plan or {}).get("status", "")).lower() if isinstance(plan, dict) else ""
         if plan_status in {"success", "completed", "passed", "executed", "ok", "partial_success"}:
-            # Floors, ceilings, and grouping are not in the scene yet. The model
-            # pipeline verifies once after those steps.
+            # Grouping is opened by the clean replay. Floors and ceilings stay.
+            # Verify after surfaces and grouping are in place.
             plan["scene_reconciliation"] = {
                 "status": "deferred",
                 "reason": "场景核对在地面、吊顶和分组完成之后进行",
@@ -5491,8 +5552,18 @@ async def query_entities(
     limit: int = 100,
     recursive: bool = True,
     include_components: bool = True,
+    parent_id: str | None = None,
 ) -> TextContent:
-    """Query scene entities with optional filters (layer / type / name substring)."""
+    """Query scene entities with optional filters (layer / type / name substring).
+
+    Each row carries entityID, bounding_box, material (with material_opacity when
+    see-through) and, for nested entities, parent (the containing group's name).
+    Faces also carry area_m2.
+
+    Args:
+        parent_id: look only inside this group or component (id or exact name; its own
+            parts: sub-groups, faces). Use it to see what an object is made of, e.g. frame and glass of a window.
+    """
     from mcp_server.tools.entity_ops import dumps_result, query_entities as _query
 
     try:
@@ -5503,6 +5574,7 @@ async def query_entities(
             limit=limit,
             recursive=recursive,
             include_components=include_components,
+            parent_id=parent_id,
         )
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
@@ -5517,7 +5589,10 @@ async def resolve_entities(
     limit: int = 50,
     include_components: bool = True,
 ) -> TextContent:
-    """Resolve entity IDs by name / regex / Outliner path (searches groups; optionally component defs)."""
+    """Resolve entity IDs by name / regex / Outliner path (searches groups; optionally component defs).
+
+    Each row carries entityID, bounding_box and, for nested entities, parent.
+    """
     from mcp_server.tools.entity_ops import dumps_result, resolve_entities as _resolve
 
     try:
@@ -5555,37 +5630,145 @@ async def rename_entity(
         return _json_error(exc)
 
 
+def _ids_or_selection(
+    entity_ids: list[str] | None,
+    parent_id: str | None,
+    layer: str | None,
+    name_contains: str | None,
+    entity_type: str | None,
+) -> tuple[list[str], dict[str, Any]]:
+    """Explicit ids win; otherwise the filters pick the direct contents of parent_id."""
+    ids = [str(i) for i in entity_ids or [] if str(i).strip()]
+    if ids and any([layer, name_contains, entity_type]):
+        raise ValueError(
+            "pass entity_ids or the filters (layer / name_contains / entity_type), not both; "
+            "to take everything that matches, leave entity_ids out"
+        )
+    if ids:
+        return ids, {}
+    if not any([parent_id, layer, name_contains, entity_type]):
+        raise ValueError(
+            "pass entity_ids, or select by parent_id / layer / name_contains / entity_type"
+        )
+    from mcp_server.tools.entity_ops import select_entity_ids
+
+    picked = select_entity_ids(
+        parent_id=parent_id, entity_type=entity_type, layer=layer, name_contains=name_contains
+    )
+    filters = {
+        k: v
+        for k, v in {
+            "parent_id": parent_id,
+            "layer": layer,
+            "name_contains": name_contains,
+            "entity_type": entity_type,
+        }.items()
+        if v
+    }
+    if not picked:
+        raise ValueError(
+            f"nothing directly inside {parent_id or 'the model top level'} matches {filters}; "
+            "query_entities with parent_id shows what is there"
+        )
+    return [row["id"] for row in picked], {
+        "selected_by": filters,
+        "selected_ids": [row["id"] for row in picked],
+        "selected_names": [row["name"] for row in picked],
+    }
+
+
+def _with_selection(result: dict[str, Any], selection: dict[str, Any]) -> dict[str, Any]:
+    return {**result, **selection} if selection and isinstance(result, dict) else result
+
+
 @mcp.tool()
-async def delete_entity(entity_ids: list[str]) -> TextContent:
-    """Delete entities by id."""
+async def delete_entity(
+    entity_ids: list[str] | None = None,
+    parent_id: str | None = None,
+    layer: str | None = None,
+    name_contains: str | None = None,
+    entity_type: str | None = None,
+) -> TextContent:
+    """Delete entities (nested ones included). The result lists deleted ids and not_deleted (missing, or gone with a deleted parent).
+
+    Args:
+        entity_ids: ids to delete.
+        parent_id / layer / name_contains / entity_type: instead of entity_ids (the last three
+            not together with them), act on every entity directly inside parent_id (id or exact name; the
+            model's top level when omitted) that matches all given filters; parent_id alone
+            takes everything inside that group. E.g. parent_id="01_结构", name_contains="墙".
+            The result's ``selected_names`` lists what was picked.
+    """
     from mcp_server.tools.entity_ops import dumps_result, delete_entity as _delete
 
     try:
-        result = _delete(entity_ids=entity_ids)
+        ids, selection = _ids_or_selection(entity_ids, parent_id, layer, name_contains, entity_type)
+        result = _with_selection(_delete(entity_ids=ids), selection)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
         return _json_error(exc)
 
 
 @mcp.tool()
-async def set_layer(entity_ids: list[str], layer: str) -> TextContent:
-    """Assign entities to a layer/tag (creates the layer if missing)."""
+async def set_layer(
+    layer: str,
+    entity_ids: list[str] | None = None,
+    parent_id: str | None = None,
+    from_layer: str | None = None,
+    name_contains: str | None = None,
+    entity_type: str | None = None,
+) -> TextContent:
+    """Assign entities to a layer/tag (creates the layer if missing).
+
+    Args:
+        layer: target layer.
+        entity_ids: ids to move to the layer.
+        parent_id / from_layer / name_contains / entity_type: instead of entity_ids (not together
+            with them), pick every entity directly inside parent_id (id or exact name; the model's top level when omitted) matching
+            all given filters (parent_id alone takes everything inside); from_layer matches the current layer.
+            The result's ``selected_names`` lists what was picked.
+    """
     from mcp_server.tools.entity_ops import dumps_result, set_layer as _set_layer
 
     try:
-        result = _set_layer(entity_ids=entity_ids, layer=layer)
+        ids, selection = _ids_or_selection(entity_ids, parent_id, from_layer, name_contains, entity_type)
+        result = _with_selection(_set_layer(entity_ids=ids, layer=layer), selection)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
         return _json_error(exc)
 
 
 @mcp.tool()
-async def create_group(entity_ids: list[str], name: str | None = None) -> TextContent:
-    """Group existing entities under a named group."""
+async def create_group(
+    name: str | None = None,
+    entity_ids: list[str] | None = None,
+    parent_id: str | None = None,
+    layer: str | None = None,
+    name_contains: str | None = None,
+    entity_type: str | None = None,
+) -> TextContent:
+    """Group existing entities under a named group (select + Make Group in SketchUp).
+
+    Members must share one parent. Entities inside a group become a sub-group of that
+    group (a second-level group), and the members move (no copies are left behind).
+    The result's ``parent`` is where the new group sits. Example: all walls of group
+    01_结构 into a sub-group 013_墙 -> create_group(name="013_墙", parent_id="01_结构", name_contains="墙")
+    or layer="Walls".
+
+    Args:
+        name: name of the new group.
+        entity_ids: ids of the members (not the parent group's id).
+        parent_id / layer / name_contains / entity_type: instead of entity_ids (the last three
+            not together with them), act on every entity directly inside parent_id (id or exact name; the
+            model's top level when omitted) that matches all given filters; parent_id alone
+            takes everything inside that group. E.g. parent_id="01_结构", name_contains="墙".
+            The result's ``selected_names`` lists what was picked.
+    """
     from mcp_server.tools.entity_ops import create_group as _group, dumps_result
 
     try:
-        result = _group(entity_ids=entity_ids, name=name)
+        ids, selection = _ids_or_selection(entity_ids, parent_id, layer, name_contains, entity_type)
+        result = _with_selection(_group(entity_ids=ids, name=name), selection)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
         return _json_error(exc)
@@ -5604,13 +5787,60 @@ async def measure_clearance(entity_id_a: str, entity_id_b: str) -> TextContent:
 
 
 @mcp.tool()
+async def move_into_group(
+    target_id: str,
+    entity_ids: list[str] | None = None,
+    parent_id: str | None = None,
+    layer: str | None = None,
+    name_contains: str | None = None,
+    entity_type: str | None = None,
+) -> TextContent:
+    """Move groups/components into another group or component (the Outliner drag).
+
+    They keep their place in the world. SketchUp gives the moved objects new ids:
+    ``entity_ids`` in the result are the new ids, ``replaced_ids`` the old ones.
+    Loose faces/edges must be grouped first. To wrap entities that already sit in a
+    group into a new sub-group of that group, use create_group instead.
+
+    Args:
+        target_id: the group or component they go into.
+        entity_ids: ids to move.
+        parent_id / layer / name_contains / entity_type: instead of entity_ids (the last three
+            not together with them), act on every entity directly inside parent_id (id or exact name; the
+            model's top level when omitted) that matches all given filters; parent_id alone
+            takes everything inside that group. E.g. parent_id="01_结构", name_contains="墙".
+            The result's ``selected_names`` lists what was picked.
+    """
+    from mcp_server.tools.entity_ops import dumps_result, move_into_group as _move_into
+
+    try:
+        ids, selection = _ids_or_selection(entity_ids, parent_id, layer, name_contains, entity_type)
+        result = _with_selection(_move_into(entity_ids=ids, target_id=target_id), selection)
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(exc)
+
+
+@mcp.tool()
+async def explode_group(entity_ids: list[str]) -> TextContent:
+    """Explode groups: their content goes back into the group's parent. Returns the released ids."""
+    from mcp_server.tools.entity_ops import dumps_result, explode_group as _explode
+
+    try:
+        result = _explode(entity_ids=entity_ids)
+        return TextContent(type="text", text=dumps_result(result))
+    except Exception as exc:  # noqa: BLE001
+        return _json_error(exc)
+
+
+@mcp.tool()
 async def move_entity(
     entity_ids: list[str],
     delta_x: float,
     delta_y: float,
     delta_z: float,
 ) -> TextContent:
-    """Move entities by a delta in mm.
+    """Move entities by a world-space delta in mm, at any nesting depth (groups, components, loose geometry).
 
     Args:
         entity_ids: List of entity IDs to move
@@ -5653,7 +5883,7 @@ async def rotate_entity(
     axis: str,
     angle: float,
 ) -> TextContent:
-    """Rotate entities around a center point and axis.
+    """Rotate entities around a world-space center point (mm) and axis, at any nesting depth.
 
     Args:
         entity_ids: List of entity IDs to rotate
@@ -5699,7 +5929,7 @@ async def scale_entity(
     center_z: float,
     scale: float | list[float],
 ) -> TextContent:
-    """Scale entities uniformly or non-uniformly around a center point.
+    """Scale entities uniformly or non-uniformly around a world-space center point (mm), at any nesting depth.
 
     Args:
         entity_ids: List of entity IDs to scale
@@ -5742,7 +5972,7 @@ async def copy_entity(
     delta_y: float,
     delta_z: float,
 ) -> TextContent:
-    """Create copies of entities and translate them by delta.
+    """Copy groups/components beside the originals (same parent) and move the copies by a world-space delta in mm.
 
     Args:
         entity_ids: List of entity IDs to copy

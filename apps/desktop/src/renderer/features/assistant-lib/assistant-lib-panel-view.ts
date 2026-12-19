@@ -9,7 +9,7 @@ function emit(): void {
   for (const listener of listeners) listener()
 }
 
-export function getAssistantLibPanelView(): AssistantLibPanelView {
+function getAssistantLibPanelView(): AssistantLibPanelView {
   return panelView
 }
 
@@ -19,7 +19,7 @@ export function setAssistantLibPanelView(view: AssistantLibPanelView): void {
   emit()
 }
 
-export function subscribeAssistantLibPanelView(listener: () => void): () => void {
+function subscribeAssistantLibPanelView(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }

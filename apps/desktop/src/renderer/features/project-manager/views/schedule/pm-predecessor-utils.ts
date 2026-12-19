@@ -1,6 +1,6 @@
 import type { PmWorkItemRelation, PmWorkItemRelationType } from '@toolman/shared'
 
-export type PredecessorToken = {
+type PredecessorToken = {
   index: number
   type: PmWorkItemRelationType
   lagDays: number
@@ -8,7 +8,7 @@ export type PredecessorToken = {
 
 const PREDECESSOR_RE = /^(\d+)(FS|SS|FF|SF)?([+-]\d+)?$/i
 
-export function formatPredecessorToken(
+function formatPredecessorToken(
   index: number,
   type: PmWorkItemRelationType,
   lagDays: number,

@@ -18,7 +18,6 @@ import { createUserCenterAuthActions } from './useUserCenterAuthActions'
 
 export {
   cnPrimaryActionLabel,
-  isCnEmailAccountInput,
   viewSubtitle,
   viewTitle,
 } from './useUserCenterAuthLabels'

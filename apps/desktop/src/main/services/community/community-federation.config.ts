@@ -30,7 +30,7 @@ export function readCommunityFederationConfig(): CommunityFederationConfig {
   }
 }
 
-export function writeCommunityFederationConfig(
+function writeCommunityFederationConfig(
   config: CommunityFederationConfig,
 ): CommunityFederationConfig {
   const parsed = CommunityFederationConfigSchema.parse(config)

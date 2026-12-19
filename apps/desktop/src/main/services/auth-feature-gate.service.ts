@@ -31,7 +31,7 @@ export function assertRegisteredForFeature(feature: AuthFeature, session?: AuthS
   }
 }
 
-export class AuthRegistrationRequiredError extends Error {
+class AuthRegistrationRequiredError extends Error {
   readonly code = AUTH_ERROR_CODES.REGISTRATION_REQUIRED
 
   constructor(message: string) {

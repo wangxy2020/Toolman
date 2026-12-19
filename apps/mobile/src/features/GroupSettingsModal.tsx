@@ -22,8 +22,6 @@ import {
   GroupSettingsStorageSection,
 } from './GroupSettingsModalSections'
 
-export type { GroupSettingsModalProps }
-
 export function GroupSettingsModal(props: GroupSettingsModalProps) {
   const { visible, group, memberCount, onClose, onDissolve } = props
   const { width: dialogWidth, height: dialogHeight } = useSettingsModalSize()

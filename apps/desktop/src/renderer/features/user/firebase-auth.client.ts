@@ -98,7 +98,7 @@ export function formatFirebaseAuthError(error: unknown): string {
   return 'Firebase 登录失败，请稍后重试。'
 }
 
-export async function isFirebaseAuthConfigured(): Promise<boolean> {
+async function isFirebaseAuthConfigured(): Promise<boolean> {
   const config = await getFirebaseWebConfig()
   return config.configured
 }

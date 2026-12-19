@@ -2,7 +2,7 @@
 
 import { parseCeiling, parseRoomsFromText } from './brief-model'
 
-export interface SizeConflict {
+interface SizeConflict {
   target: string
   drawing_mm: number
   user_mm: number

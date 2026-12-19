@@ -86,6 +86,25 @@ def execute_operations_rpc(
             active.disconnect()
 
 
+def _attach_operation_requests(
+    operations: list[dict[str, Any]],
+    batch: dict[str, Any],
+) -> dict[str, Any]:
+    """Batch rows omit the request. Sync needs the payload to write wall entity ids."""
+    by_id = {
+        str(operation.get("operation_id")): operation
+        for operation in operations
+        if operation.get("operation_id")
+    }
+    for row in batch.get("results") or []:
+        if not isinstance(row, dict) or isinstance(row.get("request"), dict):
+            continue
+        operation = by_id.get(str(row.get("operation_id") or ""))
+        if operation:
+            row["request"] = bridge_request_for_operation(operation)
+    return batch
+
+
 def execute_bridge_operations(
     operations: list[dict[str, Any]],
     bridge: SocketBridge | None = None,
@@ -119,13 +138,13 @@ def execute_bridge_operations(
         error = batch.get("error")
         unknown = isinstance(error, dict) and "Unknown method" in str(error.get("message", ""))
         if batch.get("batch") and not unknown and batch.get("status") == "success":
-            return batch
+            return _attach_operation_requests(operations, batch)
         if batch.get("batch") and not unknown and batch.get("status") != "success":
             # The batch already ran. A JSON-RPC error often comes back with no
             # per-operation rows after SketchUp rolls the batch back. Replaying
             # the same create_group calls would nest members that the first
             # attempt already grouped, then fail with "No entities found".
-            return batch
+            return _attach_operation_requests(operations, batch)
 
         for index, operation in enumerate(operations):
             request = bridge_request_for_operation(operation)

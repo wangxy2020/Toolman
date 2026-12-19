@@ -31,7 +31,7 @@ function resolveWorkerParseTimeoutMs(filePath: string): number {
   }
 }
 
-export interface ParsedFileWorkerResult {
+interface ParsedFileWorkerResult {
   contentHash: string
   title: string
   plainText: string

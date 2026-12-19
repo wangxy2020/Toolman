@@ -9,7 +9,7 @@ import { emitMeshEvent } from './meshEvents'
 import { deleteNoteMirror, upsertNoteMirror } from './noteMirror'
 import { readLastSeq } from './session'
 
-export type OutboxItem = {
+type OutboxItem = {
   workspaceId: string
   json: string
 }

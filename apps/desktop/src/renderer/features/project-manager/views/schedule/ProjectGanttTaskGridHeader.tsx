@@ -7,7 +7,7 @@ import {
   renderGanttResourceViewHeader,
 } from './project-gantt-task-grid-header-modes'
 
-export interface ProjectGanttTaskGridHeaderProps {
+interface ProjectGanttTaskGridHeaderProps {
   gridProps: Props
   state: GanttTaskGridState
 }

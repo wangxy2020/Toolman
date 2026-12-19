@@ -49,8 +49,17 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
 
 识别报告、导入记录和过程数据由流水线放在 `.toolman/su`。没有内容的专业文件不要创建，也不要复制技能到 `.agents` / `.claude`。聊天里只给确认要点。  
 
-用户只要求解析时，确认前不要 `execute_project_model`。用户已经要求按图纸建模时，识别完成后在同一长任务里继续落模，并做到家具、材质、水电、机位图和游览视频。用户当次明确尺寸和图纸冲突时，以用户尺寸为准，并记录差异。  
+用户要什么由你读原话判断，程序不替你判断。用户只要求解析时，解析后调用 `toolman_finish_task(awaiting_confirmation=true)` 等用户确认，不要 `execute_project_model`；用户已经要求按图纸建模时，识别完成后在同一长任务里继续落模（调用落模工具即视为确认）。只做用户这次要求的内容：只要墙、地、门窗时，不加家具、灯具、开关插座、设备、机位图或视频。用户当次明确尺寸和图纸冲突时，以用户尺寸为准，并记录差异。  
 `execute_project_model` 会用 `source_interpretation` 覆盖粗壳、收成一套墙，并**写回** `design_model.json`（磁盘真相须与场景一致）。
+
+### 各部分的分工与落模顺序
+
+- **Toolman 解析**：`toolman_floorplan_parse_pipeline` 量测图纸，写 `source_interpretation`，再调用 MCP 导入，生成 `design_model`。一份图纸里有多张平面时，结果的 `plans` 列出每张的 id、位置（左上、右下等）和墙段数：`selected=true` 是墙体所取的那张，`same_layout_as_selected=true` 表示这张的墙与它完全相同（平移副本），`used_for` 是整张解析从这张取了什么（墙 / 家具对齐到同一套墙上）。用户指定按某一张建模时带 `plan`（id 或位置）：布局相同的平面仍按整张图纸解析，墙线用最干净的一份，家具取自指定平面；布局不同的平面只解析这一张。`plan_only=true` 强制只用这张自己的线条。之后省略 `plan` 会沿用上次的指定，`plan=全部` 恢复自动。
+- **SketchUp MCP（sketchup-mcp-server）**：管理 `design_model` 这份项目真相。导入、复核、校验、修复类工具读写它；`execute_project_model` 把它写进 SketchUp；`verify_scene_against_design_model` 把场景和它对账。
+- **SuBridge**：SketchUp 里的插件，真正执行建墙、开洞、拉面。
+- **落模顺序**：墙和门窗（`execute_project_model`）→ 地面（`toolman_wall_contour_floors`）→ 天花（`toolman_ceiling_zones`）→ 分组 → 核对。`toolman_floorplan_model_pipeline` 一次按这个顺序做完。地面和天花沿场景里的墙面生成，墙没建之前不要先建它们。地面在门洞和落地洞口处延伸到墙中心线，与相邻房间在此分界；天花全程沿墙内表面。分组时厨房、卫生间的天花归 `04_设备洁具`。
+- `review_import_stages`、`validate_import_source_constraints` 是给你参考的报告，不是门槛。差异影响建模就修，不影响就继续落模，并把差异写进总结。
+- 不要用 bash 直接改写 `design_*.json`；修识别用 `toolman_correct_interpretation`，改单个对象用 `apply_design_model_correction`。
 
 ### 必须从图纸提取的内容（建模前置清单）
 
@@ -134,9 +143,10 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
    报告只够墙壳；门窗洞口宽/偏移与家具需另一步或人工，不要宣称「完整室内模型已完成」。  
 
 6. **局部修改（秒级）**  
-   - 优先走桌面分支宏（整理 / 创建类 / 平移 / 旋转 / 改名 / 图层 / 删除 / 缩放 / 复制），**不要**再调 `import_*` / `extract_floorplan_source`。  
-   - 按名定位：`resolve_entities` → `move_entity` / `rename_entity`。  
-   - 多条局部操作优先 `execute_bridge_operation_batch`。  
+   - 改已有场景时不需要 `import_*` / `extract_floorplan_source`。  
+   - 定位：`resolve_entities`（名称、正则、Outliner 路径）和 `query_entities`（图层、类型）返回每个实体的 `entityID`、包围盒，嵌套在群组里的实体还带 `parent`（所在群组名）。  
+   - 编辑工具都按 `entityID` 作用于整个模型，包括嵌套在群组里的实体：`create_group` 在成员共同的父群组里建组（群组里的成员会成为二级群组，成员分属不同群组时报错并列出各自的群组）；`create_group` / `move_into_group` / `set_layer` / `delete_entity` 可以不列 id，改用 `parent_id` + `name_contains` / `layer` / `entity_type` 选中该群组下一层里符合条件的全部实体（如把 01_结构 里的墙建成二级群组 013_墙：`create_group(name="013_墙", parent_id="01_结构", name_contains="墙")`，`parent_id` 填 id 或群组全名都可以），结果的 `selected_ids` 是实际选中的；`delete_entity` 返回 `not_deleted`；`query_entities(parent_id=...)` 查看一个群组/组件由什么组成（子群组、面，带材质和面积）；`apply_material` 刷群组时和 SketchUp 油漆桶一样（`nested="keep"`）：群组本身换材质，自带材质的部分（如窗框）保持不变并列在 `nested_kept_materials`，只改其中一部分（如窗户的玻璃）就传那部分的 id，面会两面都刷；`nested="replace"` 重刷里面所有部分（与其它副本共用定义时先变成独立副本，见 `made_unique`，`all_instances=true` 改所有同款副本）；`material_id` 是材质名，模型里已有同名材质（`get_scene_info` 的 `materials`）就原样沿用，没有就按 `color` 新建，`opacity` 小于 1 为半透明，返回的 `material_*` 是实际用上的材质；`move_entity` / `rotate_entity` / `scale_entity` 的位移和中心点都是世界坐标（mm）；`copy_entity` 在原件旁边复制群组/组件；`move_into_group` 把群组/组件移进另一个已有群组（世界位置不变，结果给出新 `entity_ids`）；`explode_group` 炸开群组；添加东西：`search_components` 查组件库（`_match_score` 低于 1 表示只匹配了部分词，不是要找的东西），`place_component` 放置组件，库里没有时用 `create_box`（世界坐标 mm）搭简单部件，两者都可用 `parent_id` 直接放进所属的群组（如门把手放进对应的门）；另有 `rename_entity` / `set_layer`。散的面和边要先 `create_group` 才能复制或移进别的群组。  
+   - 多条局部操作可用 `execute_bridge_operation_batch`。  
    - `extract_floorplan_source` / `review_import_stages` **必须**带 `import_id`（先 `import_source_pipeline` 或 register/prepare）。  
 7. 全部完成后再验收 **一次** `get_scene_info`（变换类应带回 `before_bbox`/`after_bbox`）。
 
@@ -153,10 +163,12 @@ description: 在 SketchUp 中用自然语言做室内/空间建模。需要本�
 
 - 不要 Computer Use 点 SketchUp。  
 - 不要把技能名 `sketchup` 写成 `toolName`（必须用 `mcp__sketchup-mcp-server__…`）。
-- `vendor/cad/sketchup/skills` 的 Harness 技能由桌面按当前阶段和门槛缺口加载短摘录。与本文件冲突时以本文件为准：按图先识别，用户确认后才 `execute_project_model`。  
-- 下一步由你决定。可以用 bash 写脚本并运行，也可以调用量测流水线、建墙、门窗、家具工具。写完后对照原图、叠加图和落模截图。  
+- `vendor/cad/sketchup/skills` 的 Harness 技能由桌面加载短摘录。与本文件冲突时以本文件为准。  
+- 下一步由你决定。可以用 bash 写脚本做计算或检查，也可以调用量测流水线、建墙、门窗、家具工具。  
+- 程序会列出本任务已开始、还没做完的项（“当前状态”）。这些是事实，不是命令。结束时调用 `toolman_finish_task`：`summary` 写给用户的结果；还有未完成项而你判断不需要做时，在 `open_items_reason` 写明原因（会告诉用户）；需要用户先确认时设 `awaiting_confirmation=true`。只是回答问题时直接用文字回复。  
+- `toolman_floorplan_model_pipeline` 默认只建墙、门窗、地面、天花并分组核对；用户要水电点位设 `include_mep=true`，要机位图和游览视频设 `include_presentation=true`；用户这次给的尺寸、材质写进 `user_requirements`。  
 - 缺口需要定位实体时再查询；查到后再修改，并保留核对结果。  
-- 不要整屋删建。缺信息时查询对应实体，不要无目的地逐步扫全场。  
+- 不要在已有墙的场景上零散叠墙。需要重建时用 `toolman_floorplan_model_pipeline` 或 `execute_project_model(clean_before_execute=true)`。缺信息时查询对应实体，不要无目的地逐步扫全场。  
 - 不要把 coarse `import_source_pipeline` 当成「已解析图纸」。  
 - 不要对图片/手绘跳过读图，直接落模。  
 - 工具 `Error:` 开头或 `Floorplan import failed` 必须改参重试，不可假完成。

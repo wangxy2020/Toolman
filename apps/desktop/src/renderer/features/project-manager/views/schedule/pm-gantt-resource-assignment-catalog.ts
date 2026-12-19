@@ -20,7 +20,7 @@ export function catalogRowsForType(
 }
 
 /** True when the slot has a concrete catalog resource (name or id), not type-only draft. */
-export function isAssignedResource(assignment: TaskResourceAssignment): boolean {
+function isAssignedResource(assignment: TaskResourceAssignment): boolean {
   return Boolean(assignment.resourceId || assignment.name.trim())
 }
 

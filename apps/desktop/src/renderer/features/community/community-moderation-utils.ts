@@ -3,7 +3,7 @@ import {
   type CommunityReportTargetType,
 } from '@toolman/shared'
 
-export const MODERATION_TAB_LABELS = {
+const MODERATION_TAB_LABELS = {
   reports: '举报队列',
   resources: '在线资源',
   pending: '待审核',

@@ -1,9 +1,9 @@
 import { COST_TOGGLE_COLUMNS, type CostColumnVisibility } from './pm-cost-column-prefs'
 import { COST_METERING_COLUMNS } from './pm-cost-metering-cols'
 
-export const COST_TABLE_ROW_HEIGHT_PX = 36
+const COST_TABLE_ROW_HEIGHT_PX = 36
 export const COST_TABLE_WINDOW_THRESHOLD = 48
-export const COST_TABLE_WINDOW_OVERSCAN = 10
+const COST_TABLE_WINDOW_OVERSCAN = 10
 
 export type CostTableWindowRange = {
   start: number

@@ -3,7 +3,7 @@ export type AppLanguage = 'zh-CN' | 'en'
 export type NavBarPosition = 'left' | 'top'
 export type AppFontFamily = 'system' | 'serif' | 'mono'
 
-export const APP_THEME_ORDER: AppTheme[] = ['light', 'dark', 'system']
+const APP_THEME_ORDER: AppTheme[] = ['light', 'dark', 'system']
 
 export function cycleAppTheme(current: AppTheme): AppTheme {
   const index = APP_THEME_ORDER.indexOf(current)

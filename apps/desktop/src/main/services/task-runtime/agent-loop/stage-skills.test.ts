@@ -7,14 +7,14 @@ import type { AgentTask } from '@toolman/shared'
 
 const root = mkdtempSync(join(tmpdir(), 'tm-stage-skills-'))
 mkdirSync(join(root, '.agents', 'skills', 'project-notes'), { recursive: true })
-writeFileSync(join(root, '.agents', 'skills', 'project-notes', 'SKILL.md'), '# 项目技能\n核对门洞后再落模。\n')
+writeFileSync(join(root, '.agents', 'skills', 'project-notes', 'SKILL.md'), '---\nname: project-notes\ndescription: 本项目的门洞做法\n---\n# 项目技能\n核对门洞后再落模。\n')
 
 vi.mock('../task-workspace.service', () => ({
   resolveTaskToolWorkingDirectory: vi.fn(() => root),
 }))
 
 vi.mock('../../skill.service', () => ({
-  getSkillContent: vi.fn(() => '# sketchup\n桌面技能'),
+  getSkillContent: vi.fn(() => '---\nname: sketchup\ndescription: 桌面技能说明\n---\n# sketchup\n桌面技能正文'),
 }))
 
 const sketchupVendorRoot = vi.hoisted(() => {
@@ -26,7 +26,7 @@ vi.mock('../../cad-mcp-paths', () => ({
   resolveCadVendorRoot: vi.fn(() => sketchupVendorRoot),
 }))
 
-import { buildStageSkillPrompt, resolveSketchUpTaskStage } from './stage-skills'
+import { buildSkillPrompt, readSkillById } from './stage-skills'
 
 function task(goal: string, metadata: Record<string, unknown> = {}): AgentTask {
   return {
@@ -52,51 +52,30 @@ function task(goal: string, metadata: Record<string, unknown> = {}): AgentTask {
   }
 }
 
-describe('stage skills', () => {
-  it('classifies parse, model and edit stages', () => {
-    expect(resolveSketchUpTaskStage(task('解析这张平面图并写识别报告'))).toBe('parse')
-    expect(resolveSketchUpTaskStage(task('按平面图建模'))).toBe('model')
-    expect(resolveSketchUpTaskStage(task('按平面图在SU中建模'))).toBe('model')
-    expect(resolveSketchUpTaskStage(task('工作区中有一份PLY.dwg图纸，里面有3张平面图，户型图是一张，家具布置方案按右下家布置，按图纸建模。'))).toBe('model')
-    expect(resolveSketchUpTaskStage(task('按解析结果建模'))).toBe('model')
-    expect(
-      resolveSketchUpTaskStage(
-        task('解析这张平面图并写识别报告\n\n【前序分析摘要】\n确认前不落模。次卧和玄关之间有墙。'),
-      ),
-    ).toBe('parse')
-    expect(resolveSketchUpTaskStage(task('左移柜子', { branchOnlyEdit: true }))).toBe('edit')
-    expect(resolveSketchUpTaskStage(task('沙发左移 20cm'))).toBe('edit')
-    expect(resolveSketchUpTaskStage(task('创建一个边长1000mm的立方体'))).toBe('edit')
-    expect(resolveSketchUpTaskStage(task('没有图纸，客厅4.2×3.6，净高2.8米，帮我建模'))).toBe('model')
-    // Ambiguous SketchUp asks must not fall into the narrow edit toolset.
-    expect(resolveSketchUpTaskStage(task('在 SketchUp 里把这个空间整理完善一下'))).toBe('model')
-    expect(resolveSketchUpTaskStage(task('帮我在 SU 里继续完善模型'))).toBe('model')
+describe('skill prompt', () => {
+  it('loads the same skills whatever the user wrote', () => {
+    const parse = buildSkillPrompt(task('解析这张平面图并写识别报告'), [])
+    const edit = buildSkillPrompt(task('沙发左移 20cm'), [])
+    expect(parse).toBe(edit)
+    expect(parse).toContain('- sketchup：桌面技能说明')
+    expect(parse).toContain('- common-operations：')
+    expect(parse).toContain('- project-notes（项目技能）：本项目的门洞做法')
+    expect(parse).not.toContain('桌面技能正文')
   })
 
-  it('loads parse skills for the current drawing gaps', () => {
-    const { stage, prompt } = buildStageSkillPrompt(task('解析 PLY_floor plan.dwg 图纸'), ['还有 2 个洞口待确认'])
-    expect(stage).toBe('parse')
-    expect(prompt).toContain('桌面技能')
-    expect(prompt).toContain('import-floorplan')
-    expect(prompt).toContain('下一步由你决定')
-    expect(prompt).toContain('用户只要求解析时')
-    expect(prompt).toContain('项目技能')
-    expect(prompt).not.toContain('Plugin-only')
+  it('inlines the sketchup skill while floorplan work is open', () => {
+    expect(buildSkillPrompt(task('按解析结果建模'), ['还没有落模'])).toContain('桌面技能正文')
   })
 
-  it('loads the edit skill for local changes', () => {
-    const { stage, prompt } = buildStageSkillPrompt(task('沙发左移 20cm', { branchOnlyEdit: true }))
-    expect(stage).toBe('edit')
-    expect(prompt).toContain('局部修改')
-    expect(prompt).toContain('common-operations')
-    expect(prompt).not.toContain('桌面技能')
+  it('reads any listed skill in full', () => {
+    const t = task('改材质')
+    expect(readSkillById(t, 'sketchup')).toContain('桌面技能正文')
+    expect(readSkillById(t, 'project-notes')).toContain('核对门洞后再落模')
+    expect(readSkillById(t, 'common-operations')).toContain('common-operations')
+    expect(readSkillById(t, 'nope')).toBeNull()
   })
 
-  it('loads modeling skills after confirmation', () => {
-    const { prompt } = buildStageSkillPrompt(task('按解析结果建模'), ['还没有放置家具'])
-    expect(prompt).toContain('common-operations')
-    expect(prompt).toContain('spatial-validation')
-    expect(prompt).toContain('geometry-composition')
-    expect(prompt).toContain('component-search')
+  it('adds component search when the open items mention furniture', () => {
+    expect(buildSkillPrompt(task('按解析结果建模'), ['还没有放置家具'])).toContain('component-search')
   })
 })

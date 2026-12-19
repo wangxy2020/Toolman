@@ -1,4 +1,4 @@
-export type SafeWriteProgressCiErrorCode = 'FILE_LOCKED' | 'INTERNAL_ERROR'
+type SafeWriteProgressCiErrorCode = 'FILE_LOCKED' | 'INTERNAL_ERROR'
 
 export class SafeWriteProgressCiDataError extends Error {
   readonly code: SafeWriteProgressCiErrorCode

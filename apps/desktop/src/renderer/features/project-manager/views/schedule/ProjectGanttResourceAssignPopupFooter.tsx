@@ -4,7 +4,7 @@ import { IconChevronDown, IconChevronUp } from '../../../../components/icons'
 import type { ResourceAssignPopupState } from './pm-gantt-task-grid-utils'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export type ProjectGanttResourceAssignPopupFooterProps = {
+type ProjectGanttResourceAssignPopupFooterProps = {
   t: GanttTaskGridState['t']
   canEdit: boolean
   canMoveSelected: boolean

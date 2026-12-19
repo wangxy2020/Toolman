@@ -4,11 +4,8 @@ export {
   EMPTY_TASK_RESOURCE_ASSIGNMENT,
   isEmptyAssignment,
   parseResourceColumnId,
-  RESOURCE_COLUMN_TYPE_ORDER,
-  resourceMatchKey,
   TASK_RESOURCE_ASSIGNMENT_KEY,
   TASK_RESOURCE_ASSIGNMENTS_KEY,
-  type ResourceColumnField,
   type TaskResourceAssignment,
 } from './pm-gantt-resource-assignment-types'
 
@@ -19,7 +16,6 @@ export {
 } from './pm-gantt-resource-assignment-columns'
 
 export {
-  findCatalogRowForAssignment,
   hydrateTaskResourceAssignmentsAgainstCatalog,
   isAssignmentInCatalog,
   patchTaskResourceAssignmentMetadata,
@@ -33,7 +29,6 @@ export {
   catalogRowsForType,
   catalogTypesInUse,
   countResourceAssignmentsForTypeFilter,
-  isAssignedResource,
   moveTaskResourceAssignment,
   orderAssignmentsByResourceCatalog,
   readResourceAssignmentAtFilteredSlot,

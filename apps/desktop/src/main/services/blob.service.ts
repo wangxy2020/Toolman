@@ -16,7 +16,7 @@ import { copyFileChunkedSync, hashFileBytes } from '@toolman/knowledge'
 import { getDatabase } from '../bootstrap/database'
 import { assertUserAccessiblePath } from './path-sandbox.service'
 
-export function getBlobsDir(): string {
+function getBlobsDir(): string {
   const dir = join(app.getPath('userData'), 'storage', 'blobs')
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true })
@@ -57,7 +57,7 @@ function guessMimeType(filePath: string): string {
   return 'application/octet-stream'
 }
 
-export interface BlobRecord {
+interface BlobRecord {
   hash: string
   mimeType: string
   sizeBytes: number
@@ -170,7 +170,7 @@ export function blobExists(hash: string): boolean {
   return existsSync(blobFilePath(hash))
 }
 
-export function readBlobBytes(hash: string, maxBytes = 16 * 1024 * 1024): Buffer {
+function readBlobBytes(hash: string, maxBytes = 16 * 1024 * 1024): Buffer {
   const path = blobFilePath(hash)
   if (!existsSync(path)) {
     throw new Error(`Blob 不存在: ${hash}`)

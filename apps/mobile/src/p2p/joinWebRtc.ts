@@ -20,7 +20,6 @@ import {
   attachIncomingChannel,
   closeLiveSession,
   createLiveSession,
-  getLiveJoinCount as getSessionCount,
   markSessionConnected,
 } from './session'
 
@@ -63,10 +62,6 @@ function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = ICE_GATHER_TIMEO
     const timer = setTimeout(finish, timeoutMs)
     pc.addEventListener('icegatheringstatechange', onChange)
   })
-}
-
-export function getLiveJoinCount(): number {
-  return getSessionCount()
 }
 
 export async function joinOwnerViaWebRtc(input: {

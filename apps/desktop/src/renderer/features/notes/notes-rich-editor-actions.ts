@@ -6,7 +6,7 @@ import { loadLocalImageDataUrl, toFileUrl } from './notes-rich-editor-media'
 import { getActiveBlock } from './notes-rich-editor-toolbar-state'
 
 /** Ensure the editor has a caret inside it (toolbar clicks often leave no selection). */
-export function ensureEditorSelection(root: HTMLElement): Range {
+function ensureEditorSelection(root: HTMLElement): Range {
   root.focus()
   const selection = window.getSelection()
   if (selection?.rangeCount) {

@@ -6,7 +6,7 @@ import {
 } from '@toolman/shared'
 import type { PendingP2pInvite } from './inviteParse'
 
-export type ResolvedJoinSession = {
+type ResolvedJoinSession = {
   inviteToken: string
   workspaceId: string
   offerSdp?: string

@@ -2,7 +2,6 @@ import {
   KnowledgeHostCreateClassroomKbResponseSchema,
   KnowledgeHostGenerateSyllabusResponseSchema,
   KnowledgeHostListClassroomKbResponseSchema,
-  KnowledgeHostListMetaResponseSchema,
   type AgentHostCapability,
   type KnowledgeHostRequest,
   type KnowledgeMetaItem,
@@ -74,11 +73,6 @@ async function invokeKnowledgeHost(
   }
   if (!text) throw new Error('桌面宿主未返回知识检索结果')
   return text
-}
-
-export async function listDesktopKnowledgeMeta(hostDeviceId?: string) {
-  const raw = await invokeKnowledgeHost({ op: 'list-meta' }, hostDeviceId)
-  return KnowledgeHostListMetaResponseSchema.parse(JSON.parse(raw)).items
 }
 
 export async function listDesktopClassroomKnowledgeBases(

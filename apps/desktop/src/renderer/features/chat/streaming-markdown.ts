@@ -30,7 +30,7 @@ function findTrailingTableBlockStart(lines: string[], lastNonEmpty: number): num
 }
 
 /** Hide trailing partial GFM tables so stream output does not flash raw pipe syntax. */
-export function hideIncompleteTrailingTable(text: string): string {
+function hideIncompleteTrailingTable(text: string): string {
   const lines = text.split('\n')
   let lastNonEmpty = lines.length - 1
   while (lastNonEmpty >= 0 && !lines[lastNonEmpty]?.trim()) {

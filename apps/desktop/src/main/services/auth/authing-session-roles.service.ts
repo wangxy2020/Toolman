@@ -5,7 +5,7 @@ import { resolveAuthingUserIdFromAccessToken } from './authing-token-utils.js'
 import { listAuthingRoleNamespaces } from './authing-auth.config.js'
 
 /** Fetch Authing roles using the logged-in user's access token (no user-pool secret required). */
-export async function fetchAuthingUserRolesViaAccessToken(
+async function fetchAuthingUserRolesViaAccessToken(
   accessToken: string,
   authingUserId: string,
   namespace?: string,

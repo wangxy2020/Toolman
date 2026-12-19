@@ -97,33 +97,16 @@ export type CostSectionalSummary = {
 }
 
 /** Section-menu value for the rollup view (各分部汇总再汇总). */
-export const COST_SECTION_FILTER_SUMMARY = '__summary__'
+const COST_SECTION_FILTER_SUMMARY = '__summary__'
 
 export function isCostSectionSummaryFilter(filter: string): boolean {
   return filter === COST_SECTION_FILTER_SUMMARY
 }
 
-export type CostSectionalDisplayEntry =
+type CostSectionalDisplayEntry =
   | { kind: 'grand'; summary: CostSectionalSummary }
   | { kind: 'section'; summary: CostSectionalSummary }
   | { kind: 'row'; row: PmCostRow; index: number }
-
-/**
- * Rows belonging to one 子项目 + 分部工程 group (or 分部工程 only when
- * `groupBy` is `section`).
- */
-export function filterCostSectionalGroupRows(
-  rows: readonly PmCostRow[],
-  sectionKey: string,
-  subproject: string,
-  groupBy: CostSectionalGroupBy = 'subprojectSection',
-): PmCostRow[] {
-  return rows.filter((row) => {
-    if (costSectionalWorkKey(row) !== sectionKey) return false
-    if (groupBy === 'section') return true
-    return costSubprojectKey(row) === subproject
-  })
-}
 
 /**
  * Insert a 分部工程合价 summary before the rows of each sectional group.

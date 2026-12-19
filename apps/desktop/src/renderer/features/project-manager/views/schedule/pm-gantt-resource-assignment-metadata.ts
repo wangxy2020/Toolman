@@ -118,7 +118,7 @@ export function replaceTaskResourceAssignmentsMetadata(
  * Match an assignment to a catalog row (id → type+name → name-only).
  * Returns null when nothing in the catalog matches.
  */
-export function findCatalogRowForAssignment(
+function findCatalogRowForAssignment(
   assignment: TaskResourceAssignment,
   catalog: readonly PmResourceRow[],
 ): PmResourceRow | null {

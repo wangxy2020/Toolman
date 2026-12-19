@@ -1,9 +1,9 @@
 import type { McpServerConfig } from '@toolman/shared'
 import { LOCAL_DB_MCP_SERVER_ID } from '@toolman/shared'
 
-export const POSTGRES_MCP_PACKAGE = '@modelcontextprotocol/server-postgres'
+const POSTGRES_MCP_PACKAGE = '@modelcontextprotocol/server-postgres'
 
-export const DEFAULT_POSTGRES_CONNECTION = {
+const DEFAULT_POSTGRES_CONNECTION = {
   dbHost: 'localhost',
   dbPort: '5432',
   dbUser: 'postgres',
@@ -15,16 +15,16 @@ export function isPostgresMcpServer(config: McpServerConfig): boolean {
   return (config.args ?? []).some((arg) => arg.includes('server-postgres'))
 }
 
-export function shouldUsePostgresMcp(config: McpServerConfig): boolean {
+function shouldUsePostgresMcp(config: McpServerConfig): boolean {
   return config.id === LOCAL_DB_MCP_SERVER_ID || isPostgresMcpServer(config)
 }
 
-export function stripDbConnectionFields(config: McpServerConfig): McpServerConfig {
+function stripDbConnectionFields(config: McpServerConfig): McpServerConfig {
   const { dbHost: _dbHost, dbPort: _dbPort, dbUser: _dbUser, dbPassword: _dbPassword, dbName: _dbName, ...rest } = config
   return rest
 }
 
-export function parsePostgresUrl(url: string): Partial<typeof DEFAULT_POSTGRES_CONNECTION> | null {
+function parsePostgresUrl(url: string): Partial<typeof DEFAULT_POSTGRES_CONNECTION> | null {
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') return null

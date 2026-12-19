@@ -25,7 +25,7 @@ export function parseAssistantParametersJson(
   }
 }
 
-export function resolveProviderTypeForModelId(modelId: string | undefined | null): string | null {
+function resolveProviderTypeForModelId(modelId: string | undefined | null): string | null {
   const trimmed = modelId?.trim()
   if (!trimmed) return null
 

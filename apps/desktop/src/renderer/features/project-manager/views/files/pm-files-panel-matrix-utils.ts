@@ -5,7 +5,7 @@ import type { PmFeatureRow } from './pm-features-catalog'
 
 export type MatrixLayout = 'horizontal' | 'vertical'
 
-export type YearBandMonthRow = {
+type YearBandMonthRow = {
   monthKey: string
   monthIndexInBand: number
   year: number

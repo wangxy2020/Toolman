@@ -18,7 +18,7 @@ import { resolveWorkingDirectory } from '../permission.service'
 import { getDefaultTaskRuntimeDir } from './paths'
 import { parseAssistantParametersJson } from './resolve-models'
 
-export interface TaskWorkspacePaths {
+interface TaskWorkspacePaths {
   taskRoot: string
   filesDir: string
   snapshotPath: string
@@ -78,16 +78,16 @@ export function getTaskWorkspacePaths(task: Pick<AgentTask, 'id' | 'workspaceRoo
   }
 }
 
-export function getTaskFilesDir(task: Pick<AgentTask, 'id' | 'workspaceRoot'>): string {
+function getTaskFilesDir(task: Pick<AgentTask, 'id' | 'workspaceRoot'>): string {
   return getTaskWorkspacePaths(task).filesDir
 }
 
 /** Tool sandbox root for task execution — matches L1 chat (assistant / workspace folder). */
 export const TASK_RESOLVED_WORKING_DIRECTORY_KEY = 'resolvedWorkingDirectory'
-export const TASK_WORKING_DIRECTORY_WARNING_KEY = 'taskWorkingDirectoryWarning'
+const TASK_WORKING_DIRECTORY_WARNING_KEY = 'taskWorkingDirectoryWarning'
 
 /** User-visible working directory from assistant or workspace settings (not internal sandbox). */
-export function resolveTaskUserWorkingDirectory(
+function resolveTaskUserWorkingDirectory(
   task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
 ): string | undefined {
   if (task.assistantId) {
@@ -100,7 +100,7 @@ export function resolveTaskUserWorkingDirectory(
   return undefined
 }
 
-export function isTaskUsingInternalToolSandbox(
+function isTaskUsingInternalToolSandbox(
   task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
 ): boolean {
   return !resolveTaskUserWorkingDirectory(task)

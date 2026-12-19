@@ -9,7 +9,7 @@ import {
 import type { ModulePanelStatusEntry } from './modulePageStatus'
 import { extractNoteOutline, type NoteOutlineItem } from './noteBodyDisplay'
 
-export type ContentModuleId = Exclude<
+type ContentModuleId = Exclude<
   MobileModuleId,
   'agent' | 'knowledge' | 'group' | 'community' | 'projects'
 >
@@ -43,10 +43,6 @@ export const MODULE_COPY: Record<
     addLabel: '开课',
     emptyHint: '暂无课堂',
   },
-}
-
-export function notebookSwipeId(id: string): string {
-  return `notebook:${id}`
 }
 
 export function noteSwipeId(id: string): string {
@@ -94,14 +90,6 @@ export function isProtectedNotebook(
   return notebooks.some(
     (item) => item.id === notebookId && (item.isDefault || item.id === DEFAULT_NOTEBOOK_ID),
   )
-}
-
-export function applyNotebookRename(
-  notebooks: MobileNotebook[],
-  id: string,
-  name: string,
-): MobileNotebook[] {
-  return notebooks.map((item) => (item.id === id ? { ...item, name } : item))
 }
 
 export function applyNoteRename(

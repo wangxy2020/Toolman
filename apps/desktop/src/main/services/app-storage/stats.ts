@@ -5,7 +5,7 @@ import {
   ensureToolmanUserDocumentFolders,
   getToolmanUserRootPath,
 } from '../toolman-user-documents.service'
-import { BACKUP_MANIFEST_VERSION, validateBackupManifest, type BackupManifest } from './types'
+import { validateBackupManifest, type BackupManifest } from './types'
 
 export function readBackupManifest(bundlePath: string): BackupManifest | null {
   const manifestPath = join(bundlePath, 'manifest.json')
@@ -140,4 +140,3 @@ export function clearAppCache() {
   return { clearedBytes }
 }
 
-export { BACKUP_MANIFEST_VERSION }

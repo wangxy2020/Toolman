@@ -1,9 +1,6 @@
 import { Platform } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import { loadOwnedScoped, saveOwnedScoped } from '../storage/identityScope'
-import { LOCAL_ONLY_SYNC_HUB_ID } from './syncIdentity'
-
-export { LOCAL_ONLY_SYNC_HUB_ID }
 
 const STATE_KEY = 'toolman.mobile.sync-state'
 

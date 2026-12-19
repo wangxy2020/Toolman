@@ -13,6 +13,7 @@ export const RECIPE_TOOL_NAMES = {
   writeBrief: 'toolman_write_brief_model',
   readModel: 'toolman_read_design_model',
   viewImage: 'toolman_view_image',
+  readSkill: 'toolman_read_skill',
   finish: 'toolman_finish_task',
 } as const
 

@@ -8,7 +8,7 @@ import {
 import type { OdlHybridConfig } from '@toolman/opendataloader'
 import { reconcileOdlHybridServer } from './odl-hybrid-server-manager.service'
 
-export interface RuntimeAppSettings {
+interface RuntimeAppSettings {
   documentOcrEnabled: boolean
   pdfParserBackend: PdfParserBackend
   defaultDocProcessorProviderId: string | null
@@ -26,7 +26,7 @@ const DEFAULT_RUNTIME_APP_SETTINGS: RuntimeAppSettings = {
 
 let runtimeSettings: RuntimeAppSettings = { ...DEFAULT_RUNTIME_APP_SETTINGS }
 
-export type RuntimeAppSettingsPatch = Omit<Partial<RuntimeAppSettings>, 'odlHybrid'> & {
+type RuntimeAppSettingsPatch = Omit<Partial<RuntimeAppSettings>, 'odlHybrid'> & {
   odlHybrid?: Partial<OdlHybridSettings>
 }
 

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 
 import { useI18n } from '../../../../i18n/useI18n'
 
-export type CostFetchTarget =
+type CostFetchTarget =
   | 'priceList'
   | 'meteringTable'
   | 'progressPaymentStats'
@@ -14,7 +14,7 @@ const RESERVED_FETCH_TARGETS = [
   { target: 'paymentStats', labelKey: 'fetchPaymentStats' },
 ] as const
 
-export interface ProjectCostMenuBarFetchPanelProps {
+interface ProjectCostMenuBarFetchPanelProps {
   pos: { top: number; left: number } | null
   fetching?: boolean
   onSelect: (target: CostFetchTarget) => void

@@ -11,11 +11,8 @@ import {
 export {
   DEFAULT_NOTEBOOK_ID,
   MAX_NOTE_VERSIONS,
-  NOTES_STORAGE_KEY,
-  type NoteAttachment,
   type NoteBlock,
   type NoteBlockType,
-  type NoteEditorMode,
   type NoteItem,
   type NoteVersion,
   type NotebookItem,
@@ -46,7 +43,7 @@ export function createNotebookId(): string {
   return `notebook-${crypto.randomUUID()}`
 }
 
-export function createNoteId(): string {
+function createNoteId(): string {
   return `note-${crypto.randomUUID()}`
 }
 
@@ -187,7 +184,7 @@ export function mergeNotesData(local: NotesData, remote: NotesData): NotesData {
 
 let activeNotesAccountSlug: string | null = null
 
-export function notesStorageKeyForSlug(slug: string): string {
+function notesStorageKeyForSlug(slug: string): string {
   return `${NOTES_STORAGE_KEY}:${slug}`
 }
 
@@ -198,12 +195,6 @@ export function activateNotesAccount(slug: string): void {
 
 export function getActiveNotesAccountSlug(): string {
   return activeNotesAccountSlug?.trim() ?? ''
-}
-
-export function hasScopedNotesCache(slug: string): boolean {
-  const next = slug.trim()
-  if (!next) return false
-  return localStorage.getItem(notesStorageKeyForSlug(next)) != null
 }
 
 function currentNotesStorageKey(): string | null {

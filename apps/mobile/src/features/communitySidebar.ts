@@ -10,7 +10,7 @@ export type CommunitySidebarSection =
   | 'mine'
   | 'management'
 
-export type CommunityListKind = 'messages' | 'market' | 'tasks'
+type CommunityListKind = 'messages' | 'market' | 'tasks'
 
 export const COMMUNITY_SIDEBAR_SECTIONS: Array<{
   id: CommunitySidebarSection

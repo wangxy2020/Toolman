@@ -159,7 +159,7 @@ export function verifyInviteToken(payload: InviteTokenPayload): void {
   }
 }
 
-export function extractInviteTokenFromInput(input: string): string {
+function extractInviteTokenFromInput(input: string): string {
   return parseInviteInput(input).token
 }
 
@@ -176,7 +176,7 @@ export function parseInviteInput(input: string): { token: string; offerSdp?: str
   return { token: parsed.token, offerSdp }
 }
 
-export function decodeInviteSdpParam(encoded: string): string {
+function decodeInviteSdpParam(encoded: string): string {
   return decodeWanSdpParam(encoded)
 }
 export function buildInviteUrl(

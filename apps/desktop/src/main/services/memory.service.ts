@@ -9,7 +9,7 @@ import {
   searchMemoryVectors,
 } from './memory-vector.service'
 
-export interface MemoryEntry {
+interface MemoryEntry {
   id: string
   content: string
   assistantId?: string

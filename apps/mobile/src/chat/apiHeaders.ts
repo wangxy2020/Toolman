@@ -20,7 +20,7 @@ export function isIso8859_1(value: string): boolean {
   return true
 }
 
-export type AuthHeaderResult =
+type AuthHeaderResult =
   | { ok: true; headers: Record<string, string>; apiKey: string }
   | { ok: false; message: string }
 

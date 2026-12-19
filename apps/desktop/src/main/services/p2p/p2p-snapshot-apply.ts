@@ -17,7 +17,7 @@ function getWorkspaceRepo(): P2pWorkspaceRepository {
   return new P2pWorkspaceRepository(getDatabase())
 }
 
-export function applyWorkspaceSnapshotState(
+function applyWorkspaceSnapshotState(
   workspaceId: string,
   state: WorkspaceSnapshotState,
 ): void {

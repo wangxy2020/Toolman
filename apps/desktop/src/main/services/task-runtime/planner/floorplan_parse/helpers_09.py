@@ -307,7 +307,11 @@ def door_leaf_thickness_pairs(door_lines: list) -> list:
 
 
 def assign_door_leaf_thickness(openings: list, pairs: list, swing_arcs: list) -> int:
-    """Copy the drawn leaf thickness onto each hosted door."""
+    """Note the drawn leaf thickness on each hosted door.
+
+    Drafters draw leaves anywhere from 40 to 100 mm; the model builds every leaf
+    at the standard thickness, so the drawn value is reported, not built.
+    """
     assigned = 0
     for opening in openings or []:
         if not isinstance(opening, dict) or opening.get("type") != "door":
@@ -343,8 +347,7 @@ def assign_door_leaf_thickness(openings: list, pairs: list, swing_arcs: list) ->
                 best = (dist, pair)
         if best is None:
             continue
-        opening["leaf_thickness_mm"] = float(best[1]["thickness_mm"])
-        opening["leaf_thickness_source"] = "drawn_parallel_leaf"
+        opening["drawn_leaf_thickness_mm"] = float(best[1]["thickness_mm"])
         assigned += 1
     return assigned
 

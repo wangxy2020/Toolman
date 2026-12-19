@@ -36,9 +36,6 @@ import {
   isCloudProviderWithoutUserKey,
   recordDesktopTrialLlmUsage,
 } from '../trial-llm.service'
-import { tryRunSketchUpMacroInL1 } from './sketchup-macro-l1'
-import { logStructured } from '../structured-log.service'
-
 export async function runGeneration(opts: RunGenerationOptions): Promise<void> {
   const {
     sessionId,
@@ -138,39 +135,6 @@ export async function runGeneration(opts: RunGenerationOptions): Promise<void> {
       (isGemmaThinkingOllamaModelId(model) || isQwenThinkingOllamaModelId(model)) &&
       !workingCopies.docxTaskActive &&
       !workingCopies.excelTaskActive
-
-    // qwen3/gemma on Ollama disable tools — SketchUp create macros must not rely on tool_calls.
-    const sketchUpMacro = await tryRunSketchUpMacroInL1({
-      userText: generationText,
-      mcpServerIds,
-      workspaceId,
-      assistantId: assistant?.id,
-      stream,
-      signal: controller.signal,
-    })
-    if (sketchUpMacro.ran) {
-      logStructured(
-        'agent',
-        'info',
-        `sketchup L1 macro short-circuit: ${sketchUpMacro.summary} model=${modelId}`,
-      )
-      if (usedTrialLlm) {
-        recordDesktopTrialLlmUsage(trialTokens)
-      }
-      finalizeSuccessfulGeneration({
-        sessionId,
-        assistantMessageId,
-        modelId,
-        model,
-        workspaceId,
-        assistant,
-        chatMessages: [],
-        sendOptions,
-        stream,
-        usage,
-      })
-      return
-    }
 
     const { hints: runtimeHints, kbResults } = await withAbortSignal(
       buildRuntimeSystemHints({

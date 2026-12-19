@@ -81,7 +81,7 @@ function withRuntimeVersion(provenance: ToolmanBuildProvenance): ToolmanBuildPro
   return { ...provenance, version }
 }
 
-export function getToolmanBuildProvenanceSnapshot(): ToolmanBuildProvenance {
+function getToolmanBuildProvenanceSnapshot(): ToolmanBuildProvenance {
   return withRuntimeVersion(getToolmanBuildProvenance())
 }
 

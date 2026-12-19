@@ -15,7 +15,7 @@ interface NoteButtonProps {
   onContextMenu: (event: React.MouseEvent) => void
 }
 
-export function NotesSidebarNoteButton({
+function NotesSidebarNoteButton({
   note,
   isActive,
   isRenaming,

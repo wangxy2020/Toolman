@@ -4,7 +4,7 @@ import {
   normalizeTranslationLanguages,
 } from '../chat/translation-utils'
 
-export const TRANSLATION_SETTINGS_STORAGE_KEY = 'toolman:translation-settings'
+const TRANSLATION_SETTINGS_STORAGE_KEY = 'toolman:translation-settings'
 
 export interface TranslationSettings {
   /**

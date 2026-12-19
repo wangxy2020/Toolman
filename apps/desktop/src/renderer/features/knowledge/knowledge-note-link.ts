@@ -1,12 +1,12 @@
 const NOTE_ID_PREFIX =
   /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-/i
 
-export function resolveNoteIdFromFileName(fileName: string): string | null {
+function resolveNoteIdFromFileName(fileName: string): string | null {
   const match = fileName.match(NOTE_ID_PREFIX)
   return match?.[1] ?? null
 }
 
-export function resolveNoteIdFromKnowledgePath(absolutePath: string | null | undefined): string | null {
+function resolveNoteIdFromKnowledgePath(absolutePath: string | null | undefined): string | null {
   if (!absolutePath) return null
   if (!absolutePath.includes('notes-import')) return null
 

@@ -8,9 +8,9 @@ import {
 } from './translation-document-utils'
 import { normalizePageRemarks } from './document-page-remarks'
 
-export const TRANSLATION_STORAGE_KEY = 'toolman:translation-data'
+const TRANSLATION_STORAGE_KEY = 'toolman:translation-data'
 
-export function translationStorageKeyForWorkspace(workspaceId: string): string {
+function translationStorageKeyForWorkspace(workspaceId: string): string {
   return `${TRANSLATION_STORAGE_KEY}:${workspaceId}`
 }
 
@@ -64,7 +64,7 @@ export interface TranslationContrastItem {
 }
 
 export const DEFAULT_TRANSLATION_FOLDER_ID = 'folder-documents'
-export const DEFAULT_TRANSLATION_FOLDER_NAME = '文档翻译'
+const DEFAULT_TRANSLATION_FOLDER_NAME = '文档翻译'
 
 export interface TranslationFolderItem {
   id: string
@@ -100,11 +100,11 @@ export interface TranslationData {
   documents: TranslationDocumentItem[]
 }
 
-export function createContrastId(): string {
+function createContrastId(): string {
   return `contrast-${crypto.randomUUID()}`
 }
 
-export function createDocumentId(): string {
+function createDocumentId(): string {
   return `document-${crypto.randomUUID()}`
 }
 

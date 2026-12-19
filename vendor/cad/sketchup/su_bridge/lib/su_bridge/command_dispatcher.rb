@@ -13,7 +13,7 @@ module SuBridge
       create_face create_line push_pull create_box create_wall create_group
       create_wall_with_openings
       create_door create_window create_stairs boolean_operation
-      move_entity rotate_entity scale_entity
+      move_entity rotate_entity scale_entity copy_entity move_into_group
       delete_entity rename_entity explode_group set_layer
       save_selected_component
     ]).freeze
@@ -23,7 +23,7 @@ module SuBridge
       create_wall_with_openings
       create_door create_window create_stairs boolean_operation
       delete_entity set_material apply_material apply_style
-      move_entity rotate_entity scale_entity copy_entity
+      move_entity rotate_entity scale_entity copy_entity move_into_group
       place_component place_lighting save_selected_component
       rename_entity explode_group set_layer
     ]).freeze
@@ -60,6 +60,7 @@ module SuBridge
       "rotate_entity" => :handle_rotate_entity,
       "scale_entity" => :handle_scale_entity,
       "copy_entity" => :handle_copy_entity,
+      "move_into_group" => :handle_move_into_group,
       "place_component" => :handle_place_component,
       "place_lighting" => :handle_place_lighting,
       "set_camera_view" => :handle_set_camera_view,
@@ -287,7 +288,7 @@ module SuBridge
         entity_ids.each do |eid|
           numeric_id = eid.to_s.gsub("entity_", "").to_i
           entity = find_entity_by_id(numeric_id) if numeric_id > 0
-          if entity
+          if entity.respond_to?(:transformation)
             trans = entity.transformation
             position = trans ? trans.origin.to_a : [0, 0, 0]
             # Convert from inches to mm
@@ -396,8 +397,10 @@ module SuBridge
       raise ::SuBridge::UndoManager::ValidationError, "height required" unless height
 
       box = SuBridge::Entities::FaceBuilder.create_box(corner, width, depth, height, payload)
+      box = place_inside(box, payload["parent_id"])
       {
         entity_ids: [box.entityID.to_s],
+        parent: SuBridge::Entities::GroupBuilder.parent_label(box.parent),
         spatial_delta: SuBridge::Entities::FaceBuilder.spatial_delta(box),
         model_revision: 1,
         elapsed_ms: 0,
@@ -522,6 +525,13 @@ module SuBridge
 
       # Get layer names
       layers = model.layers.map(&:name)
+      materials = model.materials.map do |material|
+        info = { name: material.name }
+        color = material.respond_to?(:color) ? material.color : nil
+        info[:color] = format("#%02X%02X%02X", color.red, color.green, color.blue) if color.respond_to?(:red)
+        info[:opacity] = material.alpha.round(2) if material.respond_to?(:alpha)
+        info
+      end
 
       {
         entity_ids: [],
@@ -535,6 +545,7 @@ module SuBridge
           },
           entity_counts: entity_counts,
           layers: layers,
+          materials: materials,
         },
       }
     end
@@ -586,9 +597,15 @@ module SuBridge
         name: name
       )
 
+      if payload["parent_id"]
+        placed = find_entities_by_ids([result[:entity_id].to_s], include_components: true).first
+        moved = place_inside(placed, payload["parent_id"])
+        result = result.merge(entity_id: moved.entityID.to_s, spatial_delta: nil)
+      end
+
       spatial_delta = result[:spatial_delta]
       unless spatial_delta
-        entity = sketchup.active_model.entities.find { |e| e.entityID.to_s == result[:entity_id] }
+        entity = find_entities_by_ids([result[:entity_id].to_s], include_components: true).first
         spatial_delta = SuBridge::Entities::ComponentManager.spatial_delta(entity)
       end
 
@@ -599,6 +616,7 @@ module SuBridge
         elapsed_ms: 0,
         placement_info: {
           definition_name: result[:definition_name],
+          parent: payload["parent_id"] ? SuBridge::Entities::GroupBuilder.parent_label(entity_parent(result[:entity_id])) : nil,
           component_id: component_id,
           instance_id: instance_id,
           fallback_used: result[:fallback_used] || false,
@@ -620,11 +638,14 @@ module SuBridge
         entity_ids,
         material_id: material_id,
         color: color,
-        texture_scale: texture_scale
+        texture_scale: texture_scale,
+        all_instances: payload["all_instances"] == true,
+        opacity: payload["opacity"],
+        nested: payload["nested"] || "keep"
       )
 
       {
-        entity_ids: entity_ids,
+        entity_ids: result[:applied_ids],
         spatial_delta: {},
         model_revision: 1,
         elapsed_ms: 0,
@@ -967,9 +988,14 @@ module SuBridge
       entity_ids = payload["entity_ids"]
       raise ::SuBridge::UndoManager::ValidationError, "entity_ids required" unless entity_ids
 
-      group = SuBridge::Entities::GroupBuilder.create(entity_ids, payload["name"])
+      members = find_entities_by_ids(entity_ids.map(&:to_s))
+      group, parent = SuBridge::Entities::GroupBuilder.create(members, payload["name"])
       {
         entity_ids: [group.entityID.to_s],
+        name: group.name.to_s,
+        member_count: group.entities.length,
+        parent: SuBridge::Entities::GroupBuilder.parent_label(group.parent),
+        members_from: SuBridge::Entities::GroupBuilder.parent_label(parent),
         spatial_delta: {},
         model_revision: 1,
         elapsed_ms: 0,
@@ -1130,9 +1156,16 @@ module SuBridge
       entity_ids = payload["entity_ids"]
       raise ::SuBridge::UndoManager::ValidationError, "entity_ids required" unless entity_ids
 
-      deleted = SuBridge::EntityManager.delete(entity_ids)
+      deleted = SuBridge::EntityManager.delete(entity_ids.map(&:to_s))
+      not_deleted = entity_ids.map(&:to_s) - deleted
+      if deleted.empty?
+        raise ::SuBridge::UndoManager::EntityNotFoundError, "Entities not found: #{not_deleted.join(', ')}"
+      end
+
+      # Children of a parent erased in the same call are gone with it and listed here too.
       {
         entity_ids: deleted,
+        not_deleted: not_deleted,
         spatial_delta: {},
         model_revision: 1,
         elapsed_ms: 0,
@@ -1146,12 +1179,17 @@ module SuBridge
       raise ::SuBridge::UndoManager::ValidationError, "entity_ids required" unless entity_ids
       raise ::SuBridge::UndoManager::ValidationError, "material_id required" unless material_id
 
-      SuBridge::Entities::MaterialApplier.apply(entity_ids, material_id)
+      result = SuBridge::Entities::MaterialApplier.apply(
+        entity_ids,
+        material_id: material_id,
+        all_instances: payload["all_instances"] == true
+      )
       {
-        entity_ids: entity_ids,
+        entity_ids: result[:applied_ids],
         spatial_delta: {},
         model_revision: 1,
         elapsed_ms: 0,
+        material_info: result,
       }
     end
 
@@ -1164,6 +1202,7 @@ module SuBridge
       # organize / Outliner tooling often needs nested group contents, not only top-level.
       recursive = payload.fetch("recursive", false)
       include_components = payload.fetch("include_components", true)
+      parent_id = payload["parent_id"]
 
       results = []
       walk = lambda do |entities|
@@ -1200,7 +1239,20 @@ module SuBridge
         end
       end
 
-      walk.call(sketchup.active_model.entities)
+      if parent_id
+        container = find_entities_by_ids([parent_id.to_s], include_components: true).first
+        contents = if container.respond_to?(:definition) && container.definition.respond_to?(:entities)
+                     container.definition.entities
+                   elsif container.respond_to?(:entities) && !container.is_a?(sketchup.const_get("Face"))
+                     container.entities
+                   end
+        unless contents
+          raise ::SuBridge::UndoManager::ValidationError, "parent_id #{parent_id} is not a group or component"
+        end
+        walk.call(contents)
+      else
+        walk.call(sketchup.active_model.entities)
+      end
 
       # Calculate overall spatial delta
       if results.any?
@@ -1229,7 +1281,16 @@ module SuBridge
         model_revision: 1,
         elapsed_ms: 0,
         entities: results,
-      }
+      }.merge(open_edit_context_note)
+    end
+
+    # With a group open for editing, SketchUp reports that group's contents in world
+    # coordinates already, so positions inside it may be off.
+    def open_edit_context_note
+      path = sketchup.active_model.respond_to?(:active_path) ? sketchup.active_model.active_path : nil
+      return {} if path.nil? || path.empty?
+
+      { note: "SketchUp has #{path.map { |item| item.respond_to?(:name) ? item.name : item.entityID }.join(' > ')} open for editing; bounding boxes inside it may be off until it is closed" }
     end
 
     def handle_get_selection_info(payload)
@@ -1327,8 +1388,40 @@ module SuBridge
       handle_get_scene_info(payload)
     end
 
+    # New geometry is built at model level in world coordinates; parent_id moves it into
+    # that group or component without moving it in the world.
+    def place_inside(entity, parent_id)
+      return entity if parent_id.nil? || parent_id.to_s.strip.empty?
+
+      target = find_entities_by_ids([parent_id.to_s], include_components: true).first
+      SuBridge::Entities::EditContext.move_into([entity], target).first
+    end
+
+    # Bounds of a nested entity are in its parent's frame; report them in world mm,
+    # the frame move/rotate/create_box use.
+    def world_bounding_box(entity)
+      bounds = entity.bounds
+      world = begin
+        SuBridge::Entities::EditContext.world_of(entity.respond_to?(:parent) ? entity.parent : nil)
+      rescue StandardError
+        nil
+      end
+      points = if world && bounds.respond_to?(:corner)
+                 (0..7).map { |index| bounds.corner(index).transform(world) }
+               else
+                 [bounds.min, bounds.max]
+               end
+      {
+        min: [points.map(&:x).min.to_mm, points.map(&:y).min.to_mm, points.map(&:z).min.to_mm],
+        max: [points.map(&:x).max.to_mm, points.map(&:y).max.to_mm, points.map(&:z).max.to_mm],
+      }
+    end
+
+    def entity_parent(entity_id)
+      find_entities_by_ids([entity_id.to_s], include_components: true).first.parent
+    end
+
     def entity_summary(entity)
-      bbox = entity.bounds
       layer_name = entity.layer&.name || "Unassigned"
       type_str = case entity
                  when sketchup.const_get("Face") then "face"
@@ -1343,10 +1436,7 @@ module SuBridge
         type: type_str,
         layer: layer_name,
         name: entity.respond_to?(:name) ? entity.name.to_s : "",
-        bounding_box: {
-          min: [bbox.min.x.to_mm, bbox.min.y.to_mm, bbox.min.z.to_mm],
-          max: [bbox.max.x.to_mm, bbox.max.y.to_mm, bbox.max.z.to_mm],
-        },
+        bounding_box: world_bounding_box(entity),
       }
       if entity.respond_to?(:material) && entity.material
         summary[:material] = entity.material.name.to_s
@@ -1354,9 +1444,18 @@ module SuBridge
         if color
           summary[:material_color] = format("#%02X%02X%02X", color.red, color.green, color.blue)
         end
+        alpha = entity.material.respond_to?(:alpha) ? entity.material.alpha : 1.0
+        summary[:material_opacity] = alpha.round(2) if alpha && alpha < 1
+      end
+      if entity.is_a?(sketchup.const_get("Face")) && entity.respond_to?(:area)
+        summary[:area_m2] = (entity.area * 0.00064516).round(3)
       end
       if entity.respond_to?(:definition) && entity.definition
         summary[:definition_name] = entity.definition.name.to_s
+      end
+      parent = entity.respond_to?(:parent) ? entity.parent : nil
+      if parent && !parent.is_a?(sketchup.const_get("Model"))
+        summary[:parent] = SuBridge::Entities::GroupBuilder.parent_label(parent)
       end
       attributes = {}
       %w[
@@ -1605,9 +1704,7 @@ module SuBridge
 
       entities = find_entities_by_ids(entity_ids)
       @last_before_bbox = bbox_mm_for_entities(entities)
-      entities.each do |entity|
-        entity.transformation = transformation * entity.transformation
-      end
+      SuBridge::Entities::EditContext.transform_in_world(entities, transformation)
 
       transform_result(entity_ids, entities, requested_delta: [delta[0] || 0, delta[1] || 0, delta[2] || 0])
     end
@@ -1646,9 +1743,7 @@ module SuBridge
 
       entities = find_entities_by_ids(entity_ids)
       @last_before_bbox = bbox_mm_for_entities(entities)
-      entities.each do |entity|
-        entity.transformation = transformation * entity.transformation
-      end
+      SuBridge::Entities::EditContext.transform_in_world(entities, transformation)
 
       transform_result(entity_ids, entities)
     end
@@ -1683,9 +1778,7 @@ module SuBridge
 
       entities = find_entities_by_ids(entity_ids)
       @last_before_bbox = bbox_mm_for_entities(entities)
-      entities.each do |entity|
-        entity.transformation = transformation * entity.transformation
-      end
+      SuBridge::Entities::EditContext.transform_in_world(entities, transformation)
 
       transform_result(entity_ids, entities)
     end
@@ -1697,30 +1790,37 @@ module SuBridge
       raise ::SuBridge::UndoManager::ValidationError, "entity_ids required" unless entity_ids
       raise ::SuBridge::UndoManager::ValidationError, "delta required" unless delta
 
-      model = sketchup.active_model
-      entities = model.entities
-
-      # Convert delta from mm to inches
       dx = mm_to_inches(delta[0] || 0)
       dy = mm_to_inches(delta[1] || 0)
       dz = mm_to_inches(delta[2] || 0)
-
-      vector = Geom::Vector3d.new(dx, dy, dz)
-      transformation = Geom::Transformation.translation(vector)
+      transformation = Geom::Transformation.translation(Geom::Vector3d.new(dx, dy, dz))
 
       original_entities = find_entities_by_ids(entity_ids)
       @last_before_bbox = bbox_mm_for_entities(original_entities)
-      new_entity_ids = []
+      copies = original_entities.map { |entity| SuBridge::Entities::EditContext.duplicate(entity) }
+      SuBridge::Entities::EditContext.transform_in_world(copies, transformation)
 
-      original_entities.each do |entity|
-        # Use add_copy to create a copy, then apply transformation
-        copy = entities.add_copy(entity)
-        copy.transformation = transformation * copy.transformation
-        new_entity_ids << copy.entityID.to_s
-      end
-
-      copies = find_entities_by_ids(new_entity_ids)
+      new_entity_ids = copies.map { |copy| copy.entityID.to_s }
       transform_result(new_entity_ids, copies, requested_delta: [delta[0] || 0, delta[1] || 0, delta[2] || 0])
+    end
+
+    def handle_move_into_group(payload)
+      entity_ids = payload["entity_ids"]
+      target_id = payload["target_id"]
+      raise ::SuBridge::UndoManager::ValidationError, "entity_ids required" unless entity_ids
+      raise ::SuBridge::UndoManager::ValidationError, "target_id required" unless target_id
+
+      target = find_entities_by_ids([target_id.to_s]).first
+      entities = find_entities_by_ids(entity_ids.map(&:to_s))
+      moved = SuBridge::Entities::EditContext.move_into(entities, target)
+      {
+        entity_ids: moved.map { |entity| entity.entityID.to_s },
+        replaced_ids: entity_ids.map(&:to_s),
+        target: target.respond_to?(:name) ? target.name.to_s : target_id.to_s,
+        spatial_delta: {},
+        model_revision: 1,
+        elapsed_ms: 0,
+      }
     end
 
     def handle_export_gltf(payload)

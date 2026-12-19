@@ -21,13 +21,13 @@ import {
 
 const mailboxSeqByHub = new Map<string, number>()
 
-export type PersonalMailboxPullResult = {
+type PersonalMailboxPullResult = {
   transport: 'personal-mailbox'
   changes: SyncChange[]
   appliedFromDeviceId: string | null
 }
 
-export async function ensurePersonalMailboxSession(
+async function ensurePersonalMailboxSession(
   pairing: DevicePairingRecord,
 ): Promise<boolean> {
   for (const baseUrl of listPersonalMailboxBaseUrls(pairing)) {

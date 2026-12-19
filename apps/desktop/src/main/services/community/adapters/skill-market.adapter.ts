@@ -15,7 +15,7 @@ export const SkillMarketManifestSchema = z.object({
   files: z.array(z.string().min(1)).min(1),
 })
 
-export interface SkillMarketInstallInput {
+interface SkillMarketInstallInput {
   manifest: Record<string, unknown>
   packagePath: string
   resourceId: string

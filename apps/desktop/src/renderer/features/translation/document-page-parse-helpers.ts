@@ -14,23 +14,23 @@ import {
   stripBrokenGfmTableNoise,
 } from './translation-page-source-quality'
 
-export const PARSE_TIMEOUT_MS = 20_000
+const PARSE_TIMEOUT_MS = 20_000
 /** Full-document ODL parse — includes Hybrid OCR when enabled in app settings. */
 export const ODL_PARSE_TIMEOUT_MS = 45 * 60 * 1000
 /**
  * First progressive batch — kept small so scan-vs-text detection is cheap.
  * Later batches paint as they finish so pages beyond 1–2 stay visible mid-parse.
  */
-export const ODL_PROGRESSIVE_FIRST_BATCH = 2
+const ODL_PROGRESSIVE_FIRST_BATCH = 2
 /**
  * Subsequent progressive Hybrid OCR batches.
  * Larger batches = fewer JVM cold starts on true scanned PDFs, and more pages
  * appear soon after the 2-page probe.
  */
-export const ODL_PROGRESSIVE_BATCH_SIZE = 10
+const ODL_PROGRESSIVE_BATCH_SIZE = 10
 /** Per-page budget for vision OCR backfill (scanned PDFs, phase 3). */
-export const PDF_OCR_PAGE_TIMEOUT_MS = 120_000
-export const PDF_METADATA_TIMEOUT_MS = 15_000
+const PDF_OCR_PAGE_TIMEOUT_MS = 120_000
+const PDF_METADATA_TIMEOUT_MS = 15_000
 /** Prefetch source text this many pages ahead while translating. */
 export const SOURCE_PREFETCH_AHEAD = 10
 /** OCR backfill concurrency — one page per IPC call, N pages in parallel for faster scans. */
@@ -47,7 +47,7 @@ export const TRANSLATE_START_AHEAD = 2
  * Apply full-document parse results in small chunks so sanitize/GFM→HTML
  * cannot freeze the renderer for 48-page scanned contracts in one tick.
  */
-export const PARSE_APPLY_CHUNK_SIZE = 1
+const PARSE_APPLY_CHUNK_SIZE = 1
 
 export async function applyParseResultsInChunks(
   pageNumbers: number[],
@@ -113,7 +113,7 @@ export function yieldToNextPaint(): Promise<void> {
   })
 }
 
-export function reorderQueueFront(queue: number[], pageNumber: number): void {
+function reorderQueueFront(queue: number[], pageNumber: number): void {
   const index = queue.indexOf(pageNumber)
   if (index <= 0) return
   queue.splice(index, 1)

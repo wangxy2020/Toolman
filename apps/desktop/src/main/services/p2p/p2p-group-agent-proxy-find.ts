@@ -27,7 +27,7 @@ export function findProxySession(
   return null
 }
 
-export function findProxyAssistant(
+function findProxyAssistant(
   workspaceId: string,
   relayResourceId: string,
   p2pWorkspaceId: string,

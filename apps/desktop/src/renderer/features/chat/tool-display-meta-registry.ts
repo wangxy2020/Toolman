@@ -1,7 +1,5 @@
 import type { ToolDisplayMeta } from './tool-display-meta-types'
 
-export type { ToolDisplayMeta }
-
 export const COMMAND_STYLE_TOOLS = new Set([
   'bash',
   'fs_glob',

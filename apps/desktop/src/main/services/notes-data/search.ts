@@ -1,7 +1,7 @@
 import type { NoteBlock, NoteItem, NotesSearchHit } from './types'
 import { getNotesData } from './storage'
 
-export function blocksToMarkdown(blocks: NoteBlock[]): string {
+function blocksToMarkdown(blocks: NoteBlock[]): string {
   let orderedIndex = 1
   return blocks
     .map((block) => {

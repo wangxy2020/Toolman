@@ -60,7 +60,7 @@ export function buildEmbeddingOptions(
   return options
 }
 
-export function resolveDefaultEmbeddingRef(
+function resolveDefaultEmbeddingRef(
   kb: KnowledgeBase,
   defaultEmbeddingRef: string | undefined,
 ): string {

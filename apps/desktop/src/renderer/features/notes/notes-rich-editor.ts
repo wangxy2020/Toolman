@@ -17,7 +17,6 @@ export {
 } from './notes-rich-editor-toolbar-state'
 
 export {
-  ensureEditorSelection,
   handleTaskListKeyDown,
   insertRichImage,
   insertRichLink,

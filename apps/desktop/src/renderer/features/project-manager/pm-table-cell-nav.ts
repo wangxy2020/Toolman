@@ -1,6 +1,6 @@
 /** Arrow-key navigation between spreadsheet-like table / gantt grid cells. */
 
-export type PmCellNavDirection = 'left' | 'right' | 'up' | 'down'
+type PmCellNavDirection = 'left' | 'right' | 'up' | 'down'
 
 const FOCUSABLE_SELECTOR = [
   'input:not([disabled]):not([type="hidden"]):not([readonly])',

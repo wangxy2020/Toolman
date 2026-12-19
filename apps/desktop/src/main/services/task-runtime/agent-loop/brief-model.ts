@@ -2,7 +2,7 @@
 
 import { parseFinishesFromText } from './finishes'
 
-export interface BriefRoom {
+interface BriefRoom {
   id: string
   name: string
   type: string
@@ -10,14 +10,14 @@ export interface BriefRoom {
   depthMm: number
 }
 
-export interface BriefCompileInput {
+interface BriefCompileInput {
   text?: string
   rooms?: unknown
   ceilingHeightMm?: unknown
   wallThicknessMm?: unknown
 }
 
-export interface BriefCompileResult {
+interface BriefCompileResult {
   status: 'ready' | 'needs_input'
   missing: string[]
   assumptions: string[]
@@ -25,9 +25,6 @@ export interface BriefCompileResult {
   ceilingHeightMm: number | null
   model: Record<string, unknown> | null
 }
-
-const DRAWING_SOURCE =
-  /平面图|图纸|户型图|dwg|dxf|\.pdf|floor\s*plan|手绘|草图|扫描|\.png|\.jpe?g|\.webp|\.tiff?/i
 
 const ROOM_NAME =
   '客厅|餐厅|厨房|卫生间|主卫|次卫|主卧|次卧\\d*|卧室|书房|阳台|玄关|走廊|储藏'
@@ -59,15 +56,6 @@ const CEILING_DROP_MM = 150
 
 function userText(text: string): string {
   return text.split(/【前序分析摘要】|【已确认的建模路径】/)[0].trim()
-}
-
-/** Drawing jobs stay on the parse path. A bare room shell stays on the edit path. */
-export function looksLikeSketchUpBriefModelGoal(goal: string): boolean {
-  const text = userText(goal)
-  const withoutNoDrawing = text.replace(/没有图纸|无图纸|不用图纸/g, '')
-  if (!text || DRAWING_SOURCE.test(withoutNoDrawing)) return false
-  if (!/建模|落模|建一套|做模型|生成模型|sketch\s*up|\bsu\b/i.test(text)) return false
-  return /没有图纸|无图纸|按我(?:说|的要求|给的)|三室|两室|一室|两厅|客厅|主卧|次卧|卧室|厨房|卫生间/.test(text)
 }
 
 function toMm(value: number, unit: string | undefined): number {

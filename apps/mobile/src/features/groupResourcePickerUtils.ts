@@ -1,4 +1,4 @@
-import type { GroupPickerGroup, GroupPickerItem, GroupPickerSelection } from './GroupResourcePickerModal'
+import type { GroupPickerGroup, GroupPickerSelection } from './GroupResourcePickerModal'
 
 export function pickerItemKey(groupId: string, itemId: string): string {
   return `${groupId}::${itemId}`
@@ -82,4 +82,3 @@ export function buildPickerSelection(
   return selection
 }
 
-export type { GroupPickerGroup, GroupPickerItem, GroupPickerSelection }

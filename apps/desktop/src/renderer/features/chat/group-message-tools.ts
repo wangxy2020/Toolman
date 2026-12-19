@@ -9,11 +9,11 @@ export type ToolCallViewItem = {
   status: 'done' | 'running' | 'failed'
 }
 
-export type ContentBlockRenderPart =
+type ContentBlockRenderPart =
   | { kind: 'block'; block: ContentBlock; index: number }
   | { kind: 'tool_group'; tools: ToolCallViewItem[] }
 
-export type SegmentRenderPart =
+type SegmentRenderPart =
   | { kind: 'markdown'; text: string; index: number }
   | { kind: 'tool_group'; tools: ToolCallViewItem[] }
 

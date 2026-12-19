@@ -28,7 +28,7 @@ def write_report(payload: dict, lines: list[str]) -> None:
                 for k in (
                     "source_kind",
                     "parse_level",
-                    "modeling_allowed",
+                    "modeling_status",
                     "needs_vision",
                     "source_file",
                     "entity_count",
@@ -69,12 +69,36 @@ def write_wall_overlay_preview(doc, segments, source_extent, unit_to_mm, flatten
                 dxfattribs={"layer": layer_name, "lineweight": 100},
             )
 
+        window = None
+        if source_extent:
+            span = max(source_extent["width"], source_extent["depth"], 1000.0)
+            # Generous reach so blocks inserted just outside the plan still draw.
+            reach = max(2000.0, span * 0.5)
+            window = (
+                (source_extent["min_x"] - reach) / unit_to_mm,
+                (source_extent["min_y"] - reach) / unit_to_mm,
+                (source_extent["max_x"] + reach) / unit_to_mm,
+                (source_extent["max_y"] + reach) / unit_to_mm,
+            )
+
+        def in_window(entity) -> bool:
+            if window is None or entity.dxftype() in ("DIMENSION", "ARC_DIMENSION", "LEADER", "MLEADER"):
+                return True
+            from .plan_region import entity_anchor
+
+            anchor = entity_anchor(entity)
+            return anchor is None or (
+                window[0] <= anchor[0] <= window[2] and window[1] <= anchor[1] <= window[3]
+            )
+
         figure, axis = plt.subplots(figsize=(12, 8), dpi=140)
         drawing_backend = MatplotlibBackend(axis)
-        Frontend(RenderContext(doc), drawing_backend).draw_layout(modelspace, finalize=True)
+        Frontend(RenderContext(doc), drawing_backend).draw_layout(
+            modelspace, finalize=True, filter_func=in_window
+        )
         for entity in flattened or []:
             try:
-                if entity.dxftype() == "LINE":
+                if entity.dxftype() == "LINE" and in_window(entity):
                     axis.plot(
                         [float(entity.dxf.start.x), float(entity.dxf.end.x)],
                         [float(entity.dxf.start.y), float(entity.dxf.end.y)],

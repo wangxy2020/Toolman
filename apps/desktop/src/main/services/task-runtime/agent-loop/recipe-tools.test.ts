@@ -18,7 +18,7 @@ vi.mock('../../tool-executor.service', () => ({
 
 import { executeToolCall } from '../../tool-executor.service'
 import type { ToolExecutionContext } from '../../tool-executor/types'
-import { executeRecipeTool, RECIPE_TOOL_NAMES } from './recipe-tools'
+import { executeRecipeTool, RECIPE_TOOL_NAMES, wallsMissingFromScene } from './recipe-tools'
 
 const context = {} as ToolExecutionContext
 
@@ -442,12 +442,58 @@ describe('recipe tools', () => {
     expect(vi.mocked(executeToolCall).mock.calls.some((call) => String(call[0]).endsWith('apply_material'))).toBe(true)
   })
 
-  it('reports no_zones without touching the scene when there are no ceiling zones', async () => {
+  it('reports no_zones without touching the scene when there are no rooms or ceiling zones', async () => {
     harness.root = mkdtempSync(join(tmpdir(), 'tm-recipe-ceil-'))
-    writeFileSync(join(harness.root, 'design_model.json'), JSON.stringify(twoRoomModel()))
+    writeFileSync(join(harness.root, 'design_model.json'), JSON.stringify({ walls: {} }))
     vi.mocked(executeToolCall).mockClear()
     const result = JSON.parse((await executeRecipeTool(task(), RECIPE_TOOL_NAMES.ceilings, {}, context)).result)
     expect(result.status).toBe('no_zones')
     expect(executeToolCall).not.toHaveBeenCalled()
+  })
+
+  it('waits for walls before floors when this task imported a drawing and has not executed it', async () => {
+    harness.root = mkdtempSync(join(tmpdir(), 'tm-recipe-floor-order-'))
+    writeFileSync(join(harness.root, 'design_model.json'), JSON.stringify({ walls: {} }))
+    const step = (id: string, toolName: string, text: string): AgentTask['history'][number] => ({
+      id,
+      kind: 'tool',
+      title: toolName,
+      status: 'completed',
+      retryCount: 0,
+      input: { toolName, argsJson: '{}' },
+      output: { text },
+    })
+    const imported = {
+      ...task(),
+      history: [step('1', 'mcp__sketchup-mcp-server__import_floorplan_to_model', '{"status":"imported","import_id":"import_001"}')],
+    }
+    vi.mocked(executeToolCall).mockClear()
+    const result = JSON.parse((await executeRecipeTool(imported, RECIPE_TOOL_NAMES.floors, {}, context)).result)
+    expect(result.status).toBe('needs_walls')
+    expect(executeToolCall).not.toHaveBeenCalled()
+
+    const built = {
+      ...imported,
+      history: [
+        ...imported.history,
+        step('2', 'mcp__sketchup-mcp-server__execute_project_model', '{"status":"success","geometry_qa":{"raw_count":26}}'),
+      ],
+    }
+    expect(wallsMissingFromScene(built)).toBeNull()
+  })
+
+  it('records one correction per target and drops zero-length walls', async () => {
+    harness.root = mkdtempSync(join(tmpdir(), 'tm-recipe-corr-'))
+    const near = { near: [[0, 0], [1000, 0]] }
+    const record = async (corrections: unknown[]) =>
+      JSON.parse((await executeRecipeTool(task(), RECIPE_TOOL_NAMES.correct, { corrections }, context)).result)
+    await record([{ op: 'set_wall', match: near, values: { thickness: 120 } }])
+    const second = await record([
+      { op: 'set_wall', match: near, values: { thickness: 200 } },
+      { op: 'add_wall', values: { path: [[0, 0], [0, 0]] } },
+    ])
+    expect(second.replaced).toEqual(['corr_001'])
+    expect(second.rejected).toHaveLength(1)
+    expect(second.total).toBe(1)
   })
 })

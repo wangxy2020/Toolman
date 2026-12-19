@@ -1,4 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
+import {
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 import type { AgentTask } from '@toolman/shared'
 
@@ -6,7 +11,9 @@ vi.mock('../task-workspace.service', () => ({
   resolveTaskToolWorkingDirectory: vi.fn(() => '/tmp/su-guard'),
 }))
 
-import { guardSketchUpToolCall } from './tool-guard'
+import {
+  guardSketchUpToolCall,
+} from './tool-guard'
 
 function task(patch: Partial<AgentTask> = {}): AgentTask {
   return {
@@ -34,15 +41,18 @@ function task(patch: Partial<AgentTask> = {}): AgentTask {
 }
 
 describe('guardSketchUpToolCall', () => {
-  it('blocks modeling tools before the user confirms a parse', () => {
-    const decision = guardSketchUpToolCall(
-      task(),
-      'mcp__sketchup-mcp-server__execute_project_model',
-      JSON.stringify({ project_path: '.' }),
-    )
-    expect(decision.allowed).toBe(false)
-    expect(decision.reason).toContain('用户确认识别报告之前')
+  it('lets the model build whatever the request text says', () => {
+    for (const goal of ['解析 PLY_floor plan.dwg 图纸并提取可用于建模的结构化信息', '沙发左移 20cm']) {
+      const decision = guardSketchUpToolCall(
+        task({ goal, title: goal, metadata: { branchOnlyEdit: true } }),
+        'mcp__sketchup-mcp-server__execute_project_model',
+        JSON.stringify({ project_path: '.' }),
+      )
+      expect(decision.allowed).toBe(true)
+      expect(JSON.parse(decision.argsJson).clean_before_execute).toBe(true)
+    }
   })
+
 
   it('allows modeling when the user already asked to model the drawing', () => {
     const decision = guardSketchUpToolCall(
@@ -123,18 +133,6 @@ describe('guardSketchUpToolCall', () => {
     expect(decision.allowed).toBe(true)
   })
 
-  it('does not treat a pasted parse summary as modeling confirmation', () => {
-    const decision = guardSketchUpToolCall(
-      task({
-        title: '解析图纸',
-        goal: '解析 PLY_floor plan.dwg 图纸并提取可用于建模的结构化信息\n\n【前序分析摘要】\n确认前不落模。',
-      }),
-      'mcp__sketchup-mcp-server__execute_project_model',
-      JSON.stringify({ project_path: '.' }),
-    )
-    expect(decision.allowed).toBe(false)
-  })
-
   it('lets the model repair an import before the user confirms modeling', () => {
     const decision = guardSketchUpToolCall(
       task(),
@@ -144,17 +142,4 @@ describe('guardSketchUpToolCall', () => {
     expect(decision.allowed).toBe(true)
   })
 
-  it('blocks import tools on a branch-only edit', () => {
-    const decision = guardSketchUpToolCall(
-      task({
-        title: '左移 100mm',
-        goal: '把选中的柜子左移 100mm',
-        metadata: { branchOnlyEdit: true },
-      }),
-      'mcp__sketchup-mcp-server__import_floorplan_to_model',
-      JSON.stringify({ project_path: '.' }),
-    )
-    expect(decision.allowed).toBe(false)
-    expect(decision.reason).toContain('分支编辑')
-  })
 })

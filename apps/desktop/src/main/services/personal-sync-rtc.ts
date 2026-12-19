@@ -6,7 +6,7 @@
 import { BrowserWindow } from 'electron'
 import type { SyncChange } from '@toolman/shared'
 
-export type PersonalSyncRtcIceServer = {
+type PersonalSyncRtcIceServer = {
   urls: string | string[]
   username?: string
   credential?: string

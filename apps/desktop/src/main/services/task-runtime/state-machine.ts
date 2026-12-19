@@ -2,7 +2,7 @@ import type { TaskStatus } from '@toolman/shared'
 
 export const TASK_PAUSED_FROM_STATUS_KEY = 'pausedFromStatus'
 
-export const TASK_PAUSABLE_STATUSES: readonly TaskStatus[] = [
+const TASK_PAUSABLE_STATUSES: readonly TaskStatus[] = [
   'pending',
   'planning',
   'executing',
@@ -10,7 +10,7 @@ export const TASK_PAUSABLE_STATUSES: readonly TaskStatus[] = [
   'retrying',
 ] as const
 
-export const TASK_TERMINAL_STATUSES: readonly TaskStatus[] = [
+const TASK_TERMINAL_STATUSES: readonly TaskStatus[] = [
   'completed',
   'failed',
   'cancelled',
@@ -26,7 +26,7 @@ export class TaskStateError extends Error {
   }
 }
 
-export function isPausableTaskStatus(status: TaskStatus): boolean {
+function isPausableTaskStatus(status: TaskStatus): boolean {
   return (TASK_PAUSABLE_STATUSES as readonly string[]).includes(status)
 }
 

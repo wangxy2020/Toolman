@@ -43,7 +43,7 @@ export type ChatSendOptions = {
   taskId?: string
 }
 
-export function buildSendOptions(
+function buildSendOptions(
   session: SessionManager,
   assistants: Assistant[],
   appSettings: AppSettings | undefined,

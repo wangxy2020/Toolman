@@ -18,7 +18,7 @@ import {
 } from './translation-page-source-quality'
 
 /** Wall-clock budget for one page translate (IPC + model). */
-export const PAGE_TRANSLATE_TIMEOUT_MS = 120_000
+const PAGE_TRANSLATE_TIMEOUT_MS = 120_000
 
 interface TranslateQueueDeps {
   filePath: string | null

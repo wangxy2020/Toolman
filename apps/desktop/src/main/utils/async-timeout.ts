@@ -1,4 +1,4 @@
-export class AsyncTimeoutError extends Error {
+class AsyncTimeoutError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'AsyncTimeoutError'

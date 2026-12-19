@@ -11,25 +11,13 @@ import {
   resolveInterpretation,
   resolveParseJson,
 } from '../floorplan-artifacts'
-import {
-  looksLikeParsedFurniturePlacementGoal,
-  looksLikeSketchUpFloorplanParseGoal,
-  looksLikeSketchUpFloorplanParseOnlyGoal,
-  looksLikeWallContourFloorGoal,
-} from '../planner/plan-repair-goals'
-import { validateTaskPassEvidence } from '../reflection/reflection-evidence'
 import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
-import { sketchUpUserIntentText } from '../planner/plan-repair-goals'
-import { looksLikeSketchUpBriefModelGoal } from './brief-model'
-import { goalRequestsMep, goalRequestsPresentation } from './model-pipeline'
-import { resolveSketchUpTaskStage } from './stage-skills'
 import { shortToolName } from './tool-guard'
 
-export interface CompletionGateResult {
+interface CompletionGateResult {
   ok: boolean
+  /** Open facts about work this task started; the model may finish past them with a reason. */
   gaps: string[]
-  /** Parse passed: stop and wait for the user's confirmation instead of modeling. */
-  awaitingConfirm: boolean
 }
 
 function workspaceRoot(task: AgentTask): string | null {
@@ -63,6 +51,107 @@ function viewedAfterLatestParse(task: AgentTask): boolean {
 
 function lastCompletedTool(task: AgentTask, short: string): AgentTask['history'][number] | null {
   for (let index = task.history.length - 1; index >= 0; index -= 1) {
+    const step = task.history[index]!
+    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) continue
+    if (shortToolName(parseTaskToolStepInput(step.input).toolName) === short) return step
+  }
+  return null
+}
+
+function executeWroteWalls(step: AgentTask['history'][number]): boolean {
+  const text = stepText(step)
+  if (toolStatus(step) !== 'success' && !/"status"\s*:\s*"success"/.test(text)) return false
+  // An empty design can return success with raw_count 0. That did not create walls.
+  if (/"raw_count"\s*:\s*0/.test(text) || /"created"\s*:\s*0/.test(text)) return false
+  return true
+}
+
+function lastImportIndex(task: AgentTask): number {
+  for (let index = task.history.length - 1; index >= 0; index -= 1) {
+    const step = task.history[index]!
+    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) continue
+    const name = shortToolName(parseTaskToolStepInput(step.input).toolName)
+    if (name === 'import_floorplan_to_model' || name === 'toolman_floorplan_parse_pipeline') return index
+  }
+  return -1
+}
+
+function lastSuccessfulExecuteIndex(task: AgentTask): number {
+  const importIndex = lastImportIndex(task)
+  for (let index = task.history.length - 1; index > importIndex; index -= 1) {
+    const step = task.history[index]!
+    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) continue
+    if (shortToolName(parseTaskToolStepInput(step.input).toolName) !== 'execute_project_model') continue
+    if (executeWroteWalls(step)) return index
+  }
+  return -1
+}
+
+function lastVerifyAfter(task: AgentTask, afterIndex: number): AgentTask['history'][number] | null {
+  for (let index = task.history.length - 1; index > afterIndex; index -= 1) {
+    const step = task.history[index]!
+    if (step.status === 'pending' || !isTaskToolStepRecord(step)) continue
+    if (shortToolName(parseTaskToolStepInput(step.input).toolName) === 'verify_scene_against_design_model') return step
+  }
+  return null
+}
+
+function verifyMissingNames(step: AgentTask['history'][number] | null): string[] | null {
+  if (!step) return null
+  const parsed = parseJsonLoose(stepText(step))
+  if (!Array.isArray(parsed?.missing)) return null
+  return (parsed.missing as Array<{ name?: unknown }>).map((item) => String(item?.name ?? '')).filter(Boolean)
+}
+
+function verifyMismatchKey(step: AgentTask['history'][number]): string | null {
+  const parsed = parseJsonLoose(stepText(step))
+  if (!parsed || String(parsed.status ?? '').toLowerCase() === 'passed') return null
+  const names = (key: string) =>
+    Array.isArray(parsed[key])
+      ? (parsed[key] as Array<{ name?: unknown }>).map((item) => String(item?.name ?? '')).sort()
+      : null
+  const missing = names('missing')
+  const drift = names('bbox_mismatch')
+  const duplicates = names('duplicates')
+  if (!missing && !drift && !duplicates) return null
+  return JSON.stringify([missing ?? [], drift ?? [], duplicates ?? []])
+}
+
+/** The last two scene checks found the same mismatch, so the repair in between did not change it. */
+export function verifyMismatchRepeated(task: AgentTask): boolean {
+  const keys: string[] = []
+  for (let index = task.history.length - 1; index >= 0 && keys.length < 2; index -= 1) {
+    const step = task.history[index]!
+    if (step.status === 'pending' || !isTaskToolStepRecord(step)) continue
+    if (shortToolName(parseTaskToolStepInput(step.input).toolName) !== 'verify_scene_against_design_model') continue
+    const key = verifyMismatchKey(step)
+    if (!key) return false
+    keys.push(key)
+  }
+  return keys.length === 2 && keys[0] === keys[1]
+}
+
+/** A later verify is the scene truth when floors or ceilings were created before execute. */
+function sceneKeepsSurface(task: AgentTask, executeIndex: number, prefix: '地面' | '吊顶'): boolean {
+  const verify = lastVerifyAfter(task, executeIndex)
+  const missing = verifyMissingNames(verify)
+  if (!verify || !missing) return false
+  if (missing.some((name) => name.startsWith(prefix))) return false
+  if (prefix === '地面') {
+    const parsed = parseJsonLoose(stepText(verify))
+    const counts = parsed?.counts && typeof parsed.counts === 'object' ? (parsed.counts as { scene_floors?: unknown }) : null
+    return Number(counts?.scene_floors ?? 0) > 0
+  }
+  return true
+}
+
+/** A clean execute opens groups created before it. */
+function lastCompletedToolAfter(
+  task: AgentTask,
+  short: string,
+  afterIndex: number,
+): AgentTask['history'][number] | null {
+  for (let index = task.history.length - 1; index > afterIndex; index -= 1) {
     const step = task.history[index]!
     if (step.status !== 'completed' || !isTaskToolStepRecord(step)) continue
     if (shortToolName(parseTaskToolStepInput(step.input).toolName) === short) return step
@@ -205,8 +294,6 @@ function projectHasImportConstraints(root: string): boolean {
 
 function parseStageGaps(task: AgentTask, root: string | null): string[] {
   const gaps: string[] = []
-  const evidence = validateTaskPassEvidence(task)
-  if (!evidence.ok) gaps.push(evidence.reason)
 
   if (root) {
     const interpretation =
@@ -226,7 +313,7 @@ function parseStageGaps(task: AgentTask, root: string | null): string[] {
         task.metadata?.floorplanVisionReviewed !== true &&
         task.metadata?.floorplanVisionUnsupported !== true
       ) {
-        gaps.push('这是图片/扫描/手绘图纸，必须调用 toolman_view_image 看图并补全识别')
+        gaps.push('这是图片/扫描/手绘图纸，还没有看图补全识别（toolman_view_image）')
       }
       gaps.push('图片解析还没有写入本次墙体，需要看图后用 toolman_correct_interpretation 写入墙体，再重新解析并导入，生成 design_model 的 QA 预览')
       return [...new Set(gaps)]
@@ -281,8 +368,8 @@ function parseStageGaps(task: AgentTask, root: string | null): string[] {
     if (visionOpen && (interpretation?.needs_vision === true || overlayExists || previewExists)) {
       gaps.push(
         interpretation?.needs_vision === true
-          ? '这是图片/扫描/手绘图纸，必须调用 toolman_view_image 看图并补全识别'
-          : '必须调用 toolman_view_image 对照墙体叠加图和 QA 预览，核对墙、门窗和房间后再确认',
+          ? '这是图片/扫描/手绘图纸，还没有看图补全识别（toolman_view_image）'
+          : '本次解析后的墙体叠加图和 QA 预览还没有看过（toolman_view_image）',
       )
     }
     const rasterVision =
@@ -313,12 +400,12 @@ function parseStageGaps(task: AgentTask, root: string | null): string[] {
         gaps.push('解析结果还没有房间。对照图纸写入房间名称和轮廓，再重新解析并导入')
       }
       if (furniture.length === 0 && components.length === 0 && !furnitureAbsenceAccepted(root)) {
-        gaps.push('解析结果还没有家具。对照图纸写入家具；图上没有家具时，看图后用 accept_issue 记录')
+        gaps.push('解析结果里没有家具（图上有家具而用户要家具时写入；没有或不需要时可用 accept_issue 记录）')
       }
     }
     const pendingOpenings = pendingOpeningCount(interpretation, design as Record<string, unknown> | null, parseReport)
     if (pendingOpenings > 0 && !openingReviewAccepted(root)) {
-      gaps.push(`还有 ${pendingOpenings} 个洞口待确认。对照图纸核对位置、宽度和开启方向，修正后重新导入，或看图后用 accept_issue 记录`)
+      gaps.push(`有 ${pendingOpenings} 个洞口的位置、宽度或开启方向没有核对（核对后修正，或用 accept_issue 记录）`)
     }
     const qualityIssues = Array.isArray(interpretation?.quality_issues)
       ? (interpretation.quality_issues as Array<{ severity?: unknown; message?: unknown }>)
@@ -344,13 +431,12 @@ function parseStageGaps(task: AgentTask, root: string | null): string[] {
 
 function modelStageGaps(task: AgentTask, root: string | null): string[] {
   const gaps: string[] = []
-  const goalText = sketchUpUserIntentText(task.goal?.trim() || task.title || '')
-  if (looksLikeSketchUpBriefModelGoal(goalText)) {
+  const brief = lastToolAttempt(task, 'toolman_write_brief_model')
+  if (brief) {
     const design = root ? readComposedDesignModel(join(root, 'design_model.json')) : null
     const walls = design?.walls && typeof design.walls === 'object' ? Object.keys(design.walls).length : 0
     if (walls === 0) {
-      const brief = lastToolAttempt(task, 'toolman_write_brief_model')
-      const parsed = brief ? parseJsonLoose(stepText(brief)) : null
+      const parsed = parseJsonLoose(stepText(brief))
       const missing = Array.isArray(parsed?.missing) ? parsed.missing.map((item) => String(item)) : []
       gaps.push(
         missing.length > 0
@@ -360,11 +446,29 @@ function modelStageGaps(task: AgentTask, root: string | null): string[] {
       return [...new Set(gaps)]
     }
   }
-  const evidence = validateTaskPassEvidence(task)
-  if (!evidence.ok) gaps.push(evidence.reason)
+  // Walls and openings come first; floors, ceilings, grouping and checks follow from them.
+  // Until walls are in the scene, those later gaps only hide the next step.
+  if (lastSuccessfulExecuteIndex(task) < 0) {
+    const importIndex = lastImportIndex(task)
+    const triedSince = task.history.some((step, index) => {
+      if (index <= importIndex || step.status === 'pending' || !isTaskToolStepRecord(step)) return false
+      const name = shortToolName(parseTaskToolStepInput(step.input).toolName)
+      return name === 'execute_project_model' || name === 'toolman_floorplan_model_pipeline' || /^(create_wall|create_box|push_pull)$/.test(name)
+    })
+    if (!triedSince) {
+      const design = root ? readComposedDesignModel(join(root, 'design_model.json')) : null
+      const walls = design?.walls && typeof design.walls === 'object' ? Object.keys(design.walls).length : 0
+      return [
+        walls > 0
+          ? `design_model 已有 ${walls} 面墙，还没有写入 SketchUp。调用 toolman_floorplan_model_pipeline：先建墙和门窗，再地面、天花、分组、核对、截图`
+          : '还没有可落模的 design_model。调用 toolman_floorplan_parse_pipeline 解析并导入图纸',
+      ]
+    }
+  }
 
-  const execute = lastCompletedTool(task, 'execute_project_model')
   const executeAttempt = lastToolAttempt(task, 'execute_project_model')
+  const executeIndexNow = lastSuccessfulExecuteIndex(task)
+  const execute = executeIndexNow >= 0 ? task.history[executeIndexNow]! : null
   const executeIndex = executeAttempt ? task.history.lastIndexOf(executeAttempt) : -1
   const scriptedScene = task.history.some((step, index) => {
     if (index <= executeIndex || step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
@@ -400,7 +504,9 @@ function modelStageGaps(task: AgentTask, root: string | null): string[] {
   // A failed verify step is still a verify that ran; report what it found.
   const verify = lastToolAttempt(task, 'verify_scene_against_design_model')
   if (!verify) gaps.push('还没有调用 verify_scene_against_design_model 核对场景与 design_model')
-  else if (verify.status !== 'completed' || toolStatus(verify) !== 'passed') {
+  else if (verifyMismatchRepeated(task)) {
+    // Same mismatch after a repair round: another rebuild will not change it.
+  } else if (verify.status !== 'completed' || toolStatus(verify) !== 'passed') {
     const text = stepText(verify)
     const parsed = parseJsonLoose(text)
     const bridgeLost =
@@ -428,31 +534,26 @@ function modelStageGaps(task: AgentTask, root: string | null): string[] {
       ]
         .filter(Boolean)
         .join('；')
-      gaps.push(`场景与 design_model 对账未通过${detail ? `（${detail}）` : ''}，按 missing / bbox_mismatch 修复`)
+      const onlyFloorsOrCeilings =
+        missing.length > 0 &&
+        missing.every((name) => name.startsWith('地面') || name.startsWith('吊顶')) &&
+        drift.length === 0 &&
+        duplicates.length === 0
+      const missingWalls = missing.some((name) => name.startsWith('墙'))
+      gaps.push(
+        onlyFloorsOrCeilings
+          ? `场景缺少${missing.join('、')}。墙已经在场景里，再调用 execute_project_model 会清掉已有几何。调用 toolman_wall_contour_floors，再调用 toolman_ceiling_zones，然后 organize_project_entities`
+          : missingWalls
+            ? `场景缺少${missing.filter((name) => name.startsWith('墙')).slice(0, 8).join('、')}。这些墙已经在 design_model 里，调用 execute_project_model 写入场景，然后创建地面、吊顶并分组`
+            : `场景与 design_model 对账未通过${detail ? `（${detail}）` : ''}，按 missing / bbox_mismatch 修复`,
+      )
     }
   }
 
-  const capture = lastCompletedTool(task, 'capture_design')
-  if (!capture) gaps.push('还没有调用 capture_design 截取落模视图')
-  if (root && capture && !existsSync(join(root, 'scripts/su_phases/model_capture.png'))) {
-    const match = stepText(capture).match(/"output_path"\s*:\s*"([^"]+)"/)
-    if (!match || !existsSync(match[1]!)) gaps.push('落模截图文件不存在，重新调用 capture_design')
-  }
-  if (
-    capture &&
-    task.metadata?.floorplanModelVisionReviewed !== true &&
-    task.metadata?.floorplanModelVisionUnsupported !== true
-  ) {
-    gaps.push(
-      looksLikeSketchUpBriefModelGoal(sketchUpUserIntentText(task.goal?.trim() || task.title || ''))
-        ? '还没有调用 toolman_view_image 查看落模截图并对照用户给出的房间尺寸。看图后按偏差继续修复，核对通过后再结束'
-        : '还没有调用 toolman_view_image 查看落模截图并对照图纸。看图后按偏差继续修复，核对通过后再结束',
-    )
-  }
-
-  const floors = lastCompletedTool(task, 'toolman_wall_contour_floors')
-  const floorPrimitives = task.history.some((step) => {
-    if (step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
+  const executeIndexForRebuild = lastSuccessfulExecuteIndex(task)
+  const floors = lastCompletedToolAfter(task, 'toolman_wall_contour_floors', executeIndexForRebuild)
+  const floorPrimitives = task.history.some((step, index) => {
+    if (index <= executeIndexForRebuild || step.status !== 'completed' || !isTaskToolStepRecord(step)) return false
     const name = shortToolName(parseTaskToolStepInput(step.input).toolName)
     return name === 'push_pull' && /entity_id/i.test(stepText(step))
   })
@@ -470,30 +571,30 @@ function modelStageGaps(task: AgentTask, root: string | null): string[] {
     if (!['passed', 'needs_confirmation'].includes(status) && !(status === 'partial' && fullCreate)) {
       gaps.push('地面配方没有全部成功，读取 toolman_wall_contour_floors 返回的 failed_steps 和 warnings 后修复')
     }
-  } else if (!floorPrimitives) {
+  } else if (!floorPrimitives && !sceneKeepsSurface(task, executeIndexForRebuild, '地面')) {
     gaps.push('还没有按墙内轮廓创建地面（toolman_wall_contour_floors 或 create_line + push_pull）')
   }
 
   const design = root ? readComposedDesignModel(join(root, 'design_model.json')) : null
   const ceilingZones = design?.ceiling_zones
   if (ceilingZones && typeof ceilingZones === 'object' && Object.keys(ceilingZones).length > 0) {
-    const ceilings = lastCompletedTool(task, 'toolman_ceiling_zones')
-    if (!ceilings) gaps.push('design_model 有吊顶区域，还没有调用 toolman_ceiling_zones 创建吊顶')
-    else if (!['passed', 'needs_confirmation'].includes(toolStatus(ceilings))) {
+    const ceilings = lastCompletedToolAfter(task, 'toolman_ceiling_zones', executeIndexForRebuild)
+    if (!ceilings && !sceneKeepsSurface(task, executeIndexForRebuild, '吊顶')) {
+      gaps.push('design_model 有吊顶区域，还没有调用 toolman_ceiling_zones 创建吊顶')
+    }
+    else if (ceilings && !['passed', 'needs_confirmation'].includes(toolStatus(ceilings))) {
       gaps.push('吊顶配方没有通过，读取 toolman_ceiling_zones 的返回后修复')
     }
   }
 
-  const spaces = design?.spaces && typeof design.spaces === 'object' ? Object.keys(design.spaces as object) : []
-  const intent = sketchUpUserIntentText(task.goal?.trim() || task.title || '')
-  if (spaces.length > 0 && goalRequestsMep(intent)) {
+  // MEP and presentation are optional; once the model started them, report how they ended.
+  if (lastToolAttempt(task, 'toolman_place_mep')) {
     const mepStep = lastCompletedTool(task, 'toolman_place_mep')
-    if (!mepStep) gaps.push('还没有按房间放置开关、插座和管线（toolman_place_mep）')
-    else if (toolStatus(mepStep) !== 'passed') gaps.push('开关插座或管线没有放完，读取 toolman_place_mep 的返回后修复')
+    if (!mepStep || toolStatus(mepStep) !== 'passed') gaps.push('开关插座或管线没有放完，读取 toolman_place_mep 的返回后修复')
   }
-  if (spaces.length > 0 && goalRequestsPresentation(intent)) {
+  if (lastToolAttempt(task, 'toolman_capture_presentation') || lastToolAttempt(task, 'toolman_export_walkthrough')) {
     const presented = lastCompletedTool(task, 'toolman_capture_presentation')
-    if (!presented) gaps.push('还没有按房间截取机位图（toolman_capture_presentation）')
+    if (!presented) gaps.push('机位截图没有完成（toolman_capture_presentation）')
     else if (toolStatus(presented) !== 'passed') gaps.push('机位截图没有完成，读取 toolman_capture_presentation 的返回后修复')
     else if (root) {
       const shots = parseJsonLoose(stepText(presented))?.shots
@@ -523,11 +624,13 @@ function modelStageGaps(task: AgentTask, root: string | null): string[] {
     else if (toolStatus(painted) !== 'passed') gaps.push('材质没有按 design_model.finishes 上完，读取 toolman_apply_finishes 的返回后修复')
   }
 
-  const organize = lastCompletedTool(task, 'organize_project_entities')
+  const organize = lastCompletedToolAfter(task, 'organize_project_entities', executeIndexForRebuild)
   const organizeAttempt = lastToolAttempt(task, 'organize_project_entities')
+  const organizeAttemptIndex = organizeAttempt ? task.history.lastIndexOf(organizeAttempt) : -1
   if (!organize) {
-    if (!organizeAttempt) gaps.push('还没有调用 organize_project_entities 按类型分组')
-    else {
+    if (!organizeAttempt || organizeAttemptIndex <= executeIndexForRebuild) {
+      gaps.push('还没有调用 organize_project_entities 按类型分组')
+    } else {
       const text = `${organizeAttempt.error ?? ''} ${stepText(organizeAttempt)}`
       gaps.push(
         /response was lost|execution outcome is unknown/i.test(text)
@@ -550,38 +653,90 @@ function modelStageGaps(task: AgentTask, root: string | null): string[] {
   const floorIndex = floors ? task.history.lastIndexOf(floors) : -1
   const organizeIndex = organize ? task.history.lastIndexOf(organize) : -1
   if (verify && floorIndex >= 0 && verifyIndex >= 0 && verifyIndex < floorIndex) {
-    gaps.push('场景核对必须在地面、吊顶和分组之后进行')
+    gaps.push('最近一次场景核对早于地面、吊顶或分组，核对结果不含它们')
   }
   if (verify && organizeIndex >= 0 && verifyIndex >= 0 && verifyIndex < organizeIndex) {
-    gaps.push('场景核对必须在地面、吊顶和分组之后进行')
+    gaps.push('最近一次场景核对早于地面、吊顶或分组，核对结果不含它们')
   }
-  return [...new Set(gaps)]
+  // Checks and captures read the finished scene; listing them beside unbuilt floors leads to an early verify.
+  const buildPending = gaps.some((gap) => BUILD_GAP_RE.test(gap))
+  return [...new Set(buildPending ? gaps.filter((gap) => !CHECK_GAP_RE.test(gap)) : gaps)]
 }
 
+const BUILD_GAP_RE =
+  /^(还没有按墙内轮廓创建地面|地面配方没有|design_model 有吊顶区域|吊顶配方没有|还没有调用 organize_project_entities|organize_project_entities (回执|调用)|分组未成功|design_model 已记录材质|材质没有)/
+const CHECK_GAP_RE =
+  /^还没有调用 verify_scene_against_design_model/
+
+/** Any of these means the task has started parsing a drawing, whichever route the model took. */
+const PARSE_TOOLS = new Set([
+  'toolman_floorplan_parse_pipeline',
+  'toolman_floorplan_vector_parse',
+  'toolman_write_vision_geometry',
+  'toolman_correct_interpretation',
+  'import_floorplan_to_model',
+  'review_import_stages',
+  'validate_import_source_constraints',
+])
+const BUILD_TOOLS = new Set(['execute_project_model', 'toolman_floorplan_model_pipeline', 'toolman_write_brief_model'])
+const DRAWING_FILE_RE = /\.(dwg|dxf|pdf|png|jpe?g|webp|tiff?)$/i
+const PARSE_SCRIPT_RE = /floorplan_parse_report|floorplan-vector-parse|source_interpretation\.json/
+
+function lastAttemptIndex(task: AgentTask, names: ReadonlySet<string>, bashPattern?: RegExp): number {
+  for (let index = task.history.length - 1; index >= 0; index -= 1) {
+    const step = task.history[index]!
+    if (step.status === 'pending' || step.status === 'skipped' || !isTaskToolStepRecord(step)) continue
+    const input = parseTaskToolStepInput(step.input)
+    const short = shortToolName(input.toolName)
+    if (names.has(short)) return index
+    if (bashPattern && short === 'bash' && bashPattern.test(`${input.argsJson}\n${stepText(step)}`)) return index
+  }
+  return -1
+}
+
+function designWallCount(root: string | null): number {
+  const design = root ? readComposedDesignModel(join(root, 'design_model.json')) : null
+  return design?.walls && typeof design.walls === 'object' ? Object.keys(design.walls).length : 0
+}
+
+/** Nothing parsed or built in this task yet: only what the workspace itself shows. */
+function workspaceFacts(root: string | null): string[] {
+  if (!root || designWallCount(root) > 0) return []
+  let drawings: string[] = []
+  try {
+    drawings = readdirSync(root).filter((name) => !name.startsWith('.') && DRAWING_FILE_RE.test(name))
+  } catch {
+    return []
+  }
+  if (drawings.length === 0) return []
+  return [`工作区有图纸（${drawings.slice(0, 3).join('、')}），还没有解析成 design_model（toolman_floorplan_parse_pipeline）`]
+}
+
+/**
+ * Facts about the work this task started, read from its history and the workspace.
+ * The request's wording is never consulted: the model decides which facts matter
+ * for what the user asked, and may finish with a stated reason while some stay open.
+ */
 export function evaluateCompletionGate(task: AgentTask): CompletionGateResult {
   const root = workspaceRoot(task)
-  const goal = task.goal?.trim() || task.title
-  const stage = resolveSketchUpTaskStage(task)
+  const parseAt = lastAttemptIndex(task, PARSE_TOOLS, PARSE_SCRIPT_RE)
+  const buildAt = lastAttemptIndex(task, BUILD_TOOLS)
 
-  if (stage === 'parse') {
-    const gaps = parseStageGaps(task, root)
-    return { ok: gaps.length === 0, gaps, awaitingConfirm: gaps.length === 0 }
+  let gaps: string[]
+  if (buildAt >= 0 && buildAt > parseAt) {
+    gaps = modelStageGaps(task, root)
+  } else if (parseAt >= 0) {
+    gaps = parseStageGaps(task, root)
+    const walls = designWallCount(root)
+    gaps.push(
+      walls === 0
+        ? '解析后还没有可落模的 design_model'
+        : gaps.length === 0
+          ? `识别已通过：design_model 有 ${walls} 面墙，还没有写入 SketchUp（toolman_floorplan_model_pipeline）`
+          : `design_model 有 ${walls} 面墙，还没有写入 SketchUp（toolman_floorplan_model_pipeline）`,
+    )
+  } else {
+    gaps = workspaceFacts(root)
   }
-
-  if (looksLikeParsedFurniturePlacementGoal(goal) || looksLikeWallContourFloorGoal(goal) || stage === 'edit') {
-    const evidence = validateTaskPassEvidence(task)
-    return { ok: evidence.ok, gaps: evidence.ok ? [] : [evidence.reason], awaitingConfirm: false }
-  }
-
-  if (stage === 'model' || looksLikeSketchUpFloorplanParseGoal(goal)) {
-    const gaps = modelStageGaps(task, root)
-    if (looksLikeSketchUpFloorplanParseOnlyGoal(goal)) {
-      const parseGaps = parseStageGaps(task, root)
-      return { ok: parseGaps.length === 0, gaps: parseGaps, awaitingConfirm: parseGaps.length === 0 }
-    }
-    return { ok: gaps.length === 0, gaps, awaitingConfirm: false }
-  }
-
-  const evidence = validateTaskPassEvidence(task)
-  return { ok: evidence.ok, gaps: evidence.ok ? [] : [evidence.reason], awaitingConfirm: false }
+  return { ok: gaps.length === 0, gaps }
 }

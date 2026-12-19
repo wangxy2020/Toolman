@@ -10,7 +10,7 @@ export function parseNativeConnectionState(
   return parsed.success ? parsed.data : fallback
 }
 
-export function parseNativeConnectionMode(mode: string | undefined): P2pConnectionMode | undefined {
+function parseNativeConnectionMode(mode: string | undefined): P2pConnectionMode | undefined {
   if (!mode) return undefined
   const parsed = P2pConnectionModeSchema.safeParse(mode)
   return parsed.success ? parsed.data : undefined

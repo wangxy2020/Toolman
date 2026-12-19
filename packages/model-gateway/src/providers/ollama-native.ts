@@ -9,7 +9,7 @@ import type { ChatMessage, ChatParams, ProviderConfig, StreamChunk } from '../ty
 import { ProviderError } from '../types.js'
 import { providerFetch, readErrorBody } from '../utils.js'
 
-export function resolveOllamaNativeBaseUrl(config: ProviderConfig): string {
+function resolveOllamaNativeBaseUrl(config: ProviderConfig): string {
   const raw = (config.baseUrl ?? 'http://127.0.0.1:11434').replace(/\/$/, '')
   return raw.replace(/\/v1$/i, '')
 }
@@ -44,7 +44,7 @@ export function extractBase64ImagesFromContent(content: ChatMessage['content']):
   return images
 }
 
-export function chatMessagesContainImages(messages: readonly ChatMessage[]): boolean {
+function chatMessagesContainImages(messages: readonly ChatMessage[]): boolean {
   return messages.some(
     (message) =>
       Array.isArray(message.content) &&
@@ -52,7 +52,7 @@ export function chatMessagesContainImages(messages: readonly ChatMessage[]): boo
   )
 }
 
-export type OllamaNativeMessage = {
+type OllamaNativeMessage = {
   role: 'system' | 'user' | 'assistant'
   content: string
   images?: string[]

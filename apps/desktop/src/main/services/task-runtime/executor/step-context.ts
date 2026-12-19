@@ -106,7 +106,7 @@ function needsSelectionEntityIds(args: Record<string, unknown>): boolean {
 }
 
 /** True when wall_id is missing, a macro placeholder, or an LLM stub like 「待定墙ID」. */
-export function needsWallIdInjection(wallId: unknown): boolean {
+function needsWallIdInjection(wallId: unknown): boolean {
   if (wallId == null) return true
   const text = String(wallId).trim()
   if (!text) return true
@@ -139,7 +139,7 @@ function previousQueryHasEntityList(text: string): boolean {
 }
 
 /** Pull entity IDs from resolve_entities / query_entities JSON. */
-export function extractEntityIdsFromResolveOutput(
+function extractEntityIdsFromResolveOutput(
   text: string,
   options?: { skipOpeningWallPieces?: boolean },
 ): string[] {
@@ -219,7 +219,7 @@ export function injectStepContextIntoToolArgs(
   }
 
   const selectionTools =
-    /^(move_entity|rotate_entity|scale_entity|apply_material|copy_entity|delete_entity|rename_entity|set_layer|create_group|push_pull)$/
+    /^(move_entity|rotate_entity|scale_entity|apply_material|copy_entity|delete_entity|rename_entity|set_layer|create_group|move_into_group|explode_group|push_pull)$/
 
   if (selectionTools.test(base) && needsSelectionEntityIds(args)) {
     const ids = args.entity_ids

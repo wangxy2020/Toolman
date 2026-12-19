@@ -16,7 +16,7 @@ export function formatCommunityDate(timestamp: number, language: AppLanguage = '
   })
 }
 
-export interface McpManifestPreview {
+interface McpManifestPreview {
   mcpId: string | null
   transport: string | null
   command: string | null
@@ -49,7 +49,7 @@ export function parseMcpManifestPreview(
   }
 }
 
-export interface SkillManifestPreview {
+interface SkillManifestPreview {
   skillId: string | null
   name: string | null
   description: string | null
@@ -75,7 +75,7 @@ export function parseSkillManifestPreview(
   }
 }
 
-export interface WorkflowManifestPreview {
+interface WorkflowManifestPreview {
   workflowId: string | null
   engine: string | null
   graphPath: string | null

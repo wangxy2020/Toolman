@@ -1,12 +1,12 @@
 /** 工作 4/5 步骤 1 穿透表：Markdown 聊天区与卡片共用列宽约定 */
 
-export const EPC_DISCOVERY_TABLE_CLASS = 'epc-discovery-table'
+const EPC_DISCOVERY_TABLE_CLASS = 'epc-discovery-table'
 
 /** 列宽比例（table-layout: fixed + width:100% 时随容器伸缩） */
-export const EPC_DISCOVERY_FILE_NAME_COLUMN_PERCENT = 34
-export const EPC_DISCOVERY_QUEUE_COLUMN_PERCENT = 12
+const EPC_DISCOVERY_FILE_NAME_COLUMN_PERCENT = 34
+const EPC_DISCOVERY_QUEUE_COLUMN_PERCENT = 12
 
-export interface EpcDiscoveryTableRow {
+interface EpcDiscoveryTableRow {
   fileName: string
   queueLabel: string
   description: string

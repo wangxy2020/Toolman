@@ -100,4 +100,3 @@ export function findDocxMcpToolName(
   return findMcpToolName(tools, shortName)
 }
 
-export { DOCX_MCP_BATCH_TOOL_NAME }

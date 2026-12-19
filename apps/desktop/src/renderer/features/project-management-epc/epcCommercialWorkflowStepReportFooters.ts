@@ -122,7 +122,7 @@ export const getStep5FooterParts = (report: IpcAlignmentReport, workflowError?: 
 const isAlignedMasterPath = (path: string): boolean => /_aligned(?:_\d+)?\.xlsx$/i.test(path)
 
 /** 步骤 5 仅列出本次写出的 *_aligned.xlsx（可点击打开），不含合同母表原文件路径 */
-export const getStep5OutputPaths = (report: IpcAlignmentReport): string[] => {
+const getStep5OutputPaths = (report: IpcAlignmentReport): string[] => {
   const collected: string[] = []
   for (const path of report.outputMasterPaths ?? []) {
     const trimmed = path?.trim()

@@ -1,0 +1,14 @@
+[
+  { "name": "PLY", "source": "~/su test/PLY.dwg" },
+  {
+    "name": "PLY-focus-bottom-right",
+    "source": "~/su test/PLY.dwg",
+    "env": { "PLAN_FOCUS": "1140910.712,-4663403.047,1157945.712,-4651848.184" }
+  },
+  {
+    "name": "PLY-crop-bottom-right",
+    "source": "~/su test/PLY.dwg",
+    "env": { "PLAN_REGION": "1140910.712,-4663403.047,1157945.712,-4651848.184" }
+  },
+  { "name": "JJ2-2", "source": "~/JJ2-2_floor plan_copy.dwg" }
+]

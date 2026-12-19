@@ -22,10 +22,8 @@ import { useProjectGanttMenuBar } from './useProjectGanttMenuBar'
 import type { ProjectGanttMenuBarProps } from './ProjectGanttMenuBarTypes'
 
 export type {
-  GanttLeafTaskType,
   GanttMenuAction,
   GanttVersionSwitchEntry,
-  ProjectGanttMenuBarProps,
 } from './ProjectGanttMenuBarTypes'
 
 type Props = ProjectGanttMenuBarProps

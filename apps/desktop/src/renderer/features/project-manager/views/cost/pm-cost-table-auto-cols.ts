@@ -23,21 +23,21 @@ export const COST_TABLE_AUTO_COLUMNS = [
   'totalPrice',
 ] as const
 
-export const COST_TABLE_WRAP_COLUMNS = ['name', 'featureDescription'] as const
+const COST_TABLE_WRAP_COLUMNS = ['name', 'featureDescription'] as const
 
 export const COST_TABLE_FEATURE_COL_WIDTH_PX = 160
-export const COST_TABLE_WRAP_LINE_HEIGHT_PX = 18
-export const COST_TABLE_WRAP_PAD_Y = 8
+const COST_TABLE_WRAP_LINE_HEIGHT_PX = 18
+const COST_TABLE_WRAP_PAD_Y = 8
 const COST_TABLE_WRAP_CELL_PAD_Y = 8
 /** Shared cap for 工作名称 and 特征描述. */
 export const COST_TABLE_WRAP_COL_MAX_PX = 280
-export type CostTableWrapLayout = 'split' | 'nameOnly'
+type CostTableWrapLayout = 'split' | 'nameOnly'
 
 export type CostTableAutoColumn = (typeof COST_TABLE_AUTO_COLUMNS)[number]
 
 export type CostTableAutoColWidths = Partial<Record<CostTableAutoColumn, number>>
 
-export type CostTableAutoColLabels = Partial<Record<CostTableAutoColumn, string>>
+type CostTableAutoColLabels = Partial<Record<CostTableAutoColumn, string>>
 
 const BODY_FONT = '13px ui-sans-serif, system-ui, -apple-system, "PingFang SC", sans-serif'
 const HEADER_FONT = '600 11px ui-sans-serif, system-ui, -apple-system, "PingFang SC", sans-serif'
@@ -98,7 +98,7 @@ const FIXED_BASELINE_WIDTH = 72
 
 let measureCanvas: HTMLCanvasElement | null = null
 
-export function estimateCostTableTextWidth(text: string): number {
+function estimateCostTableTextWidth(text: string): number {
   let width = 0
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0
@@ -111,7 +111,7 @@ export function estimateCostTableTextWidth(text: string): number {
   return width
 }
 
-export function measureCostTableTextWidth(text: string, font: string): number {
+function measureCostTableTextWidth(text: string, font: string): number {
   if (typeof document === 'undefined') return estimateCostTableTextWidth(text)
   try {
     measureCanvas ??= document.createElement('canvas')

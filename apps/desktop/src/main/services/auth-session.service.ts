@@ -98,7 +98,7 @@ function resolveBindingCommunityRole(raw?: string | null) {
   return parsed.success ? parsed.data : undefined
 }
 
-export function mapBindingRow(row: AuthBindingRow): AuthBindingSummary {
+function mapBindingRow(row: AuthBindingRow): AuthBindingSummary {
   const metadata = parseBindingMetadata(row.metadataJson)
   return {
     provider: row.provider,

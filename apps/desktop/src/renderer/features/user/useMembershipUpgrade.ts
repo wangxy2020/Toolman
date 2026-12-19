@@ -10,8 +10,6 @@ import {
 import { useAuthSession } from './AuthSessionProvider'
 import { formatSkuLabel } from './user-account-utils'
 
-export { formatMembershipPrice } from '../../i18n/billing-labels'
-
 export function useMembershipUpgrade(active: boolean) {
   const { t } = useI18n()
   const { session, refresh } = useAuthSession()

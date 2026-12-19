@@ -4,7 +4,7 @@ import { assistants, providers, workspaces, identities } from '@toolman/db'
 import { DEFAULT_LOCAL_MODEL } from '@toolman/db'
 
 export const DEFAULT_WORKSPACE_ID = '00000000-0000-0000-0000-000000000002'
-export const DEFAULT_ASSISTANT_ID = '00000000-0000-0000-0000-000000000003'
+const DEFAULT_ASSISTANT_ID = '00000000-0000-0000-0000-000000000003'
 export const DEFAULT_PROVIDER_ID = '00000000-0000-0000-0000-000000000004'
 
 export function ensureDevIdentityRow(

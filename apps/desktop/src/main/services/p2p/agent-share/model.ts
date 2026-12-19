@@ -1,7 +1,7 @@
 import { AgentPackageSchema } from '@toolman/shared'
 import { readAgentShareMetadata } from './metadata'
 
-export const DEFAULT_GROUP_AGENT_MODEL_ID = 'openai/gpt-4o-mini'
+const DEFAULT_GROUP_AGENT_MODEL_ID = 'openai/gpt-4o-mini'
 
 export function normalizeAssistantModelId(modelId: string | null | undefined): string {
   const trimmed = modelId?.trim()

@@ -246,15 +246,9 @@ export const TranslationDocumentPageRow = memo(function TranslationDocumentPageR
             parseArmed={parseArmed}
             translationArmed={translationArmed}
             heavyContent={showHeavyContent}
-            // One-shot fit on the focused settled page only. Neighbors keep
-            // clip + savedFit so scrolling does not rewrite every row's type.
-            fitToPage={
-              isPdf && attachBody && scrollSettled && page.pageNumber === currentPage
-            }
             clipToPage={isPdf && attachBody}
             savedFit={body?.fit ?? null}
             onFitPersist={onFitPersist}
-            deferFit={!scrollSettled || page.pageNumber !== currentPage}
             onRetryTranslate={onRetryTranslate}
             documentId={documentId}
           />

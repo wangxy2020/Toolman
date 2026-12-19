@@ -111,11 +111,6 @@ export function createMobileAgent(
   }
 }
 
-export function buildAgentName(existing: MobileAgent[], agentScope: AgentChatScope): string {
-  const count = existing.filter((agent) => agent.agentScope === agentScope).length
-  return count === 0 ? '默认智能体' : `智能体 ${count + 1}`
-}
-
 export function classroomStatusFromSync(
   agentScope: AgentChatScope,
   syncStatus: SyncStatus,

@@ -161,6 +161,23 @@ module SuBridge
       value == true || value.to_s == "true" || value.to_s == "1"
     end
 
+    # Floor and ceiling recipes own these groups. Wall cleanup must not erase them.
+    def self.recipe_surface?(entity)
+      return false unless valid_entity?(entity)
+
+      floor_id = toolman_attr(entity, "toolman_floor_id").to_s
+      ceiling_id = toolman_attr(entity, "toolman_ceiling_id").to_s
+      return true if !floor_id.empty? || !ceiling_id.empty?
+
+      layer_name = entity.respond_to?(:layer) && entity.layer ? entity.layer.name.to_s : ""
+      return true if layer_name == "Floors" || layer_name == "Ceilings"
+
+      name = entity.respond_to?(:name) ? entity.name.to_s : ""
+      name.start_with?("地面_") || name.start_with?("吊顶_")
+    rescue
+      false
+    end
+
     def self.model_entities
       model = sketchup.active_model
       return [] unless model
@@ -227,6 +244,7 @@ module SuBridge
         model_entities.each do |entity|
           next unless valid_entity?(entity)
           next unless toolman_generated?(entity)
+          next if recipe_surface?(entity)
 
           entity_generation = toolman_attr(entity, "toolman_generation_id").to_s
           if generation_id

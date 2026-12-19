@@ -45,7 +45,7 @@ export function buildDefaultCostSummaryRows(
 }
 
 /** True when a row still looks like the old auto-generated per-currency default. */
-export function isLegacyAutoCostSummaryRow(
+function isLegacyAutoCostSummaryRow(
   row: CostSummaryRow,
   _summaryLabel: string,
   summaryLabelWithCurrency: (currency: string) => string,

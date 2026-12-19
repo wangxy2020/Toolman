@@ -108,7 +108,7 @@ export async function logoutAuth(input: AuthLogoutInput = {}): Promise<AuthLogou
   )
 }
 
-export class AuthReauthRequiredError extends Error {
+class AuthReauthRequiredError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'AuthReauthRequiredError'

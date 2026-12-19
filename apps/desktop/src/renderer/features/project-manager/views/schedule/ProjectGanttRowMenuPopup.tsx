@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import type { Props } from './pm-gantt-task-grid-utils'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export interface ProjectGanttRowMenuPopupProps {
+interface ProjectGanttRowMenuPopupProps {
   gridProps: Props
   state: GanttTaskGridState
 }

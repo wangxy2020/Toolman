@@ -63,7 +63,7 @@ export function signCommunityYjsWireMessage(input: {
   }
 }
 
-export type CommunityYjsVerifyResult =
+type CommunityYjsVerifyResult =
   | { ok: true; message: CommunityYjsSignedWireMessage }
   | { ok: false; reason: string }
 

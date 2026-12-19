@@ -12,7 +12,7 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const HEX_ID_RE = /^[0-9a-f-]{16,}$/i
 
-export type ClassroomKbDisplayItem = {
+type ClassroomKbDisplayItem = {
   id: string
   name: string
   kind: string
@@ -20,11 +20,11 @@ export type ClassroomKbDisplayItem = {
   documentTitles?: string[]
 }
 
-export function classroomKbKindLabel(kind: string): string {
+function classroomKbKindLabel(kind: string): string {
   return KNOWLEDGE_KIND_LABELS[kind] ?? kind
 }
 
-export function looksLikeOpaqueKbId(value: string): boolean {
+function looksLikeOpaqueKbId(value: string): boolean {
   const trimmed = value.trim()
   return UUID_RE.test(trimmed) || HEX_ID_RE.test(trimmed)
 }
@@ -40,7 +40,7 @@ export function classroomKbDisplayName(item: Pick<ClassroomKbDisplayItem, 'name'
   return name
 }
 
-export function readableClassroomDocumentTitles(titles: string[] | undefined): string[] {
+function readableClassroomDocumentTitles(titles: string[] | undefined): string[] {
   const seen = new Set<string>()
   const out: string[] = []
   for (const raw of titles ?? []) {

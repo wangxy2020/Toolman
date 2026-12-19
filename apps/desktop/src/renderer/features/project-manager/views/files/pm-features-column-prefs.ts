@@ -24,7 +24,7 @@ export type FeaturesToggleColumn = (typeof FEATURES_TOGGLE_COLUMNS)[number]
 
 export type FeaturesColumnVisibility = Record<FeaturesToggleColumn, boolean>
 
-export const DEFAULT_FEATURES_COLUMN_VISIBILITY: FeaturesColumnVisibility = {
+const DEFAULT_FEATURES_COLUMN_VISIBILITY: FeaturesColumnVisibility = {
   type: true,
   name: true,
   unit: true,
@@ -45,13 +45,13 @@ export const DEFAULT_FEATURES_COLUMN_VISIBILITY: FeaturesColumnVisibility = {
 }
 
 /** Columns only shown on the 采购 page. */
-export const FEATURES_PROCUREMENT_COLUMNS = [
+const FEATURES_PROCUREMENT_COLUMNS = [
   'purchaseCycle',
   'transportCycle',
 ] as const satisfies readonly FeaturesToggleColumn[]
 
 /** Columns only shown on 资源统计 (计价单位 also appears on 采购). */
-export const FEATURES_RESOURCE_STAT_COLUMNS = [
+const FEATURES_RESOURCE_STAT_COLUMNS = [
   'meteringMethod',
   'pricingQuantity',
   'unitPrice',
@@ -59,7 +59,7 @@ export const FEATURES_RESOURCE_STAT_COLUMNS = [
 ] as const satisfies readonly FeaturesToggleColumn[]
 
 /** Default columns for 节点 (Gantt milestones). */
-export const FEATURES_NODE_DEFAULT_COLUMNS = [
+const FEATURES_NODE_DEFAULT_COLUMNS = [
   'name',
   'duration',
   'finish',
@@ -67,7 +67,7 @@ export const FEATURES_NODE_DEFAULT_COLUMNS = [
 ] as const satisfies readonly FeaturesToggleColumn[]
 
 /** Columns that only apply to 节点 (or are node-oriented). */
-export const FEATURES_NODE_COLUMNS = [
+const FEATURES_NODE_COLUMNS = [
   'duration',
   'plannedPercent',
 ] as const satisfies readonly FeaturesToggleColumn[]

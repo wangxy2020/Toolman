@@ -7,9 +7,9 @@ import {
 import { appendTaskEventLog } from './task-event-log'
 import { broadcastTaskEvent } from './task-stream-broadcast'
 
-export type TaskEventListener = (event: TaskEvent) => void
+type TaskEventListener = (event: TaskEvent) => void
 
-export interface TaskEventSubscriptionFilter {
+interface TaskEventSubscriptionFilter {
   taskId?: string
   types?: TaskEventType[]
 }

@@ -168,7 +168,7 @@ export function assertZipSource(sourcePath: string, label: string): void {
   }
 }
 
-export interface CommunityPackageImportRunOptions {
+interface CommunityPackageImportRunOptions {
   sourcePath: string
   title?: string
   resourceLabel: string

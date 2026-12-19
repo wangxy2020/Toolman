@@ -5,7 +5,7 @@ import { ProjectCostTableColGroup } from './ProjectCostTableColGroup'
 import { ProjectCostTableBodyRows } from './ProjectCostTableBodyRows'
 import type { ProjectCostTablePanelState } from './useProjectCostTablePanel'
 
-export interface ProjectCostTableBodyProps {
+interface ProjectCostTableBodyProps {
   state: ProjectCostTablePanelState
 }
 

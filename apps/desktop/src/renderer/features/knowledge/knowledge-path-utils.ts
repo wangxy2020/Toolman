@@ -1,4 +1,4 @@
-export function sanitizeKnowledgeBaseFolderName(name: string): string {
+function sanitizeKnowledgeBaseFolderName(name: string): string {
   const trimmed = name.trim()
   if (!trimmed) return ''
 

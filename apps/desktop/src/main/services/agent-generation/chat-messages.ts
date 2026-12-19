@@ -36,7 +36,7 @@ export function assertAttachmentContentResolved(
   }
 }
 
-export function buildUserChatMessage(
+function buildUserChatMessage(
   userContentBlocks: ContentBlock[],
   options?: { includeImages?: boolean },
 ): ChatMessage | null {

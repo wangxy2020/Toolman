@@ -14,7 +14,7 @@ export function getEntitlementContext(): EntitlementContext {
   }
 }
 
-export function resolveGroupMaxMembersForCurrentUser(): number {
+function resolveGroupMaxMembersForCurrentUser(): number {
   return resolveGroupMaxMembers(getEntitlementContext())
 }
 

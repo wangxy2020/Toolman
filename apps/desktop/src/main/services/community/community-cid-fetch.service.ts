@@ -145,7 +145,7 @@ export function handleCidWireMessage(topic: string, raw: Buffer): void {
   }
 }
 
-export async function requestManifestFromNetwork(input: {
+async function requestManifestFromNetwork(input: {
   resourceId?: string
   rootCid?: string
   timeoutMs?: number

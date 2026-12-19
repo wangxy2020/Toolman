@@ -12,7 +12,7 @@ import {
 } from 'react-native'
 import { communityPublishModalStyles as styles } from './communityPublishModalStyles'
 
-export type CommunityFormModalProps = {
+type CommunityFormModalProps = {
   visible: boolean
   title: string
   confirmLabel: string

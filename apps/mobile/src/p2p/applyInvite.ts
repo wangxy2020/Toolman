@@ -9,7 +9,7 @@ export type InviteSelf = {
   displayName: string
 }
 
-export type ApplyInviteResult = {
+type ApplyInviteResult = {
   groups: GroupWorkspace[]
   membersByGroup: Record<string, GroupMember[]>
   invitesByGroup: Record<string, GroupInvite>

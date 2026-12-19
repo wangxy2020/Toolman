@@ -1,12 +1,12 @@
 import { useWindowDimensions } from 'react-native'
 
 /** Shortest edge ≥ 600 ≈ iPad / large tablets (portrait or landscape). */
-export const TABLET_SHORTEST_EDGE = 600
+const TABLET_SHORTEST_EDGE = 600
 
 /** Match desktop `--tm-sidebar-width` (module sidebar and settings nav). */
-export const SIDEBAR_WIDTH = 200
+const SIDEBAR_WIDTH = 200
 
-export type SidebarLayout = {
+type SidebarLayout = {
   isTablet: boolean
   /** Agent / notes / settings left column width. */
   sidebarWidth: number
@@ -18,7 +18,7 @@ export type SidebarLayout = {
   swipeActionWidth: number
 }
 
-export function getSidebarLayout(width: number, height: number): SidebarLayout {
+function getSidebarLayout(width: number, height: number): SidebarLayout {
   const shortest = Math.min(width, height)
   const isTablet = shortest >= TABLET_SHORTEST_EDGE
   return {

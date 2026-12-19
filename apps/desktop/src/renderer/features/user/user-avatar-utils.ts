@@ -1,4 +1,4 @@
-export const DEFAULT_NAV_AVATAR_LABEL = 'T'
+const DEFAULT_NAV_AVATAR_LABEL = 'T'
 
 export function getDisplayInitial(displayName: string): string {
   const trimmed = displayName.trim()

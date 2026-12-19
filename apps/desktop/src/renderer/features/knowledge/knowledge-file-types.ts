@@ -19,7 +19,7 @@ const EXTENSION_LABELS: Record<string, string> = {
   htm: 'HTML',
 }
 
-export function getKnowledgeFileExtension(path: string): string {
+function getKnowledgeFileExtension(path: string): string {
   const name = path.split(/[/\\]/).pop() ?? ''
   const dot = name.lastIndexOf('.')
   if (dot < 0) return ''

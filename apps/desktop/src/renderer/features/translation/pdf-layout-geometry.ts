@@ -24,10 +24,10 @@ import { looksLikeTranslationSectionHeading } from './translation-paragraphs'
 export type { PdfLayoutBlock }
 export { isCenteredBlock }
 
-export type GeometryLayoutRegion = 'header' | 'body' | 'footer'
+type GeometryLayoutRegion = 'header' | 'body' | 'footer'
 
 /** Mirror display roles for letter + section hierarchy. */
-export type GeometryDisplayRole =
+type GeometryDisplayRole =
   | 'body'
   | 'heading'
   | 'letter-re'
@@ -36,7 +36,7 @@ export type GeometryDisplayRole =
   | 'meta-row'
   | 'signature'
 
-export type PreparedGeometryLayoutBlock = PdfLayoutBlock & {
+type PreparedGeometryLayoutBlock = PdfLayoutBlock & {
   region: GeometryLayoutRegion
   role: GeometryDisplayRole
   /** Paired Date (or right meta) when role is meta-row. */
@@ -45,7 +45,7 @@ export type PreparedGeometryLayoutBlock = PdfLayoutBlock & {
   lineGapPt?: number | null
 }
 
-export type LayoutBlockCssStyle = {
+type LayoutBlockCssStyle = {
   left: string
   top: string
   width?: string
@@ -155,7 +155,7 @@ function textMatchesRegion(text: string, regionLines: Set<string>, regionBlob: s
   return false
 }
 
-export function layoutBlockInHeaderBand(
+function layoutBlockInHeaderBand(
   block: Pick<PdfLayoutBlock, 'y' | 'height' | 'pageHeight'>,
   ratio = OCR_PAGE_HEADER_BAND_RATIO,
 ): boolean {
@@ -250,7 +250,7 @@ function layoutBlocksNearlyDuplicate(earlier: string, later: string): boolean {
 }
 
 /** Pair same-baseline Ref (left) + Date (right) into one meta-row block. */
-export function pairLetterMetaRowBlocks(blocks: PdfLayoutBlock[]): PdfLayoutBlock[] {
+function pairLetterMetaRowBlocks(blocks: PdfLayoutBlock[]): PdfLayoutBlock[] {
   if (blocks.length < 2) return blocks
   const used = new Set<number>()
   const out: PdfLayoutBlock[] = []
@@ -300,7 +300,7 @@ export function pairLetterMetaRowBlocks(blocks: PdfLayoutBlock[]): PdfLayoutBloc
  * Nudge later blocks down when absolute bands would paint on top of each other.
  * Uses page line-gap rhythm when available so Mirror spacing stays even.
  */
-export function separateVerticallyOverlappingBlocks(
+function separateVerticallyOverlappingBlocks(
   blocks: PdfLayoutBlock[],
   minGapPt = 1.5,
 ): PdfLayoutBlock[] {

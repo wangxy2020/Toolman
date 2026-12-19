@@ -8,7 +8,7 @@ import {
   type CostTableWindowRange,
 } from './pm-cost-table-window'
 
-export function shouldWindowCostTable(rowCount: number, enabled: boolean): boolean {
+function shouldWindowCostTable(rowCount: number, enabled: boolean): boolean {
   return enabled && rowCount >= COST_TABLE_WINDOW_THRESHOLD
 }
 

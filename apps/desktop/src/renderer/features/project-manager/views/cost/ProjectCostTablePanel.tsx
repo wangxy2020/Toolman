@@ -12,8 +12,6 @@ import {
   type ProjectCostTablePanelProps,
 } from './useProjectCostTablePanel'
 
-export type { ProjectCostTablePanelState } from './useProjectCostTablePanel'
-
 type Props = ProjectCostTablePanelProps
 
 /**

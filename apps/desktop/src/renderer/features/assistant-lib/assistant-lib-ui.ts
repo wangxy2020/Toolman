@@ -37,11 +37,11 @@ export function closeAssistantLibSettings(): void {
   setState({ settingsOpen: false })
 }
 
-export function getAssistantLibUiState(): AssistantLibUiState {
+function getAssistantLibUiState(): AssistantLibUiState {
   return state
 }
 
-export function subscribeAssistantLibUi(listener: () => void): () => void {
+function subscribeAssistantLibUi(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }

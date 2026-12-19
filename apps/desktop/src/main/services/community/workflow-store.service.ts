@@ -27,7 +27,7 @@ export const StoredWorkflowSchema = z.object({
 
 export type StoredWorkflow = z.infer<typeof StoredWorkflowSchema>
 
-export const WorkflowUpsertInputSchema = z.object({
+const WorkflowUpsertInputSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(128),
   description: z.string().max(512).optional(),

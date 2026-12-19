@@ -29,7 +29,7 @@ export class P2pMemberVipRequiredError extends Error {
   }
 }
 
-export interface P2pMemberCertSnapshot {
+interface P2pMemberCertSnapshot {
   subscriptionSku?: ProductSku | null
   entitlements?: string[]
   recordedAt?: number
@@ -63,7 +63,7 @@ export function buildMemberCertSnapshot(context: EntitlementContext = getEntitle
   } satisfies P2pMemberCertSnapshot)
 }
 
-export function getMemberEntitlementContext(member: P2pWorkspaceMemberRow): EntitlementContext {
+function getMemberEntitlementContext(member: P2pWorkspaceMemberRow): EntitlementContext {
   const identityRow = getDatabase()
     .select({ subscriptionSku: identities.subscriptionSku, entitlementsJson: identities.entitlementsJson })
     .from(identities)
@@ -93,7 +93,7 @@ export function getMemberEntitlementContext(member: P2pWorkspaceMemberRow): Enti
   return { subscriptionSku: 'community', entitlements: [] }
 }
 
-export function isMemberPro(member: P2pWorkspaceMemberRow): boolean {
+function isMemberPro(member: P2pWorkspaceMemberRow): boolean {
   return isProSubscription(getMemberEntitlementContext(member))
 }
 

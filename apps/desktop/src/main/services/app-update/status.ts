@@ -9,9 +9,9 @@ import {
 import { getAppUpdateConfig } from '../app-update.config'
 import { readLocalUpdateManifest } from '../local-operations.service'
 
-export const UPDATE_PREFS_PATH = () => join(app.getPath('userData'), 'updates', 'preferences.json')
+const UPDATE_PREFS_PATH = () => join(app.getPath('userData'), 'updates', 'preferences.json')
 
-export interface UpdatePreferences {
+interface UpdatePreferences {
   autoUpdate: boolean
 }
 

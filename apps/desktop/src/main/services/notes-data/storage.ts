@@ -26,7 +26,7 @@ function legacyNotesPath(): string {
   return join(app.getPath('userData'), LEGACY_NOTES_FILE)
 }
 
-export function notesDataPathForSlug(slug: string): string {
+function notesDataPathForSlug(slug: string): string {
   return join(app.getPath('userData'), 'notes-by-account', `${slug}.json`)
 }
 

@@ -164,6 +164,29 @@ RSpec.describe SuBridge::EntityManager do
     end
   end
 
+  describe ".cleanup_toolman_walls" do
+    it "keeps recipe floors and ceilings while removing generated walls" do
+      floors_layer = EntityManagerSpecLayer.new("Floors")
+      wall = EntityManagerSpecEntity.new(entity_id: 301, layer: walls_layer)
+      floor = EntityManagerSpecEntity.new(entity_id: 302, layer: floors_layer)
+      wall.define_singleton_method(:get_attribute) { |_dict, key| key == "toolman_generated" ? true : nil }
+      floor.define_singleton_method(:get_attribute) do |_dict, key|
+        return true if key == "toolman_generated"
+        return "space_001" if key == "toolman_floor_id"
+
+        nil
+      end
+      floor.define_singleton_method(:name) { "地面_客厅" }
+      use_fake_model([wall, floor], [walls_layer, floors_layer])
+
+      result = described_class.cleanup_toolman_walls
+
+      expect(result[:deleted_ids]).to eq(["301"])
+      expect(wall).to be_erased
+      expect(floor).not_to be_erased
+    end
+  end
+
   describe ".cleanup_by_tag" do
     it "erases entities whose definition name contains the tag" do
       imported = EntityManagerSpecEntity.new(

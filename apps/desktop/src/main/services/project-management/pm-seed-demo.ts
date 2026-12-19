@@ -22,7 +22,7 @@ import { buildOpsWorkItemSeeds } from './pm-seed-work-items-ops'
  * Soft-delete duplicate mock_seed projects so each demo code exists once.
  * Prefers the progress_management copy (canonical portfolio domain).
  */
-export function pruneDuplicatePmDemoProjects(workspaceId: string): number {
+function pruneDuplicatePmDemoProjects(workspaceId: string): number {
   const projectRepo = new PmProjectRepository(getDatabase())
   const workItemRepo = new PmWorkItemRepository(getDatabase())
   const relationRepo = new PmWorkItemRelationRepository(getDatabase())
@@ -157,7 +157,7 @@ function stripDemoProgressWbsNode(
   workItemRepo.softDelete(wbs.id)
 }
 
-export function ensurePmDemoRelations(
+function ensurePmDemoRelations(
   workspaceId: string,
   projectId: string,
   idByKey: Map<string, string>,

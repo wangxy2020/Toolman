@@ -24,8 +24,6 @@ import { SettingsDocumentsSection } from './SettingsDocumentsSection'
 import { parseMemoryRetentionDays } from './settings-document-patches'
 import { useSettingsPanelContent } from './useSettingsPanelContent'
 
-export { useSettingsPanelContent } from './useSettingsPanelContent'
-
 interface Props {
   section: SettingsSectionId
   workspaceId: string | null

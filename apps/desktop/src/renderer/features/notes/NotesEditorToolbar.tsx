@@ -7,7 +7,6 @@ import type { NotesEditorToolbarProps } from './notes-editor-toolbar-types'
 
 export type {
   NoteToolbarActionKey,
-  NotesEditorToolbarProps,
 } from './notes-editor-toolbar-types'
 
 const ICON_SIZE = 16

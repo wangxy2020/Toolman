@@ -61,7 +61,7 @@ function userRootForSlug(slug: string): string {
   return join(getToolmanDocumentsRootPath(), slug)
 }
 
-export function ensureToolmanFoldersForSlug(slug: string): string {
+function ensureToolmanFoldersForSlug(slug: string): string {
   return ensureToolmanUserDocumentFoldersAt(userRootForSlug(slug))
 }
 

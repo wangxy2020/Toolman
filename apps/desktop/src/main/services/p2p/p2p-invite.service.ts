@@ -46,7 +46,7 @@ async function ensureInviteNetworkingReady(): Promise<void> {
 
 const pendingInviteOffers = new Map<string, { offerSdp: string; expiresAt: number }>()
 
-export function rememberInviteOffer(inviteId: string, offerSdp: string, expiresAt = Date.now() + 3_600_000): void {
+function rememberInviteOffer(inviteId: string, offerSdp: string, expiresAt = Date.now() + 3_600_000): void {
   pendingInviteOffers.set(inviteId, { offerSdp, expiresAt })
 }
 

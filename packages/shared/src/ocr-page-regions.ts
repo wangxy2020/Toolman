@@ -37,7 +37,6 @@ export {
 export {
   collapseConsecutiveDuplicateBlocks,
   collapseRepeatedMultiLineBlocks,
-  dedupeBodyAgainstRegions,
   isLongProsePrefixDuplicate,
 } from './ocr-page-region-dedupe.js'
 export { peelOcrPageRegionHtml, wrapOcrPageRegionsParts } from './ocr-page-region-html.js'

@@ -30,8 +30,6 @@ import {
 
 export {
   SafeWriteProgressCiDataError,
-  type SafeWriteProgressCiDataParams,
-  type SafeWriteProgressCiRowWrite,
 } from './safeWriteProgressCiTypes.js'
 
 const logger = loggerService.withContext('SafeWriteProgressCiData')

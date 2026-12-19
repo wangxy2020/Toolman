@@ -1,13 +1,9 @@
 import {
-  DOCUMENT_PAGE_FIT_PROSE_CAPS,
-  DOCUMENT_PAGE_FIT_TABLE_CAPS,
   splitDocumentPageFitMarkdown,
   stripDocumentPageFitComment,
   type DocumentPageFitRecord,
 } from './document-page-fit'
 import { getCachedPageFit, setCachedPageFit } from './document-page-fit-cache'
-import { seedDocumentPageNaturalFit } from './document-page-fit-shared'
-import { usesDenseTablePageFit } from './translation-display-table'
 import {
   hasVisibleParsePreviewBody,
   htmlPreviewToVisibleText,
@@ -37,27 +33,14 @@ export function toDocumentPageBody(
   const bodyPlain = splitDocumentPageFitMarkdown(rawPlain).body || rawPlain
   if (!hasVisibleParsePreviewBody(bodyPlain, bodyMarkdown)) return null
   const kind = resolveParsePreviewKind(bodyPlain, bodyMarkdown)
-  // Session cache wins — Markdown comments lag behind maximize remesures and
-  // were overwriting the live fit, so flip-back remounts jumped 字号 once.
+  // Session cache wins — the Markdown comment lags behind the live measurement.
   const cachedFit =
     options?.pageNumber != null
       ? getCachedPageFit(options.documentId, options.pageNumber)
       : null
   const fit = cachedFit ?? split.fit ?? null
-  if (options?.documentId && options.pageNumber) {
-    if (!cachedFit && split.fit) {
-      setCachedPageFit(options.documentId, options.pageNumber, split.fit)
-    }
-    if (fit) {
-      const table = usesDenseTablePageFit(bodyPlain, bodyMarkdown)
-      seedDocumentPageNaturalFit({
-        documentId: options.documentId,
-        pageNumber: options.pageNumber,
-        kind: table ? 'table' : 'prose',
-        fontSize: fit.fontSize,
-        caps: table ? DOCUMENT_PAGE_FIT_TABLE_CAPS : DOCUMENT_PAGE_FIT_PROSE_CAPS,
-      })
-    }
+  if (options?.documentId && options.pageNumber && !cachedFit && split.fit) {
+    setCachedPageFit(options.documentId, options.pageNumber, split.fit)
   }
   if (kind === 'html') {
     return { kind, plain: '', markdown: bodyMarkdown, ...(fit ? { fit } : {}) }
@@ -95,7 +78,7 @@ export function snapshotToPageBody(
   return body
 }
 
-export function pageStateToPageBody(
+function pageStateToPageBody(
   page: DocumentPageState,
   documentId?: string | null,
 ): DocumentPageBody | null {

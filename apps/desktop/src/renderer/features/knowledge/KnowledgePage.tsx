@@ -18,8 +18,6 @@ import { useAutoPublishMobileSync } from '../mobile-sync/useAutoPublishMobileSyn
 import { useKnowledgePage } from './useKnowledgePage'
 import type { KnowledgePageProps } from './knowledge-page-types'
 
-export type { KnowledgePageProps } from './knowledge-page-types'
-
 export function KnowledgePage(props: KnowledgePageProps) {
   useAutoPublishMobileSync('knowledge')
   const {

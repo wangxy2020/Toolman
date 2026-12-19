@@ -15,14 +15,14 @@ export interface StepFooterParts {
 }
 
 /** 本次实际参与步骤 2～5 的 IPC（排除步骤 1 穿透跳过项） */
-export const getPipelineIpcFiles = (report: IpcAlignmentReport): IpcFileResult[] =>
+const getPipelineIpcFiles = (report: IpcAlignmentReport): IpcFileResult[] =>
   report.files.filter((f) => !f.skippedReason?.startsWith('[步骤1-穿透识别]'))
 
 export const pipelineAttempted = (report: IpcAlignmentReport): IpcFileResult[] =>
   getPipelineIpcFiles(report).filter((f) => f.status === 'success' || f.status === 'failed')
 
 /** 步骤 1 无待处理 IPC、且本次未进入流水线时，步骤 2～5 视为正常跳过（非失败） */
-export const WORK4_IDLE_STEPS_DETAIL = '本次无待处理 IPC；步骤 2～5 已跳过（无需重复处理）'
+const WORK4_IDLE_STEPS_DETAIL = '本次无待处理 IPC；步骤 2～5 已跳过（无需重复处理）'
 
 export const isWork4NoPendingIdleRun = (report: IpcAlignmentReport): boolean => {
   if (report.failedCount > 0) {

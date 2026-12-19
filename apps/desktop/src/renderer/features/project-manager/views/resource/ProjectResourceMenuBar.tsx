@@ -12,7 +12,6 @@ import { useProjectResourceMenuBar } from './useProjectResourceMenuBar'
 import type { ProjectResourceMenuBarProps } from './ProjectResourceMenuBarTypes'
 
 export type {
-  ProjectResourceMenuBarProps,
   ResourceMenuAction,
   ResourceVersionSwitchEntry,
   ResourceViewFilter,

@@ -44,7 +44,7 @@ export function translationLanguageLabel(language: TranslationLanguage): string 
   return language === 'zh' ? '中文' : 'English'
 }
 
-export type ComposerTranslateSnapshot = {
+type ComposerTranslateSnapshot = {
   original: string
   translated: string
 }

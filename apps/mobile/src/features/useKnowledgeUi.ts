@@ -2,7 +2,6 @@ import { useContext } from 'react'
 import { KnowledgeUiContext } from './useKnowledgeUi-context'
 import type { KnowledgeUiState } from './useKnowledgeUi-types'
 
-export type { KnowledgeUiState } from './useKnowledgeUi-types'
 export { KnowledgeUiProvider } from './useKnowledgeUi-provider'
 
 export function useKnowledgeUi(): KnowledgeUiState {

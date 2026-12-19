@@ -3,7 +3,7 @@ import type { PmWorkItem, PmWorkItemRelation } from '@toolman/shared'
 import { pmApi } from '../../pm-api'
 import { pmScheduleApi } from './pm-schedule-api'
 
-export type GanttHistorySnapshot = {
+type GanttHistorySnapshot = {
   items: PmWorkItem[]
   relations: PmWorkItemRelation[]
 }

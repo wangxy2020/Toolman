@@ -16,7 +16,7 @@ function getMemberRepo(): P2pMemberRepository {
   return new P2pMemberRepository(getDatabase())
 }
 
-export function markWorkspaceMembersLeft(workspaceId: string): void {
+function markWorkspaceMembersLeft(workspaceId: string): void {
   const memberRepo = getMemberRepo()
   for (const member of memberRepo.listByWorkspace(workspaceId)) {
     if (member.status === 'active' || member.status === 'invited') {
@@ -25,7 +25,7 @@ export function markWorkspaceMembersLeft(workspaceId: string): void {
   }
 }
 
-export function applyWorkspaceDissolvedState(
+function applyWorkspaceDissolvedState(
   workspaceId: string,
   options?: { deferMemberLeft?: boolean },
 ): boolean {

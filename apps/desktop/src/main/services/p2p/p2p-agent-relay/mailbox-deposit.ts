@@ -49,7 +49,7 @@ export function clearRelayMailboxPeer(requestId: string): void {
 }
 
 /** Token-by-token deltas flood the mailbox; replace snapshots are the mailbox stream. */
-export function shouldSkipMailboxRelayDelta(relay: AgentRelayMessage): boolean {
+function shouldSkipMailboxRelayDelta(relay: AgentRelayMessage): boolean {
   if (relay.type !== 'stream' || relay.event.type !== 'message.delta') return false
   const delta = relay.event.delta
   if (delta.type !== 'text' && delta.type !== 'thinking') return true

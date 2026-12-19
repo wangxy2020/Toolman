@@ -13,7 +13,7 @@ import { getMemoryEntryRepository } from '../db/repos'
 import { getWorkspaceKnowledgeDir } from './knowledge.service'
 import { resolveWorkspaceEmbedConfig } from './knowledge-embed.service'
 
-export interface MemorySearchHit {
+interface MemorySearchHit {
   id: string
   content: string
   score: number

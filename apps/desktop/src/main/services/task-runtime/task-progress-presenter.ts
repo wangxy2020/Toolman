@@ -1,21 +1,12 @@
 import type {
   AgentTask,
   TaskEvent,
-  TaskProgressEvent,
-  TaskProgressPayload,
-  TaskProgressPhase,
   TaskProgressStep,
-} from '@toolman/shared'
-import {
-  formatTaskProgressPhaseLabel,
-  taskStatusToProgressPhase,
 } from '@toolman/shared'
 
 import { displayTaskToolSteps } from '@toolman/shared'
 
 import { localizeTaskFailureReason } from './chat-task-send-helpers'
-
-const MAX_EVENTS = 40
 
 export function formatTaskEventThinkingLine(event: TaskEvent): string | null {
   switch (event.type) {
@@ -76,46 +67,3 @@ export function stepsFromTaskHistory(task: AgentTask): TaskProgressStep[] {
   }))
 }
 
-export function buildTaskProgressPayload(options: {
-  task?: AgentTask | null
-  phase?: TaskProgressPhase
-  events: TaskProgressEvent[]
-  summaryLine?: string
-  currentStepTitle?: string
-}): TaskProgressPayload {
-  const task = options.task
-  const phase =
-    options.phase ??
-    (task ? taskStatusToProgressPhase(task.status) : 'executing')
-  const steps = task ? stepsFromTaskHistory(task) : []
-  const running = steps.find((step) => step.status === 'running')
-  const summaryLine =
-    options.summaryLine ??
-    (options.currentStepTitle
-      ? `${formatTaskProgressPhaseLabel(phase)} · ${options.currentStepTitle}`
-      : running
-        ? `${formatTaskProgressPhaseLabel(phase)} · ${running.title}`
-        : `⏳ ${formatTaskProgressPhaseLabel(phase)}`)
-
-  return {
-    phase,
-    summaryLine,
-    currentStepTitle: options.currentStepTitle ?? running?.title,
-    steps,
-    events: options.events.slice(-MAX_EVENTS),
-    taskStatus: task?.status,
-  }
-}
-
-export function eventLineToProgressEvent(
-  event: TaskEvent,
-  sequence: number,
-): TaskProgressEvent | null {
-  const text = formatTaskEventThinkingLine(event)
-  if (!text) return null
-  return {
-    id: `evt-${sequence}`,
-    text,
-    at: Date.now(),
-  }
-}

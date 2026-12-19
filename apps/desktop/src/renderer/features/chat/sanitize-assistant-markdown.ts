@@ -7,7 +7,7 @@ export function buildLocalDocxMarkdownLink(path: string): string {
   return `[${name}](${LOCAL_FILE_LINK_SCHEME}${encodeURIComponent(path)})`
 }
 
-export function buildLocalOfficeFileMarkdownLink(path: string): string {
+function buildLocalOfficeFileMarkdownLink(path: string): string {
   return buildLocalDocxMarkdownLink(path)
 }
 
@@ -71,7 +71,7 @@ export function linkifyLocalDocxPaths(text: string): string {
   return linkifyLocalOfficePaths(text)
 }
 
-export function linkifyLocalOfficePaths(text: string): string {
+function linkifyLocalOfficePaths(text: string): string {
   let linked = linkifyPathsWithPattern(text, UNIX_OFFICE_PATH_RE)
   linked = linkifyPathsWithPattern(linked, WIN_OFFICE_PATH_RE)
   linked = linkifyPathsWithPattern(linked, UNIX_DOCX_PATH_RE)

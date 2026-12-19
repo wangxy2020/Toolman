@@ -9,8 +9,6 @@ export { inheritGroupProxySessionMetadata, resolveProxyMetaForSend } from './p2p
 
 export { openP2pGroupAgentSession } from './p2p-group-agent-proxy-open-session'
 
-export { replaceProxySessionMessages } from './p2p-group-agent-proxy-messages'
-
 export {
   syncGroupProxyAssistantModels,
   cleanupLocalProxySessionsForResource,

@@ -28,7 +28,7 @@ import {
   type FeatureGanttRollup,
 } from './pm-feature-gantt-type-map'
 
-export type FundsSectionMeta = {
+type FundsSectionMeta = {
   sectionalWork: string
   sectionLabel: string
 }
@@ -198,7 +198,7 @@ function costAssignmentMatchesFeature(
  * Allocated 工程数量 for one cost assignment against a price-list row.
  * Prefer catalog quantity × percent; else amount ÷ unitPrice; else null.
  */
-export function resolveCostAssignmentEngineeringQuantity(
+function resolveCostAssignmentEngineeringQuantity(
   assignment: Pick<TaskCostAssignment, 'percent' | 'amount'>,
   catalogRow: Pick<PmCostRow, 'id' | 'quantity' | 'unitPrice'> | null | undefined,
   catalog: readonly PmCostRow[] = [],

@@ -18,7 +18,7 @@ export function remapStreamEventForMember(
   }
 }
 
-export function persistRelayStreamEvent(event: MessageStreamEvent): void {
+function persistRelayStreamEvent(event: MessageStreamEvent): void {
   if (!event.messageId) return
 
   const messages = getMessageRepository()

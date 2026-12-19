@@ -9,7 +9,7 @@ import {
 } from './hub-jwt.constants'
 import { getHubJwtSecret } from './hub-jwt-secret.service'
 
-export interface MintHubAccessTokenInput {
+interface MintHubAccessTokenInput {
   identityId: string
   registrationStatus: RegistrationStatus
   sku?: ProductSku | null
@@ -20,7 +20,7 @@ export interface MintHubAccessTokenInput {
   secretOverride?: string
 }
 
-export interface MintHubAccessTokenResult {
+interface MintHubAccessTokenResult {
   accessToken: string
   expiresAt: number
 }

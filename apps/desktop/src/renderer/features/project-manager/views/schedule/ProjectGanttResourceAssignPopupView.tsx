@@ -11,7 +11,7 @@ import { ProjectGanttResourceAssignPopupFooter } from './ProjectGanttResourceAss
 import { ProjectGanttResourceAssignPopupRows } from './ProjectGanttResourceAssignPopupRows'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export interface ProjectGanttResourceAssignPopupProps {
+interface ProjectGanttResourceAssignPopupProps {
   gridProps: Props
   state: GanttTaskGridState
 }

@@ -14,7 +14,7 @@ export function writeCostDatabaseMetaCache(scopeKey: string, metadata: Record<st
   cache.set(scopeKey, metadata)
 }
 
-export function readCostDatabaseMetaCache(scopeKey: string): Record<string, unknown> | null {
+function readCostDatabaseMetaCache(scopeKey: string): Record<string, unknown> | null {
   if (!scopeKey) return null
   return cache.get(scopeKey) ?? null
 }

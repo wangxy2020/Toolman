@@ -30,13 +30,13 @@ const SIGNAL_ANSWER_WAIT_MS = 20_000
 const CHANNEL_WAIT_MS = 8_000
 const signalSeqByHub = new Map<string, number>()
 
-export type DeviceSyncSignal = {
+type DeviceSyncSignal = {
   kind: 'offer' | 'answer' | 'ice'
   payload: Record<string, unknown>
   senderDeviceId: string
 }
 
-export type DeviceSyncWebrtcResult =
+type DeviceSyncWebrtcResult =
   | { ok: true; changes: SyncChange[]; transport: 'webrtc' }
   | { ok: false }
 
@@ -72,7 +72,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export async function depositDeviceSyncSignal(input: {
+async function depositDeviceSyncSignal(input: {
   pairing: DevicePairingRecord
   recipientDeviceId: string
   kind: DeviceSyncSignal['kind']
@@ -132,7 +132,7 @@ export async function depositDeviceSyncSignal(input: {
   }
 }
 
-export async function pullDeviceSyncSignals(
+async function pullDeviceSyncSignals(
   pairing: DevicePairingRecord,
 ): Promise<{ signals: DeviceSyncSignal[] }> {
   const workspaceKey = decodeWorkspaceKeyB64(pairing.workspaceKeyB64)

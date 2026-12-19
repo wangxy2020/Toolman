@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 
-export type PmStatusFeedbackTone = 'success' | 'info' | 'muted' | 'error'
+type PmStatusFeedbackTone = 'success' | 'info' | 'muted' | 'error'
 
-export type PmStatusFeedback = {
+type PmStatusFeedback = {
   text: string
   tone: PmStatusFeedbackTone
 }

@@ -2270,6 +2270,9 @@ html.theme-dark .tm-user-account-device-details-toggle:hover {
   min-height: 0;
   height: 100%;
   overflow: hidden;
+  /* Page-width reference for the fit 字号 (cqi), so text scales with the PDF image. */
+  container-type: inline-size;
+  container-name: tm-doc-target;
 }
 
 .tm-translation-doc-row--paired .tm-translation-doc-page-card {
@@ -2295,7 +2298,7 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
   overflow: hidden;
 }
 
-/* Right pane must never show in-page scrollbars — fit via 字号/scale only. */
+/* Right pane must never show in-page scrollbars — fit via per-page scale only. */
 .tm-translation-doc-row--paired .tm-translation-doc-page-card-body--fit {
   overflow: hidden;
   overflow-anchor: none;
@@ -2337,10 +2340,11 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
   flex-direction: column;
   justify-content: flex-start;
   align-items: stretch;
-  font-size: var(--tm-doc-fit-font, 11px);
-  line-height: var(--tm-doc-fit-lead, 1.45);
-  padding: var(--tm-doc-fit-pad, 12px) calc(var(--tm-doc-fit-pad, 12px) + 2px) var(--tm-doc-fit-pad, 12px);
-  /* No right-pane scrollbars — overflow is handled by locked 字号 + fit scale. */
+  /* Continuous in page width (no window-size steps): ~11px at a 430px page, ~20px at 1080px. */
+  font-size: clamp(10px, calc(4.5px + 1.5cqi), 20px);
+  line-height: 1.45;
+  padding: clamp(10px, 2.8cqi, 28px) calc(clamp(10px, 2.8cqi, 28px) + 2px);
+  /* No right-pane scrollbars — dense pages shrink via the per-page fit scale. */
   overflow: hidden;
   /* Dense OCR updates must not scroll-anchor the clip box to the bottom. */
   overflow-anchor: none;
@@ -2348,9 +2352,9 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
 }
 
 .tm-translation-doc-page-card-body--fit-table {
-  font-size: var(--tm-doc-fit-font, 10px);
-  line-height: var(--tm-doc-fit-lead, 1.35);
-  padding: var(--tm-doc-fit-pad, 10px) calc(var(--tm-doc-fit-pad, 10px) + 2px) var(--tm-doc-fit-pad, 10px);
+  font-size: clamp(9px, calc(4px + 1.4cqi), 18px);
+  line-height: 1.35;
+  padding: clamp(8px, 2.3cqi, 24px) calc(clamp(8px, 2.3cqi, 24px) + 2px);
 }
 
 .tm-translation-doc-fit {

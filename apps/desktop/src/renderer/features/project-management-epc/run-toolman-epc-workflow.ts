@@ -20,14 +20,14 @@ import {
   resolveEpcWork5PaymentWorkLaunch,
 } from './epcWork5PaymentMessage'
 
-export type RunToolmanEpcWorkflowInput = {
+type RunToolmanEpcWorkflowInput = {
   text: string
   quickPhraseId?: string | null
   workspaceRoot: string | null
   attachmentBlocks?: ContentBlock[]
 }
 
-export type RunToolmanEpcWorkflowResult =
+type RunToolmanEpcWorkflowResult =
   | { handled: false }
   | { handled: true; contentBlocks: ContentBlock[] }
 

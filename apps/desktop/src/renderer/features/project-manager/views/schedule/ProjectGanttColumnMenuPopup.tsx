@@ -5,7 +5,7 @@ import { buildDefaultResourceColumnBindings, GANTT_BUILTIN_COLUMNS } from './pm-
 import type { Props } from './pm-gantt-task-grid-utils'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export interface ProjectGanttColumnMenuPopupProps {
+interface ProjectGanttColumnMenuPopupProps {
   gridProps: Props
   state: GanttTaskGridState
 }

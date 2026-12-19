@@ -2,11 +2,11 @@ import { homedir } from 'node:os'
 
 import { decodeMcpToolName } from './mcp-tool-utils'
 
-export type ToolCategory = 'read' | 'write' | 'exec' | 'computer'
+type ToolCategory = 'read' | 'write' | 'exec' | 'computer'
 
 export type PermissionMode = 'normal' | 'plan' | 'auto-edit' | 'full-auto'
 
-export const TOOL_CATEGORIES: Record<string, ToolCategory> = {
+const TOOL_CATEGORIES: Record<string, ToolCategory> = {
   fs_glob: 'read',
   fs_grep: 'read',
   fs_read: 'read',
@@ -50,7 +50,7 @@ export const TOOL_CATEGORIES: Record<string, ToolCategory> = {
 
 const PREAUTH_TOOL_IDS = new Set(['bash'])
 
-export interface ToolPermissionResult {
+interface ToolPermissionResult {
   allowed: boolean
   reason?: string
   requiresApproval?: boolean

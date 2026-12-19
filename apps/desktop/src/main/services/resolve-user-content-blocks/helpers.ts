@@ -4,7 +4,7 @@ const DEFAULT_MAX_BYTES = 512 * 1024
 /** 聊天附件解析总超时 */
 export const CHAT_PARSE_TIMEOUT_MS = 60 * 1000
 
-export const TEXT_EXTENSIONS = new Set([
+const TEXT_EXTENSIONS = new Set([
   '.txt',
   '.md',
   '.markdown',

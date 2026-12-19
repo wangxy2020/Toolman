@@ -1,6 +1,5 @@
 import {
   buildDocumentRevisionId,
-  type KnowledgeDocument,
 } from '@toolman/shared'
 import { getDocumentRevisionRepository, getDocumentRepository } from '../db/repos'
 
@@ -47,21 +46,3 @@ export function recordReadyDocumentRevision(options: {
   return revisionId
 }
 
-export function shouldSkipReadyDocumentForIndex(options: {
-  existing: Pick<KnowledgeDocument, 'contentHash' | 'status'> & {
-    indexFingerprint?: string | null
-  }
-  contentHash: string
-  indexFingerprint?: string | null
-}): boolean {
-  if (options.existing.status !== 'ready') return false
-  if (options.existing.contentHash !== options.contentHash) return false
-  if (
-    options.indexFingerprint &&
-    options.existing.indexFingerprint &&
-    options.existing.indexFingerprint !== options.indexFingerprint
-  ) {
-    return false
-  }
-  return true
-}

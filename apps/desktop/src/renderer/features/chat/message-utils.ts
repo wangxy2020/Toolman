@@ -74,9 +74,14 @@ export function formatMessageTime(timestamp: number): string {
   return `${month}/${day} ${hours}:${minutes}`
 }
 
+/** Usage arrives while a reply is open; a finished reply without it never got any. */
+function pendingUsageLabel(message: Message): string {
+  return message.status === 'pending' || message.status === 'streaming' ? 'Tokens: 统计中…' : 'Tokens: 未返回用量'
+}
+
 export function formatUserTokens(message: Message): string {
   if (message.tokenUsage && message.tokenUsage.total > 0) return `Tokens: ${message.tokenUsage.total}`
-  if (isTaskProgressThinkingText(getMessageText(message))) return 'Tokens: 统计中…'
+  if (isTaskProgressThinkingText(getMessageText(message))) return pendingUsageLabel(message)
   const text = getMessageText(message)
   return `Tokens: ${Math.max(1, Math.ceil(text.length / 4))}`
 }
@@ -90,7 +95,7 @@ export function formatAssistantTokens(message: Message): string {
     }
     return `Tokens: ${total}`
   }
-  if (isTaskProgressThinkingText(getMessageText(message))) return 'Tokens: 统计中…'
+  if (isTaskProgressThinkingText(getMessageText(message))) return pendingUsageLabel(message)
   const text = getMessageText(message)
   const completion = Math.max(1, Math.ceil(text.length / 4))
   return `Tokens: ${completion} ↓${completion}`

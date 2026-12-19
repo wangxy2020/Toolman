@@ -11,7 +11,7 @@ import { emitTaskResumed } from '../task-event.service'
 import { enqueueTaskRun } from './task-queue.service'
 import { isTaskResumable, normalizeInterruptedTask, resumeTaskIfNeeded } from './task-resume.service'
 
-export type TaskSchedulerTickResult = 'idle' | 'scheduled'
+type TaskSchedulerTickResult = 'idle' | 'scheduled'
 
 function readPausedFromStatus(metadata: Record<string, unknown>): TaskStatus | undefined {
   const raw = metadata[TASK_PAUSED_FROM_STATUS_KEY]

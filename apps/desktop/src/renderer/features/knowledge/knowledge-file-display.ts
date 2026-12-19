@@ -1,7 +1,7 @@
 import type { KnowledgeDocument, KnowledgeIngestProgressDetail } from '@toolman/shared'
 import type { TranslateFn } from '../../i18n/I18nProvider'
 
-export type KnowledgeDocumentDisplayStatus = KnowledgeDocument['status'] | 'pending' | 'readyPartial'
+type KnowledgeDocumentDisplayStatus = KnowledgeDocument['status'] | 'pending' | 'readyPartial'
 
 export function formatKnowledgeFileSize(sizeBytes: number | null | undefined): string {
   if (sizeBytes == null || sizeBytes < 0) return '—'

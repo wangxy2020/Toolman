@@ -173,6 +173,3 @@ export function resolvePersonalMailboxSession(input: {
   }
 }
 
-export function getPersonalPairingGrant(): string {
-  return ensureStore().grant
-}

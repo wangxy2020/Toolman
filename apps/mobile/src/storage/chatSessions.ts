@@ -11,7 +11,7 @@ import * as SecureStore from 'expo-secure-store'
 
 const SESSIONS_KEY = 'toolman.mobile.chatSessions.v2'
 
-export type ChatSessionsStore = {
+type ChatSessionsStore = {
   sessions: ChatSession[]
   agents: MobileAgent[]
   activeSessionByScope: Record<AgentChatScope, string | null>

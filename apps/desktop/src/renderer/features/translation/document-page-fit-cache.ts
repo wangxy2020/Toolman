@@ -2,7 +2,7 @@ import type { DocumentPageFitRecord } from './document-page-fit'
 
 const fitCache = new Map<string, DocumentPageFitRecord>()
 
-export function pageFitCacheKey(documentId: string, pageNumber: number): string {
+function pageFitCacheKey(documentId: string, pageNumber: number): string {
   return `${documentId}::fit::${pageNumber}`
 }
 

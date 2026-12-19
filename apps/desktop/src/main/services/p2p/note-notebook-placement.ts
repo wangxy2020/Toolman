@@ -8,7 +8,7 @@ import { getDatabase } from '../../bootstrap/database'
 import { getP2pDeviceInfo } from './p2p-device-identity.service'
 import type { NotebookItem } from '../notes-data/types'
 
-export function isLocalSharedResourceOwner(workspaceId: string, sharedBy: string): boolean {
+function isLocalSharedResourceOwner(workspaceId: string, sharedBy: string): boolean {
   const member = new P2pMemberRepository(getDatabase()).findByWorkspaceAndDevice(
     workspaceId,
     getP2pDeviceInfo().deviceId,
@@ -21,7 +21,7 @@ export function resolveGroupNotebookName(workspaceId: string): string {
   return workspace?.name?.trim() || '群组笔记'
 }
 
-export function ensureGroupNotebook(
+function ensureGroupNotebook(
   notebooks: NotebookItem[],
   workspaceId: string,
 ): NotebookItem[] {

@@ -8,21 +8,19 @@ import {
   type StepFooterParts,
 } from './epcCommercialReportUtils'
 
-export type { StepFooterParts }
-
 export const EPC_WORK1_STEP1_INTRO =
   '读取 boq_format_process_log.txt，扫描 *_original.xlsx 源表与配对输出（去掉 _original 后缀，如 SSLOT1-IRI-BOQ_original → SSLOT1-IRI-BOQ.xlsx）。仅当账本 SUCCESS、源表 MD5 未变且配对输出文件存在时记为「已处理」，否则为「待处理」。表格「说明」：已处理=处理完成时间，待处理=识别说明。'
 
-export const EPC_WORK1_STEP2_INTRO =
+const EPC_WORK1_STEP2_INTRO =
   '校验各 Schedule：行级 Total Price ≈ Unit Price × Est. Qty；明细合计与 TOTAL SCHEDULE 行。'
 
-export const EPC_WORK1_STEP3_INTRO =
+const EPC_WORK1_STEP3_INTRO =
   '序号列文本化并自然排序；保留章节标题与分项名（含 1.0 等无 Unit 行）；表尾无 Unit 且无 Unit Price 的说明行剔除；Est. Qty 整数不带小数、Unit/数量列居中。'
 
-export const EPC_WORK1_STEP4_INTRO =
+const EPC_WORK1_STEP4_INTRO =
   '写出格式化 BOQ.xlsx 与同名的 BOQ.csv（首行冻结、列宽优化；Total Price 与合计行保留公式）。'
 
-export const EPC_WORK1_STEP5_INTRO =
+const EPC_WORK1_STEP5_INTRO =
   '汇总本次写出的 BOQ.xlsx 路径与 boq_format_process_log.txt 执行记录。'
 
 /** 步骤 1 无待处理源表、且本次未进入流水线时，步骤 2～5 视为正常跳过（非失败） */
@@ -43,7 +41,7 @@ const formatBoqFormatDiscoveryDescription = (file: BoqFormatWorkflowReport['disc
   return parts.join(' · ') || '—'
 }
 
-export const formatBoqFormatDiscoveredTableHtml = (
+const formatBoqFormatDiscoveredTableHtml = (
   files: BoqFormatWorkflowReport['discoveredFiles'] | undefined
 ): string[] => {
   const list = files ?? []
@@ -67,7 +65,7 @@ const boqFormatLogStatus = (report: BoqFormatWorkflowReport): string => {
 }
 
 /** 步骤 1 一行统计（与工作 4/5 对齐） */
-export const formatBoqFormatDiscoveredSummaryTags = (report: BoqFormatWorkflowReport): string => {
+const formatBoqFormatDiscoveredSummaryTags = (report: BoqFormatWorkflowReport): string => {
   const discovered = report.discoveredFiles ?? []
   const pending = discovered.filter((f) => f.queue === 'pendingProcess').length
   const already = discovered.filter((f) => f.queue === 'alreadyProcessed').length
@@ -99,7 +97,7 @@ export const getWork1Step1FooterParts = (
 export const isWork1Step1ScanSuccess = (report: BoqFormatWorkflowReport): boolean =>
   getWork1Step1FooterParts(report).ok
 
-export const formatWork1Step1FooterLine = (
+const formatWork1Step1FooterLine = (
   report: BoqFormatWorkflowReport,
   workflowError?: string
 ): string => {

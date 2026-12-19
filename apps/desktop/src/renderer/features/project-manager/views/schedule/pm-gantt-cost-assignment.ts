@@ -7,9 +7,6 @@ export {
   makeCostColumnId,
   parseCostColumnId,
   TASK_COST_ASSIGNMENTS_KEY,
-  type CostColumnField,
-  type CostSectionalGroup,
-  type DefaultCostAssignmentAmountOptions,
   type TaskCostAssignment,
 } from './pm-gantt-cost-assignment-types'
 

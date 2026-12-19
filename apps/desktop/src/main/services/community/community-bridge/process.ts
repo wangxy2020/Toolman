@@ -24,7 +24,7 @@ import {
   setHubStopIntentional,
 } from './state'
 
-export function ensureHubBinarySigned(binaryPath: string): void {
+function ensureHubBinarySigned(binaryPath: string): void {
   if (process.platform !== 'darwin') return
   const result = spawnSync('codesign', ['--force', '--sign', '-', binaryPath], {
     stdio: 'ignore',
@@ -94,7 +94,7 @@ export function attachProcessLogging(processHandle: ChildProcess): void {
   })
 }
 
-export async function markStopped(): Promise<void> {
+async function markStopped(): Promise<void> {
   setChildProcess(null)
   setHttpClient(null)
   const mode = getCommunityHubMode()

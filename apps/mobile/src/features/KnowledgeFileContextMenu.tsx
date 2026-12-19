@@ -11,7 +11,7 @@ import { colors } from '../theme'
 
 export type MobileSyncMoveTarget = { type: 'default' } | { type: 'kb'; kbId: string; name: string }
 
-export type KnowledgeFileContextMenuProps = {
+type KnowledgeFileContextMenuProps = {
   visible: boolean
   x: number
   y: number

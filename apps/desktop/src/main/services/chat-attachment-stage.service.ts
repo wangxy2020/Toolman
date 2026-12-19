@@ -27,7 +27,7 @@ export function stageAttachmentPath(path: string) {
   }
 }
 
-export function stageAttachmentBlob(input: {
+function stageAttachmentBlob(input: {
   base64: string
   mimeType: string
   name?: string

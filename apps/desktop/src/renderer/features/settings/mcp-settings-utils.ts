@@ -30,7 +30,7 @@ export function canPersist(config: McpServerConfig, creating: boolean): boolean 
   return true
 }
 
-export type McpSettingsCategoryGroup = {
+type McpSettingsCategoryGroup = {
   id: string
   title: string
   description: string

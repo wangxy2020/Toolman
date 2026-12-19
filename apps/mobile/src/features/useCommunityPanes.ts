@@ -85,7 +85,7 @@ export function CommunityUiProvider({ children }: { children: ReactNode }) {
   return createElement(CommunityUiContext.Provider, { value }, children)
 }
 
-export function useCommunityHubList(sectionId: CommunitySidebarSection): {
+function useCommunityHubList(sectionId: CommunitySidebarSection): {
   items: CommunityListItem[]
   loading: boolean
   offline: boolean

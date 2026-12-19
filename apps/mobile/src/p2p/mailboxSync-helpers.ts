@@ -10,13 +10,13 @@ import {
 import { scopedStorageKey } from '../storage/identityScopeCore'
 import { boundFetch, isHostedPublicWebPage } from '../sync/localNetworkFetch'
 
-export const MAILBOX_SEQ_KEY = 'toolman.mobile.p2p.mailboxCursor.v1'
+const MAILBOX_SEQ_KEY = 'toolman.mobile.p2p.mailboxCursor.v1'
 export const MAILBOX_PULL_LIMIT = 200
-export const PERSIST_KEY = 'toolman.mobile.p2p.mailboxTargets.v1'
+const PERSIST_KEY = 'toolman.mobile.p2p.mailboxTargets.v1'
 
 const mailboxCursors = new Map<string, number>()
 
-export function mailboxCursorStorageKey(workspaceId: string, _hubUrl?: string): string {
+function mailboxCursorStorageKey(workspaceId: string, _hubUrl?: string): string {
   return workspaceId
 }
 
@@ -71,7 +71,7 @@ export type MailboxSyncTarget = {
   ownerDeviceId?: string
 }
 
-export type PersistedMailboxTarget = {
+type PersistedMailboxTarget = {
   hubUrl: string
   workspaceId: string
   deviceId: string
@@ -83,7 +83,7 @@ export type PersistedMailboxTarget = {
 export const mailboxTargets = new Map<string, MailboxSyncTarget>()
 export const mailboxTimers = new Map<string, ReturnType<typeof setInterval>>()
 
-export function encodeKeyB64(key: Uint8Array): string {
+function encodeKeyB64(key: Uint8Array): string {
   if (typeof Buffer !== 'undefined') return Buffer.from(key).toString('base64')
   let binary = ''
   for (const byte of key) binary += String.fromCharCode(byte)
@@ -118,7 +118,7 @@ export function persistTarget(target: MailboxSyncTarget): void {
   }
 }
 
-export function unpersistMailboxTarget(workspaceId: string): void {
+function unpersistMailboxTarget(workspaceId: string): void {
   try {
     const next = readPersistedTargets().filter((item) => item.workspaceId !== workspaceId)
     globalThis.localStorage?.setItem(scopedStorageKey(PERSIST_KEY), JSON.stringify(next))
@@ -144,7 +144,7 @@ export function hubLooksLikeOwnerDesktop(hubUrl: string): boolean {
   return !isOfficialCommunityHubHost(host) && isPrivateOrLoopbackHostname(host)
 }
 
-export const MAILBOX_MISSING_GROUP_ERROR = '群组不存在'
+const MAILBOX_MISSING_GROUP_ERROR = '群组不存在'
 
 export function isMailboxMissingGroupError(error: unknown): boolean {
   const message =
@@ -156,7 +156,7 @@ export function isMailboxMissingGroupError(error: unknown): boolean {
   return message === MAILBOX_MISSING_GROUP_ERROR
 }
 
-export type MailboxPostResult =
+type MailboxPostResult =
   | { ok: true; data: unknown }
   | { ok: false; status: number; error: string }
 
@@ -191,7 +191,7 @@ export async function postJson(hubUrl: string, path: string, body: unknown): Pro
 }
 
 /** Workspace mailbox lives on the owner's Sync Hub, never hub.toolman.app or :3721 catalog. */
-export function isWorkspaceMailboxHub(url: string): boolean {
+function isWorkspaceMailboxHub(url: string): boolean {
   const trimmed = url.trim()
   if (!trimmed || trimmed.startsWith('/') || !/^https?:\/\//i.test(trimmed)) return false
   const host = hostnameOfBaseUrl(trimmed)

@@ -3,6 +3,7 @@
 require_relative "face_builder"
 require_relative "wall_builder"
 require_relative "group_builder"
+require_relative "edit_context"
 require_relative "door_builder"
 require_relative "window_builder"
 require_relative "stairs_builder"

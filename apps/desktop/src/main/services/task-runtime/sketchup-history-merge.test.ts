@@ -5,6 +5,7 @@ import {
   dedupeSketchUpHistory,
   mergeSketchUpPhasedHistory,
   normalizeSketchUpStepKey,
+  wasSketchUpCadPipelineStepEffective,
 } from './sketchup-history-merge'
 
 function step(
@@ -159,5 +160,16 @@ describe('sketchup-history-merge', () => {
       text: JSON.stringify({ status: 'success', executed_batches: 2 }),
     })
     expect(merged[2]?.status).toBe('pending')
+  })
+
+  it('counts a compacted organize result with grouped leaves as effective', () => {
+    const organize = {
+      ...step('organize_project_entities', 'completed'),
+      input: { toolName: 'mcp__sketchup-mcp-server__organize_project_entities', argsJson: '{}' },
+      output: {
+        text: '{"status":"success","organization":{"leaf_count":88}}\n…（完整结果已写入任务 tool-results）\n…（完整结果见 /p/tool-results/x.txt）',
+      },
+    }
+    expect(wasSketchUpCadPipelineStepEffective(organize)).toBe(true)
   })
 })

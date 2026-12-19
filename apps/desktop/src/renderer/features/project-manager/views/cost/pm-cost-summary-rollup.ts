@@ -70,7 +70,7 @@ function buildSectionRollupSummaries(
 }
 
 /** Sum every 分部工程 total (default 汇总合价). Mixed currencies still sum numerically. */
-export function sumAllSectionTotals(
+function sumAllSectionTotals(
   sections: readonly Pick<CostSectionRollupSummary, 'total'>[],
 ): number | null {
   let sum = 0

@@ -31,7 +31,7 @@ export type NavModuleId =
 
 export const LOCKED_NAV_MODULE: NavModuleId = 'agent'
 
-export interface NavModuleDef {
+interface NavModuleDef {
   id: NavModuleId
   label: string
   icon: ComponentType<{ size?: number }>
@@ -133,7 +133,7 @@ export const NAV_MODULE_DEFS: Record<NavModuleId, NavModuleDef> = {
   },
 }
 
-export const MENU_VISIBLE_POOL: NavModuleId[] = [
+const MENU_VISIBLE_POOL: NavModuleId[] = [
   'agent',
   'knowledge',
   'notes',
@@ -143,7 +143,7 @@ export const MENU_VISIBLE_POOL: NavModuleId[] = [
   'assistant-lib',
 ]
 
-export const MENU_HIDDEN_POOL: NavModuleId[] = [
+const MENU_HIDDEN_POOL: NavModuleId[] = [
   'workflow',
   'code-tools',
   'projects',

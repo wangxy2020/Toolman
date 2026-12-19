@@ -9,7 +9,7 @@ import { ProjectGanttRowMenuPopup } from './ProjectGanttRowMenuPopup'
 import type { Props } from './pm-gantt-task-grid-utils'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export interface ProjectGanttTaskGridPopupsProps {
+interface ProjectGanttTaskGridPopupsProps {
   gridProps: Props
   state: GanttTaskGridState
 }

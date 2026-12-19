@@ -8,7 +8,7 @@ export function isCommunityHubRateLimitError(message: string): boolean {
   )
 }
 
-export function isCommunityHubAuthError(message: string): boolean {
+function isCommunityHubAuthError(message: string): boolean {
   const normalized = message.toLowerCase()
   return (
     normalized.includes('missing authorization bearer token') ||

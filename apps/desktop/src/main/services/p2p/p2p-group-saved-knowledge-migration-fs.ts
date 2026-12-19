@@ -5,7 +5,7 @@ import { ensureKnowledgeBaseStorageSource } from '../knowledge-kb-storage-source
 import { restartKnowledgeWatchersForKb } from '../knowledge-watcher.service'
 import { normalizeFolderPath } from '../toolman-user-documents.service'
 
-export function isPathInsideFolder(folderPath: string, filePath: string): boolean {
+function isPathInsideFolder(folderPath: string, filePath: string): boolean {
   const root = resolve(folderPath)
   const target = resolve(filePath)
   return target === root || target.startsWith(`${root}${sep}`)

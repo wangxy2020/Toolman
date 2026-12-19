@@ -10,13 +10,6 @@ import { pruneFloorplanWorkspace, resolveInterpretation, resolveParseJson } from
 import { findMcpToolName, type PipelineStepRunner } from './parse-pipeline'
 import { RECIPE_TOOL_NAMES } from './recipe-tool-names'
 
-export function goalRequestsMep(goalText: string): boolean {
-  return /水电|开关|插座|灯具|灯光|灯位|照明|设备|管线|暖通|全屋|精装/.test(goalText)
-}
-
-export function goalRequestsPresentation(goalText: string): boolean {
-  return /机位图|效果图|漫游|游览|展示视频|walkthrough/i.test(goalText)
-}
 
 const BRIDGE_CONTRACT_FILES = [
   'lib/su_bridge/version.rb',
@@ -24,6 +17,7 @@ const BRIDGE_CONTRACT_FILES = [
   'lib/su_bridge/version.rb',
   'lib/su_bridge/entities/wall_builder.rb',
   'lib/su_bridge/entities/face_builder.rb',
+  'lib/su_bridge/entity_manager.rb',
 ]
 
 function pluginRoots(): string[] {
@@ -62,7 +56,7 @@ function installedPluginMismatch(): boolean {
 }
 
 /** Modeling starts only when the installed SuBridge matches this program. */
-export function sketchupPluginBlockers(): string[] {
+function sketchupPluginBlockers(): string[] {
   if (process.env.VITEST === 'true') return []
   const source = resolveSketchupBridgeDirectory()
   if (!source) return ['未找到程序自带的 SketchUp 插件源文件']
@@ -74,7 +68,7 @@ export function sketchupPluginBlockers(): string[] {
   return []
 }
 
-export function sketchupPluginWarnings(): string[] {
+function sketchupPluginWarnings(): string[] {
   return []
 }
 
@@ -85,13 +79,11 @@ export function expectedBridgeVersion(): string {
   return text.match(/VERSION\s*=\s*"([^"]+)"/)?.[1] ?? ''
 }
 
-export const MODEL_CAPTURE_PATH = 'scripts/su_phases/model_capture.png'
-
 /**
  * Why the model stage cannot run from data alone. An empty list means the parse
  * produced usable modeling data and the code pipeline may execute it.
  */
-export function modelPipelineBlockers(workingDirectory: string): string[] {
+function modelPipelineBlockers(workingDirectory: string): string[] {
   const model = readComposedDesignModel(join(workingDirectory, 'design_model.json'))
   if (!model) return ['design_model.json 不存在或无法组合']
   const walls = model.walls && typeof model.walls === 'object' ? Object.keys(model.walls).length : 0
@@ -117,14 +109,15 @@ function readJsonFile(path: string): Record<string, unknown> | null {
 }
 
 /** Modeling must use this task's drawing, not a leftover CAD model. */
-export function currentDrawingBlockers(workingDirectory: string): string[] {
+function currentDrawingBlockers(workingDirectory: string): string[] {
   const parse = readJsonFile(join(workingDirectory, resolveParseJson(workingDirectory)))
   const interpretation = readJsonFile(join(workingDirectory, resolveInterpretation(workingDirectory)))
   const walls = Array.isArray(interpretation?.walls) ? interpretation.walls.length : 0
-  if (parse?.source_kind === 'raster' && (walls < 4 || interpretation?.modeling_allowed === false)) {
+  const parseSource = typeof parse?.source_file === 'string' ? parse.source_file : ''
+  const generatedPreview = /su_phases|floorplan_wall_overlay/i.test(parseSource)
+  if (!generatedPreview && parse?.source_kind === 'raster' && (walls < 4 || interpretation?.modeling_allowed === false)) {
     return ['本次图片还没有生成墙体，不能用工作区里上一份 design_model 落模']
   }
-  const parseSource = typeof parse?.source_file === 'string' ? parse.source_file : ''
   const interpretationSource =
     interpretation?.source && typeof interpretation.source === 'object'
       ? String(
@@ -142,19 +135,6 @@ export function currentDrawingBlockers(workingDirectory: string): string[] {
     return [`本次识别来源是 ${interpretationSource}，与当前图纸 ${parseSource} 不一致`]
   }
   return []
-}
-
-export function hasCompletedModelPipeline(
-  history: ReadonlyArray<{ status: string; input?: unknown; output?: unknown }>,
-): boolean {
-  return history.some((step) => {
-    if (step.status !== 'completed') return false
-    const input = step.input as { toolName?: unknown } | undefined
-    if (input?.toolName !== RECIPE_TOOL_NAMES.modelPipeline) return false
-    const text = step.output && typeof step.output === 'object' ? String((step.output as { text?: unknown }).text ?? '') : ''
-    const status = text.match(/"status"\s*:\s*"([^"]+)"/)?.[1]
-    return status === 'needs_vision' || status === 'passed'
-  })
 }
 
 function parseJsonLoose(text: string): Record<string, unknown> | null {
@@ -177,7 +157,7 @@ function statusOf(text: string): string {
 }
 
 /** Treat already_organized as success so the pipeline does not loop. */
-export function organizeStepOk(output: string): boolean {
+function organizeStepOk(output: string): boolean {
   const status = statusOf(output)
   if (/^(failed|error|blocked)$/.test(status)) return false
   if (/^(success|passed|ok)$/.test(status)) return true
@@ -195,13 +175,34 @@ export function organizeStepOk(output: string): boolean {
 
 
 /** Scene was cleared or never executed — skipGeometry must not keep pretending walls exist. */
-export function organizeLooksSceneEmpty(output: string): boolean {
+function organizeLooksSceneEmpty(output: string): boolean {
   return /No entities with entity_id|Run execute_project_model first|missing_entity_id/i.test(output)
 }
 
 /** Write may have finished in SketchUp; the socket reply never arrived. */
-export function organizeResponseLost(output: string): boolean {
+function organizeResponseLost(output: string): boolean {
   return /response was lost|execution outcome is unknown/i.test(output)
+}
+
+/** A verify that compared the scene, as opposed to one the bridge never answered. */
+function verifyCompared(output: string): boolean {
+  const parsed = parseJsonLoose(output)
+  return Array.isArray(parsed?.missing) || Array.isArray(parsed?.bbox_mismatch) || Array.isArray(parsed?.duplicates)
+}
+
+function verifyMismatchSummary(output: string): string {
+  const parsed = parseJsonLoose(output)
+  const names = (key: string) =>
+    Array.isArray(parsed?.[key])
+      ? (parsed[key] as Array<{ name?: unknown }>).map((item) => String(item?.name ?? '')).filter(Boolean).slice(0, 6)
+      : []
+  return [
+    names('missing').length ? `缺失 ${names('missing').join('、')}` : '',
+    names('bbox_mismatch').length ? `位置偏差 ${names('bbox_mismatch').join('、')}` : '',
+    names('duplicates').length ? `重叠 ${names('duplicates').join('、')}` : '',
+  ]
+    .filter(Boolean)
+    .join('；') || '见 steps.verify'
 }
 
 function bridgeConnectionDown(output: string): boolean {
@@ -241,7 +242,8 @@ function brief(text: string): Record<string, unknown> {
 /**
  * Modeling from confirmed design_model data, in fixed order:
  * execute → floors → ceilings → furniture → MEP → organize → finishes → verify → capture → presentation → walkthrough.
- * MEP, presentation and walkthrough run only when the user asked for them.
+ * MEP and presentation/walkthrough run only when the model asks for them (include_mep / include_presentation).
+ * requirementsText is the model's copy of the user's sizes and finishes for this build.
  * Verification runs after floors because it requires floor entities.
  * Stops at the first step that fails; the model then repairs from the returned step results.
  *
@@ -253,11 +255,13 @@ export async function runFloorplanModelPipeline(options: {
   toolNames: readonly string[]
   runStep: PipelineStepRunner
   skipGeometry?: boolean
-  goalText?: string
+  includeMep?: boolean
+  includePresentation?: boolean
+  requirementsText?: string
 }): Promise<string> {
-  const { workingDirectory, toolNames, runStep, skipGeometry = false, goalText = '' } = options
-  const wantsMep = goalRequestsMep(goalText)
-  const wantsPresentation = goalRequestsPresentation(goalText)
+  const { workingDirectory, toolNames, runStep, skipGeometry = false, requirementsText = '' } = options
+  const wantsMep = options.includeMep === true
+  const wantsPresentation = options.includePresentation === true
   const blockers = [...modelPipelineBlockers(workingDirectory), ...currentDrawingBlockers(workingDirectory), ...sketchupPluginBlockers()]
   const nextStepRebuild =
     '先用 toolman_correct_interpretation 或 bash 修 design_model / 删除错误场景实体，必要时重新导入；修好后再次调用 toolman_floorplan_model_pipeline。不要用零散 create_wall 往脏场景叠墙。'
@@ -331,8 +335,8 @@ export async function runFloorplanModelPipeline(options: {
     }
   }
   const sized = readComposedDesignModel(join(workingDirectory, 'design_model.json'))
-  if (sized && goalText.trim()) {
-    const conflicts = applyUserSizeOverrides(sized, goalText)
+  if (sized && requirementsText.trim()) {
+    const conflicts = applyUserSizeOverrides(sized, requirementsText)
     if (conflicts.length > 0) {
       writeSplitDesignModel(join(workingDirectory, 'design_model.json'), sized)
       warnings.push(`用户尺寸与图纸不一致，已按用户当次尺寸修改：${conflicts.map((item) => `${item.target} ${item.drawing_mm}→${item.user_mm}`).join('，')}`)
@@ -341,12 +345,11 @@ export async function runFloorplanModelPipeline(options: {
 
   const executeTool = mcp('execute_project_model')
   const verifyTool = mcp('verify_scene_against_design_model')
-  const captureTool = mcp('capture_design')
   const organizeTool = mcp('organize_project_entities')
   const sceneTool = mcp('get_scene_info')
   const reviewTool = mcp('review_model_against_import_source')
-  if (!executeTool || !verifyTool || !captureTool || !organizeTool) {
-    return JSON.stringify({ status: 'needs_model', reason: 'SketchUp MCP 缺少落模、核对、截图或分组工具', warnings, steps })
+  if (!executeTool || !verifyTool || !organizeTool) {
+    return JSON.stringify({ status: 'needs_model', reason: 'SketchUp MCP 缺少落模、核对或分组工具', warnings, steps })
   }
 
   const runGeometry = async (): Promise<string | null> => {
@@ -355,7 +358,7 @@ export async function runFloorplanModelPipeline(options: {
       clean_before_execute: true,
     })
     steps.execute = brief(executed.output)
-    if (executed.failed || /^(failed|error|blocked)/.test(statusOf(executed.output))) {
+    if (executed.failed || /^(failed|error|blocked|not_executed)/.test(statusOf(executed.output))) {
       return stop('execute_project_model', executed.output)
     }
 
@@ -377,11 +380,14 @@ export async function runFloorplanModelPipeline(options: {
     }
 
     const model = readComposedDesignModel(join(workingDirectory, 'design_model.json'))
+    const ceilingSpaces = model?.spaces
     const zones = model?.ceiling_zones
-    if (zones && typeof zones === 'object' && Object.keys(zones).length > 0) {
+    const hasSpaces = Boolean(ceilingSpaces && typeof ceilingSpaces === 'object' && Object.keys(ceilingSpaces).length > 0)
+    const hasZones = Boolean(zones && typeof zones === 'object' && Object.keys(zones).length > 0)
+    if (hasSpaces || hasZones) {
       const ceilings = await runStep(RECIPE_TOOL_NAMES.ceilings, {})
       steps.ceilings = brief(ceilings.output)
-      if (ceilings.failed || !['passed', 'needs_confirmation'].includes(statusOf(ceilings.output))) {
+      if (ceilings.failed || !['passed', 'needs_confirmation', 'no_zones'].includes(statusOf(ceilings.output))) {
         return stop('toolman_ceiling_zones', ceilings.output)
       }
     }
@@ -474,7 +480,7 @@ export async function runFloorplanModelPipeline(options: {
 
   const finishModel = readComposedDesignModel(join(workingDirectory, 'design_model.json'))
   if (finishModel && !readFinishRecord(finishModel.finishes)) {
-    const parsedFinishes = parseFinishesFromText(goalText)
+    const parsedFinishes = parseFinishesFromText(requirementsText)
     if (parsedFinishes) {
       finishModel.finishes = parsedFinishes
       writeSplitDesignModel(join(workingDirectory, 'design_model.json'), finishModel)
@@ -504,13 +510,15 @@ export async function runFloorplanModelPipeline(options: {
 
   const verified = await runStep(verifyTool, { project_path: workingDirectory })
   steps.verify = brief(verified.output)
-  if (verified.failed || statusOf(verified.output) !== 'passed') {
+  const verifyPassed = !verified.failed && statusOf(verified.output) === 'passed'
+  if (!verifyPassed && !verifyCompared(verified.output)) {
     return stop('verify_scene_against_design_model', verified.output)
   }
-
-  const captured = await runStep(captureTool, { output_path: MODEL_CAPTURE_PATH })
-  steps.capture = brief(captured.output)
-  if (captured.failed) return stop('capture_design', captured.output)
+  if (!verifyPassed) {
+    warnings.push(
+      `场景核对有出入（${verifyMismatchSummary(verified.output)}）。几何已落模；按需修复，不需要就结束，不要为此重跑本流程。`,
+    )
+  }
 
   const presentationSpaces = readComposedDesignModel(join(workingDirectory, 'design_model.json'))?.spaces
   if (wantsPresentation && presentationSpaces && typeof presentationSpaces === 'object' && Object.keys(presentationSpaces).length > 0) {
@@ -527,10 +535,8 @@ export async function runFloorplanModelPipeline(options: {
   }
   pruneFloorplanWorkspace(workingDirectory)
 
-  // Geometry is done; the model still has to look at the capture before finishing.
   return JSON.stringify({
-    status: 'needs_vision',
-    capture: MODEL_CAPTURE_PATH,
+    status: 'passed',
     warnings,
     steps,
     geometry_ready: true,

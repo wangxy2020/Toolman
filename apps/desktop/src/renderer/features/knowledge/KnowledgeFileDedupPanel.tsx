@@ -2,8 +2,6 @@ import { KnowledgeFileDedupPanelBody } from './KnowledgeFileDedupPanelBody'
 import type { KnowledgeFileDedupPanelProps } from './knowledge-dedup-types'
 import { useKnowledgeFileDedupPanel } from './useKnowledgeFileDedupPanel'
 
-export type { DedupScanProgress, DedupScanState } from './knowledge-dedup-types'
-
 export function KnowledgeFileDedupPanel(props: KnowledgeFileDedupPanelProps) {
   const state = useKnowledgeFileDedupPanel(props)
   const { t, folderPath } = state

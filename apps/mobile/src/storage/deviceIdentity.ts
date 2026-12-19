@@ -7,13 +7,6 @@ import {
   type MobileDeviceIdentity,
 } from './deviceIdentityCore'
 
-export type { MobileDeviceIdentity, MobileDeviceKind } from './deviceIdentityCore'
-export {
-  bindIdentityToDevice,
-  createMobileDeviceId,
-  normalizeDeviceIdentity,
-  shouldKeepLegacyDeviceId,
-} from './deviceIdentityCore'
 
 const LEGACY_DEVICE_KEY = 'toolman.mobile.deviceId'
 const DEVICE_IDENTITY_KEY = 'toolman.mobile.deviceIdentity.v1'
@@ -63,7 +56,7 @@ export async function loadOrCreateDeviceIdentity(): Promise<MobileDeviceIdentity
   return device
 }
 
-export async function persistDeviceIdentity(device: MobileDeviceIdentity): Promise<void> {
+async function persistDeviceIdentity(device: MobileDeviceIdentity): Promise<void> {
   await setItem(DEVICE_IDENTITY_KEY, JSON.stringify(device))
   await setItem(LEGACY_DEVICE_KEY, device.deviceId)
 }

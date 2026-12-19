@@ -4,7 +4,6 @@ import { buildIngestPaths } from './knowledge-import-paths'
 
 export type { DefaultFolderKnowledgeKind } from './knowledge-import-default-folder'
 export { ensureDefaultFolderKb } from './knowledge-import-default-folder'
-export type { ImportTarget } from './knowledge-import-paths'
 export {
   buildIngestPaths,
   buildStoragePathForKb,

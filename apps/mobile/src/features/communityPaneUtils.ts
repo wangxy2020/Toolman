@@ -8,7 +8,7 @@ import {
 } from './communitySidebar'
 
 /** Compact Hub labels so the status bar does not clip `http://127.0.0.1:3721` to `http:/`. */
-export function formatTriedCommunityHubUrls(urls: string[]): string {
+function formatTriedCommunityHubUrls(urls: string[]): string {
   const labels: string[] = []
   let sawLoopback = false
   for (const raw of urls) {

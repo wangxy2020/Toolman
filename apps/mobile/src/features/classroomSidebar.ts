@@ -24,7 +24,7 @@ export const CLASSROOM_PRESET_DESCS: Record<string, string> = {
   'toolman-guide': '内置课程：讲解 Toolman 各模块怎么用。',
 }
 
-export type ClassroomSidebarChapter = {
+type ClassroomSidebarChapter = {
   id: string
   title: string
   /** Parent 章 shown above the first 节 of that chapter. */
@@ -33,7 +33,7 @@ export type ClassroomSidebarChapter = {
   locked: boolean
 }
 
-export type ClassroomSidebarEntry = {
+type ClassroomSidebarEntry = {
   id: string
   label: string
   isGuide: boolean
@@ -66,7 +66,7 @@ export function orderClassroomCourses<
   return [...(guide ? [guide] : []), ...others]
 }
 
-export function classroomChaptersForCourse(
+function classroomChaptersForCourse(
   course: MobileClassroomCourse | null | undefined,
 ): ClassroomSidebarChapter[] {
   const syllabus = course?.syllabus
@@ -94,7 +94,7 @@ export function classroomSidebarEntries(
   }))
 }
 
-export function classroomFocusInputs(courses: MobileClassroomCourse[]) {
+function classroomFocusInputs(courses: MobileClassroomCourse[]) {
   return orderClassroomCourses(courses).map((course) => ({
     id: course.id,
     studyRecords: course.studyRecords,

@@ -8,8 +8,6 @@ import { p2pIpcSyncContentHandlers } from './p2p-ipc-handlers/p2p-ipc-sync-conte
 import { p2pIpcAgentHandlers } from './p2p-ipc-handlers/p2p-ipc-agents'
 import type { HandlerFn } from './p2p-ipc-handlers/types'
 
-export type { HandlerFn } from './p2p-ipc-handlers/types'
-
 export const p2pIpcHandlers: Partial<Record<IpcChannel, HandlerFn>> = {
   ...p2pIpcNetworkHandlers,
   ...p2pIpcWorkspaceHandlers,

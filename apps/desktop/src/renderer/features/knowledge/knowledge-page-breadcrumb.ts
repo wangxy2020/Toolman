@@ -9,7 +9,7 @@ import {
 } from './knowledge-sidebar-types'
 import type { KnowledgeFilePanelItem } from './KnowledgeBaseFilePanel'
 
-export function getDeleteFileMessageSuffix(section: KnowledgeSidebarSection): string {
+function getDeleteFileMessageSuffix(section: KnowledgeSidebarSection): string {
   return section === 'network'
     ? '删除后无法恢复。'
     : '程序记录与知识库文件夹中的副本都会删除，且无法恢复。'
@@ -28,7 +28,7 @@ export function buildDeleteConfirmMessage(
   return `确定删除选中的 ${ids.length} 个文件？${suffix}`
 }
 
-export interface BreadcrumbParams {
+interface BreadcrumbParams {
   section: KnowledgeSidebarSection
   activeId: string | null
   active: { name: string } | null

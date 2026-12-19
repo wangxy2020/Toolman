@@ -29,7 +29,7 @@ const CORE_PLANNER_TOOLS = [
 
 const OPTIONAL_PLANNER_TOOLS = ['agent_task_list'] as const
 
-export const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
+const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
   'excel-mcp-server': [
     'read_excel',
     'review_excel',
@@ -106,6 +106,8 @@ export const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
     'delete_entity',
     'set_layer',
     'create_group',
+    'move_into_group',
+    'explode_group',
     'boolean_operation',
     'measure_clearance',
     // Import repair / evidence (trunk)
@@ -117,36 +119,6 @@ export const REMOTE_SERVER_PLANNER_TOOLS: Record<string, string[]> = {
     'repair_imported_region',
   ],
 }
-
-/** Tools never allowed on branch-only SketchUp edits (must not invent import pipelines). */
-export const SKETCHUP_BRANCH_FORBIDDEN_TOOLS = [
-  'prepare_import_source',
-  'register_import_source',
-  'extract_floorplan_source',
-  'import_source_pipeline',
-  'import_floorplan_to_model',
-  'review_import_stages',
-  'validate_import_source_constraints',
-  'review_model_against_import_source',
-  'rescale_imported_model',
-  'normalize_imported_wall_alignment',
-  'repair_imported_corner_notch',
-  'repair_imported_region',
-  'generate_source_interpretation',
-  'get_import_summary',
-  'list_import_sessions',
-  'record_import_stage_timing',
-  'review_imported_boundary_coverage',
-  'repair_imported_boundary_coverage',
-  'review_imported_wall_space_consistency',
-  'repair_imported_shell_overreach',
-  'record_import_correction',
-  'merge_sheet_into_design_model',
-  'apply_design_model_correction',
-  'init_design_project',
-  'execute_project_model',
-  'build_and_execute_rectangular_space',
-] as const
 
 /** Short names exposed when planning a branch-only SketchUp tweak. */
 export const SKETCHUP_BRANCH_PHASE_TOOLS = [
@@ -163,6 +135,8 @@ export const SKETCHUP_BRANCH_PHASE_TOOLS = [
   'delete_entity',
   'set_layer',
   'create_group',
+  'move_into_group',
+  'explode_group',
   'create_box',
   'create_face',
   'create_line',
@@ -180,7 +154,7 @@ export const SKETCHUP_BRANCH_PHASE_TOOLS = [
 ] as const
 
 /** Short names by trunk phase key (for planner/reflection hints only). */
-export const SKETCHUP_TRUNK_PHASE_TOOLS: Record<string, readonly string[]> = {
+const SKETCHUP_TRUNK_PHASE_TOOLS: Record<string, readonly string[]> = {
   bridge: ['get_bridge_info', 'launch_sketchup_bridge'],
   inventory: ['get_bridge_info', 'get_project_state'],
   import: [
@@ -314,7 +288,7 @@ function addRemoteServerPlannerTools(
   }
 }
 
-export type PlannerToolHintPhase = 'branch' | 'trunk' | string
+type PlannerToolHintPhase = 'branch' | 'trunk' | string
 
 /**
  * Planner/reflection hint surface for a SketchUp phase.
@@ -349,7 +323,7 @@ function filterSketchUpNamesToPhase(toolNames: string[], phase: PlannerToolHintP
 }
 
 /** Cap MCP tool dump in planner/reflection prompts (full catalog burns huge tokens). */
-export function compactPlannerToolNamesForHint(toolNames: string[]): string[] {
+function compactPlannerToolNamesForHint(toolNames: string[]): string[] {
   // SketchUp tasks expose every MCP tool; no catalog compaction.
   return toolNames
 }
@@ -365,7 +339,7 @@ export function listPlannerToolNamesForTask(
  * Every tool the task's assistant can actually call: the prepared runtime surface,
  * else connected servers' own tool lists. Steps are checked against this list.
  */
-export function listAvailableToolNamesForTask(
+function listAvailableToolNamesForTask(
   task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'>,
 ): string[] {
   const cached = getCachedPlannerToolNames(task)
@@ -636,9 +610,7 @@ export function buildPlannerAvailableToolsHint(
   task: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot' | 'metadata'>,
   options?: { phase?: PlannerToolHintPhase },
 ): string {
-  const branchOnly = task.metadata?.branchOnlyEdit === true
-  const phase: PlannerToolHintPhase =
-    options?.phase ?? (branchOnly ? 'branch' : 'trunk')
+  const phase: PlannerToolHintPhase = options?.phase ?? 'trunk'
   let allowedTools = listPlannerToolNamesForTask(task)
   if (allowedTools.some((name) => name.includes('sketchup-mcp-server'))) {
     allowedTools = filterSketchUpNamesToPhase(allowedTools, phase)
@@ -648,24 +620,6 @@ export function buildPlannerAvailableToolsHint(
   const runtime = parseAssistantRuntime(assistant, task.workspaceId)
   const skillsHint = buildSkillsSystemHint(runtime.skillIds)
   const hasExcelMcp = allowedTools.some((name) => /read_excel|review_excel/i.test(name))
-  const hasSketchUpMcp = allowedTools.some((name) => /sketchup-mcp-server/i.test(name))
-
-  const sketchUpHint = !hasSketchUpMcp
-    ? ''
-    : phase === 'branch'
-      ? [
-          'SketchUp 分支微调：',
-          '先 get_selection_info，再 move/rotate/scale/apply_material/organize；多操作优先 execute_bridge_operation_batch。',
-          'entity_ids 可用 ["__SELECTION__"]。禁止空 {} 的 move_entity/place_component；place_component 必须带 component_name。',
-        ].join(' ')
-      : [
-          'SketchUp：由模型自行选择工具与顺序（不要套固定 P1–P8）。',
-          '路由：立方体/盒子→create_box；单墙→create_wall；门/窗→create_door/create_window；家具→search_components+place_component；灯→place_lighting；仅无图纸的「整房/矩形房间」才用 build_and_execute_rectangular_space。',
-          '按图建模：先写 floorplan_parse_report.md，然后在同一长任务里继续落模。用户只要求解析时，确认前禁止 execute_project_model、build_and_execute_rectangular_space、create_rectangular_room。',
-          '常用：get_bridge_info / create_box / create_wall / create_line / push_pull / place_component / import_source_pipeline / organize_project_entities / get_scene_info。地面沿墙内轮廓用 create_line 画闭合线，再用 push_pull 拉伸厚度。',
-          'place_component 必须含 component_name；禁止空 {}；禁止把 skill 名 sketchup/su 当 toolName；禁止用房间壳冒充立方体/单墙/家具。',
-        ].join(' ')
-
   return [
     '允许的工具名（禁止使用未列出的名称，如 web_search、create_file）：',
     allowedTools.map((item) => `- ${item}`).join('\n'),
@@ -675,7 +629,6 @@ export function buildPlannerAvailableToolsHint(
     hasExcelMcp
       ? 'Excel 统计/价格表类任务：优先用 mcp__excel-mcp-server__read_excel 读取数据，再用 fs_write 写 summary_report.csv；不要用手写 bash/openpyxl 替代 MCP。'
       : '目录表任务请用单步 bash 自包含完成；若拆成 fs_list + fs_write，write 的 content 可写表头或使用 {{PREV_STEP_OUTPUT}} 占位，执行器会自动注入上一步结果。',
-    sketchUpHint,
     '路径参数请使用相对路径（如 "."、"子目录名"、"IPC_Payment_data/xxx.xlsx"），不要写 /test 这类根路径。',
   ]
     .filter(Boolean)
@@ -707,8 +660,6 @@ export function normalizePlannerToolStep(
   }
 }
 
-const SKETCHUP_BRANCH_FORBIDDEN_SET = new Set<string>(SKETCHUP_BRANCH_FORBIDDEN_TOOLS)
-
 export function isUnsupportedPlannerTool(
   toolName: string,
   task?: Pick<AgentTask, 'assistantId' | 'workspaceId' | 'id' | 'workspaceRoot'> &
@@ -717,9 +668,7 @@ export function isUnsupportedPlannerTool(
   if (task) {
     const allowed = listAvailableToolNamesForTask(task)
     const resolved = resolvePlannerToolNameAgainstAllowed(toolName, allowed)
-    if (!allowed.includes(resolved)) return true
-    const short = resolved.includes('__') ? (resolved.split('__').pop() ?? resolved) : resolved
-    return task.metadata?.branchOnlyEdit === true && SKETCHUP_BRANCH_FORBIDDEN_SET.has(short)
+    return !allowed.includes(resolved)
   }
 
   const normalized = normalizePlannerToolName(toolName)

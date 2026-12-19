@@ -6,18 +6,18 @@ import { getDocumentRepository } from '../../db/repos'
 export const DEFAULT_KNOWLEDGE_CHAT_TOP_K = 16
 
 /** Max documents to expand into full indexed text per turn. */
-export const FULL_DOCUMENT_EXPAND_MAX_DOCS = 2
+const FULL_DOCUMENT_EXPAND_MAX_DOCS = 2
 
 /** Byte budget for expanded full-document text (UTF-8). */
-export const FULL_DOCUMENT_EXPAND_MAX_BYTES = 384 * 1024
+const FULL_DOCUMENT_EXPAND_MAX_BYTES = 384 * 1024
 
 /**
  * Local Ollama (esp. large MoE on Apple Metal) OOMs when chat injects ~384KB
  * of KB text. Use a compact profile for those providers.
  */
-export const OLLAMA_KNOWLEDGE_CHAT_TOP_K = 6
-export const OLLAMA_FULL_DOCUMENT_EXPAND_MAX_DOCS = 1
-export const OLLAMA_FULL_DOCUMENT_EXPAND_MAX_BYTES = 48 * 1024
+const OLLAMA_KNOWLEDGE_CHAT_TOP_K = 6
+const OLLAMA_FULL_DOCUMENT_EXPAND_MAX_DOCS = 1
+const OLLAMA_FULL_DOCUMENT_EXPAND_MAX_BYTES = 48 * 1024
 
 export type KnowledgeExpandProfile = 'full' | 'compact' | 'chunks'
 

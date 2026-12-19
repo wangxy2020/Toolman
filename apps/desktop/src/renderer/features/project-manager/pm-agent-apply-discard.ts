@@ -24,7 +24,7 @@ function writeSet(workspaceId: string, kind: string, set: Set<string>): void {
   }
 }
 
-export type PmAgentApplyDiscardKind =
+type PmAgentApplyDiscardKind =
   | 'plan'
   | 'resourcePlan'
   | 'resourceCatalog'

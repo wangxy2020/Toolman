@@ -1,13 +1,7 @@
 export type {
-  NativeDiscoveryConfig,
   NativeDeviceInfo,
   NativeDiscoveredNode,
   NativeConnectionInfo,
-  NativeConnectionConnectResult,
-  NativeAppendEventInput,
-  NativeWalEventRecord,
-  NativeIncomingMessage,
-  NativeInviteConnectResult,
 } from './p2p-bridge-types'
 
 import {

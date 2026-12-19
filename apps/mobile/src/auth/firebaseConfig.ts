@@ -1,6 +1,6 @@
 /** Public Firebase web config for mobile (same project as desktop intl auth). */
 
-export type MobileFirebaseConfig = {
+type MobileFirebaseConfig = {
   apiKey: string
   authDomain: string
   projectId: string

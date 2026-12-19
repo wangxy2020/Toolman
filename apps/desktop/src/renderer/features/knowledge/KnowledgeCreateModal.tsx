@@ -2,7 +2,7 @@ import { KnowledgeCreateSourceSummary } from './KnowledgeCreateSourceSummary'
 import type { KnowledgeCreateModalProps } from './knowledge-create-types'
 import { useKnowledgeCreateModal } from './useKnowledgeCreateModal'
 
-export type { KnowledgeCreateInput, KnowledgeSourcePick } from './knowledge-create-types'
+export type { KnowledgeCreateInput } from './knowledge-create-types'
 
 export function KnowledgeCreateModal(props: KnowledgeCreateModalProps) {
   const { onClose } = props

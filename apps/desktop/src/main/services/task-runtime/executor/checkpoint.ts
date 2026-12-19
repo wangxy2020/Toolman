@@ -22,7 +22,7 @@ import { sandboxFor } from '../../tool-executor/types'
 import type { ToolExecutionContext } from '../../tool-executor/types'
 import { getTaskWorkspacePaths, resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 
-export interface TaskCheckpointEntry {
+interface TaskCheckpointEntry {
   targetPath: string
   backupFile: string | null
   existed: boolean

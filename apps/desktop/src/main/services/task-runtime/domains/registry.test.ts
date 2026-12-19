@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { resolveDomainAdapter } from './registry'
 
 describe('domain adapter registry', () => {
-  it('routes SketchUp goals to sketchup adapter', () => {
-    expect(resolveDomainAdapter('按平面图在SU中建模').id).toBe('sketchup')
+  it('routes by SketchUp capability, not by the words', () => {
+    expect(resolveDomainAdapter('帮我看看', { hasSketchUpMcp: true }).id).toBe('sketchup')
+    expect(resolveDomainAdapter('按平面图在SU中建模').id).toBe('generic')
   })
 
   it('routes excel goals to excel-directory adapter', () => {

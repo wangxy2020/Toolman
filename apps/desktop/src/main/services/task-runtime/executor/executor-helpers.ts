@@ -215,11 +215,11 @@ export function failTask(task: AgentTask, reason: string): AgentTask {
   return failed
 }
 
-export function countCompletedToolSteps(history: TaskStepRecord[]): number {
+function countCompletedToolSteps(history: TaskStepRecord[]): number {
   return history.filter((step) => step.kind === 'tool' && step.status === 'completed').length
 }
 
-export function hasRemainingPendingToolSteps(task: AgentTask): boolean {
+function hasRemainingPendingToolSteps(task: AgentTask): boolean {
   return task.history.some((step) => step.status === 'pending' && step.kind === 'tool')
 }
 
@@ -248,7 +248,7 @@ export function finalizeExecutorCompletion(task: AgentTask): AgentTask {
   return completeTask(task)
 }
 
-export function completeTask(task: AgentTask): AgentTask {
+function completeTask(task: AgentTask): AgentTask {
   const completed = updateAgentTaskRecord(task.id, {
     status: 'completed',
     currentStepId: null,

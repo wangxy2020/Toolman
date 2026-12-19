@@ -11,4 +11,4 @@ export function useI18n(): I18nContextValue {
   return useContext(I18nContext) ?? fallback
 }
 
-export type { I18nContextValue, TranslateFn } from './I18nProvider'
+export type { TranslateFn } from './I18nProvider'

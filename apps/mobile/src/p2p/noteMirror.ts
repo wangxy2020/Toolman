@@ -4,7 +4,7 @@
  */
 import { getCurrentDataIdentity } from '../storage/identityScopeCore'
 
-export type GroupNoteMirror = {
+type GroupNoteMirror = {
   workspaceId: string
   noteId: string
   title: string
@@ -104,11 +104,6 @@ export function getNoteMirror(workspaceId: string, noteId: string): GroupNoteMir
 export function deleteNoteMirror(workspaceId: string, noteId: string): void {
   hydrate()
   if (mirrors.delete(keyOf(workspaceId, noteId))) persist()
-}
-
-export function listNoteMirrors(workspaceId: string): GroupNoteMirror[] {
-  hydrate()
-  return Array.from(mirrors.values()).filter((item) => item.workspaceId === workspaceId)
 }
 
 export function resetNoteMirrorsForTests(): void {

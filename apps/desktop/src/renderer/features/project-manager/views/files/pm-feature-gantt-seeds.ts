@@ -70,7 +70,7 @@ export function collectGanttProcurementSeeds(
  * Order material seeds like the resource list (top → bottom).
  * Unmatched seeds follow at the end by name.
  */
-export function orderProcurementSeedsByResourceCatalog(
+function orderProcurementSeedsByResourceCatalog(
   seeds: readonly GanttFeatureSeed[],
   resourceCatalog: readonly PmResourceRow[],
 ): GanttFeatureSeed[] {
@@ -233,7 +233,7 @@ export function collectGanttCostSeeds(
  * Order 资金 seeds: 分类 → 分部名称 → 价格表行顺序.
  * Unmatched seeds (not in catalog) follow at the end by type, section, then name.
  */
-export function orderCostSeedsByCatalog(
+function orderCostSeedsByCatalog(
   seeds: readonly GanttCostSeed[],
   costCatalog: readonly PmCostRow[],
 ): GanttCostSeed[] {

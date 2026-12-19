@@ -6,14 +6,14 @@ import {
   sanitizeParsePreviewContent,
 } from './translation-page-source-quality'
 
-export interface CachedPageText {
+interface CachedPageText {
   sourceText: string
   translatedText: string
   parsedMarkdown?: string
   status: Extract<DocumentPageStatus, 'done' | 'empty' | 'idle'>
 }
 
-export interface CachedParsePage {
+interface CachedParsePage {
   translatedText: string
   parsedMarkdown?: string
   status: Extract<DocumentPageStatus, 'parsed' | 'empty'>
@@ -66,12 +66,12 @@ function isPageImageKeyPinned(key: string): boolean {
   return (pinnedPageImageKeys.get(key) ?? 0) > 0
 }
 
-export function parsePageCacheKey(documentId: string, pageNumber: number): string {
+function parsePageCacheKey(documentId: string, pageNumber: number): string {
   // v7: parse uses translate block layout (plain+pipes), not GFM→HTML.
   return `${documentId}::parse:v7::${pageNumber}`
 }
 
-export function sourceTextCacheKey(filePath: string, pageNumber: number): string {
+function sourceTextCacheKey(filePath: string, pageNumber: number): string {
   return `${filePath}::${pageNumber}`
 }
 
@@ -127,7 +127,7 @@ export function getCachedPageText(key: string): CachedPageText | null {
   return pageTextCache.get(key) ?? null
 }
 
-export function setCachedPageText(key: string, value: CachedPageText): void {
+function setCachedPageText(key: string, value: CachedPageText): void {
   pageTextCache.delete(key)
   pageTextCache.set(key, value)
   while (pageTextCache.size > MAX_TRANSLATION_PAGE_CACHE) {
@@ -137,11 +137,11 @@ export function setCachedPageText(key: string, value: CachedPageText): void {
   }
 }
 
-export function getCachedParsePage(documentId: string, pageNumber: number): CachedParsePage | null {
+function getCachedParsePage(documentId: string, pageNumber: number): CachedParsePage | null {
   return parsePageCache.get(parsePageCacheKey(documentId, pageNumber)) ?? null
 }
 
-export function setCachedParsePage(
+function setCachedParsePage(
   documentId: string,
   pageNumber: number,
   value: CachedParsePage,
@@ -194,21 +194,6 @@ export function setCachedPageImage(key: string, objectUrl: string): void {
     if (!evicted) break
   }
   notifyPageImageCacheListeners()
-}
-
-export function rememberPageImageInflight(key: string, factory: () => Promise<string>): Promise<string> {
-  const existing = previewImageInflight.get(key)
-  if (existing) return existing
-  const pending = factory()
-  const tracked = pending.finally(() => {
-    if (previewImageInflight.get(key) === tracked) previewImageInflight.delete(key)
-  })
-  previewImageInflight.set(key, tracked)
-  return tracked
-}
-
-export function getPageImageInflight(key: string): Promise<string> | null {
-  return previewImageInflight.get(key) ?? null
 }
 
 /** Drop in-memory parse/translate text caches for one document (清空 / reopen fresh). */

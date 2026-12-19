@@ -1,6 +1,6 @@
 const KEY = 'toolman.mobile.deviceEd25519.v1'
 
-export type MobileDeviceKeyPair = {
+type MobileDeviceKeyPair = {
   publicKeyB64: string
   privateJwk: JsonWebKey
 }
@@ -47,7 +47,7 @@ function bytesToB64(bytes: Uint8Array): string {
   return globalThis.btoa(binary)
 }
 
-export function canUseEd25519(): boolean {
+function canUseEd25519(): boolean {
   return typeof crypto !== 'undefined' && typeof crypto.subtle?.generateKey === 'function'
 }
 

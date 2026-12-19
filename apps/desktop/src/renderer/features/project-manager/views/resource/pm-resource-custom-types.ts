@@ -25,7 +25,7 @@ export function readCustomTypeNameCatalog(workspaceId: string): string[] {
   }
 }
 
-export function writeCustomTypeNameCatalog(
+function writeCustomTypeNameCatalog(
   workspaceId: string,
   names: readonly string[],
 ): string[] {

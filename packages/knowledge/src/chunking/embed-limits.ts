@@ -36,7 +36,7 @@ export function resolveEmbedTokenBudget(maxTokens: number): number {
   return Math.max(MIN_EMBED_CHARS, Math.min(maxTokens, EMBED_CHUNK_TOKEN_HARD_CAP))
 }
 
-export function estimateTokensPerChar(text: string): number {
+function estimateTokensPerChar(text: string): number {
   const sample = text.slice(0, 4096)
   if (!sample) return MIN_TOKENS_PER_CHAR
   return approxTokenCount(sample) / sample.length
@@ -54,7 +54,7 @@ export function maxEmbedCharsForText(
   return Math.max(MIN_EMBED_CHARS, Math.min(fromEstimate, modelCharLimit, boundedTokens))
 }
 
-export function splitTextByMaxChars(text: string, maxChars: number, overlapChars = 0): string[] {
+function splitTextByMaxChars(text: string, maxChars: number, overlapChars = 0): string[] {
   const normalized = text.replace(/\r\n/g, '\n').trim()
   if (!normalized) return []
   if (normalized.length <= maxChars) return [normalized]

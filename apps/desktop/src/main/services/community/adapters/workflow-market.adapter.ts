@@ -16,7 +16,7 @@ export const WorkflowMarketManifestSchema = z.object({
   requiredSkillIds: z.array(z.string()).optional(),
 })
 
-export interface WorkflowMarketInstallInput {
+interface WorkflowMarketInstallInput {
   manifest: Record<string, unknown>
   packagePath: string
   resourceId: string

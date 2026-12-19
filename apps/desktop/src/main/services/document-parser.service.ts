@@ -3,7 +3,6 @@ import {
   type ParseFileOptions,
 } from '@toolman/knowledge'
 import type {
-  DocumentParseProfile,
   DocumentParseRequest,
   DocumentParseResult,
 } from '@toolman/opendataloader'
@@ -16,8 +15,6 @@ import { parseOdlWithOptionalHybridRetry } from './document-parser-ingest'
 import { parsePdfDocumentOdlPreview } from './document-parser-odl-preview'
 import { parsePdfDocumentTranslation } from './document-parser-translation'
 import { parsePdfDocumentBuiltin } from './document-parser-chat'
-
-export type { DocumentParseProfile, DocumentParseRequest, DocumentParseResult }
 
 export interface PdfDocumentParseRequest extends DocumentParseRequest {
   workspaceId?: string | null
@@ -98,7 +95,6 @@ export {
 export {
   parseIngestDocumentFile,
   tryParseIngestWithOdl,
-  isOdlIngestResultInsufficient,
 } from './document-parser-ingest'
 export { parseChatPdfAttachment } from './document-parser-chat'
 export { isPdfExtractedTextInsufficient }

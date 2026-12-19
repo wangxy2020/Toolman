@@ -8,7 +8,7 @@ import { localP2pClientDeviceKind } from './deviceKind'
 import { recordP2pPathMetric } from './pathMetrics'
 import { resolveJoinSession } from './unpackInvite'
 
-export type CompleteInviteWebRtcResult =
+type CompleteInviteWebRtcResult =
   | { ok: true }
   | { ok: false; skipped: true; reason: 'no-webrtc' | 'no-offer'; message: string }
   | { ok: false; skipped?: false; message: string }

@@ -38,7 +38,7 @@ export const PM_RESOURCE_PRIMARY_TYPES = [
 ] as const satisfies readonly PmResourceType[]
 
 /** Cost types nested under「成本资源」(管理 … 成本预算). */
-export const PM_RESOURCE_COST_TYPES = [
+const PM_RESOURCE_COST_TYPES = [
   'management',
   'fees',
   'comprehensive',
@@ -51,7 +51,7 @@ export const PM_RESOURCE_COST_TYPES = [
   'costBudget',
 ] as const satisfies readonly PmResourceType[]
 
-export type PmResourceCostType = (typeof PM_RESOURCE_COST_TYPES)[number]
+type PmResourceCostType = (typeof PM_RESOURCE_COST_TYPES)[number]
 
 export function isPmResourceCostType(value: unknown): value is PmResourceCostType {
   return typeof value === 'string' && (PM_RESOURCE_COST_TYPES as readonly string[]).includes(value)
@@ -145,7 +145,7 @@ export function parseCustomTypeSelectValue(
   return null
 }
 
-export const CUSTOM_RESOURCE_VIEW_PREFIX = 'customName:' as const
+const CUSTOM_RESOURCE_VIEW_PREFIX = 'customName:' as const
 
 export function encodeCustomResourceViewFilter(name: string): string {
   return `${CUSTOM_RESOURCE_VIEW_PREFIX}${name}`
@@ -223,7 +223,7 @@ export const DEFAULT_UNIT_PRICE_BY_NAME = new Map(
 )
 
 /** Legacy display names normalized onto the current project vocabulary. */
-export const RESOURCE_NAME_ALIASES: Readonly<Record<string, string>> = {
+const RESOURCE_NAME_ALIASES: Readonly<Record<string, string>> = {
   普通工人: '普通工',
   方林: '方木',
   施工图预算: '施工预算',
@@ -281,7 +281,7 @@ export const ENSURE_NAMED_DEFAULTS: ReadonlyArray<{ type: PmResourceType; name: 
  * Built-in budget rows removed from「全部项目」defaults; strip if still present
  * so hydrate/localStorage cannot resurrect them after delete.
  */
-export const RETIRED_SHARED_BUDGET_DEFAULTS: ReadonlySet<string> = new Set([
+const RETIRED_SHARED_BUDGET_DEFAULTS: ReadonlySet<string> = new Set([
   'investment\0投资估算',
   'designEstimate\0设计概算',
   'constructionBudget\0施工预算',

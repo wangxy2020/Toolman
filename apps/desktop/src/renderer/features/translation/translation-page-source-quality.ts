@@ -1103,7 +1103,7 @@ export function stripInventedTranslationTables(text: string): string {
 }
 
 /** True only for pipe dumps that promote to a real claim/schedule table. */
-export function hasPromotablePipeTable(text: string): boolean {
+function hasPromotablePipeTable(text: string): boolean {
   const body = text.trim()
   if (!body || !/\|/.test(body) || /<table\b/i.test(body)) return false
   // Cover-page pipe noise often has a dangling `|---` — never treat as data table.

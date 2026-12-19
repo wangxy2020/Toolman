@@ -69,7 +69,7 @@ export function resolveGhostRange(
   return barPercentsInRange(ghost.startDate, ghost.dueDate, rangeStart, rangeEnd)
 }
 
-export type ScheduleVarianceTone = 'behind' | 'ahead' | 'ontrack'
+type ScheduleVarianceTone = 'behind' | 'ahead' | 'ontrack'
 
 /** Classify actual-vs-planned variance for bar/progress-line styling. */
 export function resolveVarianceTone(variancePct: number): ScheduleVarianceTone {

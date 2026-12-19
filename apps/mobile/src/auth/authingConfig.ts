@@ -1,6 +1,6 @@
 /** Authing app config for mobile CN OTP (same tenant as desktop). */
 
-export type MobileAuthingConfig = {
+type MobileAuthingConfig = {
   appId: string
   appHost: string
   appSecret?: string

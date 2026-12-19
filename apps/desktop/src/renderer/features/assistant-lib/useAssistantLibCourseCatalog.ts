@@ -8,7 +8,7 @@ import {
   type Session,
 } from '@toolman/shared'
 
-export type CourseChapter = {
+type CourseChapter = {
   id: string
   title: string
   label: string
@@ -17,7 +17,7 @@ export type CourseChapter = {
 }
 
 /** Front-matter titles that should never appear as sidebar chapter menus. */
-export function isSidebarChapterNoise(title: string): boolean {
+function isSidebarChapterNoise(title: string): boolean {
   const cleaned = title
     .normalize('NFKC')
     .replace(/[\u0000-\u001F\u007F]/g, '')
@@ -34,7 +34,7 @@ export function isSidebarChapterNoise(title: string): boolean {
   )
 }
 
-export function resolveCourseKbId(session: Session): string | null {
+function resolveCourseKbId(session: Session): string | null {
   const meta = parseAssistantLibSessionMeta(session.metadata)
   return meta?.kbIds?.[0] ?? null
 }

@@ -8,7 +8,7 @@ import ProjectInfoDialog from '../schedule/ProjectInfoDialog'
 import { readSharedFeatureSaveMeta, readSharedFeatureVersion } from './pm-features-catalog'
 import type { ProjectManagementFilesPanelState } from './useProjectManagementFilesPanel'
 
-export interface ProjectManagementFilesPanelDialogsProps {
+interface ProjectManagementFilesPanelDialogsProps {
   state: ProjectManagementFilesPanelState
   onProjectsChange?: () => void
 }

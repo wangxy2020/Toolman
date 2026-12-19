@@ -8,7 +8,7 @@ const CommunitySyncConfigSchema = z.object({
   requireSignedUpdates: z.boolean().default(true),
 })
 
-export type CommunitySyncConfig = z.infer<typeof CommunitySyncConfigSchema>
+type CommunitySyncConfig = z.infer<typeof CommunitySyncConfigSchema>
 
 const DEFAULT_CONFIG: CommunitySyncConfig = {
   yjsEnabled: true,

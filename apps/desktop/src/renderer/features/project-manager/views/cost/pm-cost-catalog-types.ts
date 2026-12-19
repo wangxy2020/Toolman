@@ -65,7 +65,7 @@ export const PM_COST_RESOURCE_TYPES = [
   'instrument',
 ] as const satisfies readonly PmCostType[]
 
-export type PmCostResourceType = (typeof PM_COST_RESOURCE_TYPES)[number]
+type PmCostResourceType = (typeof PM_COST_RESOURCE_TYPES)[number]
 
 export function isPmCostResourceType(value: unknown): value is PmCostResourceType {
   return (

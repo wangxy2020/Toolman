@@ -33,7 +33,7 @@ const stroke = (color: string) => ({
   strokeLinejoin: 'round' as const,
 })
 
-export function IconKpiBuilding({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiBuilding({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" {...stroke(color)} />
@@ -47,7 +47,7 @@ export function IconKpiBuilding({ size = 18, color = 'currentColor' }: IconProps
   )
 }
 
-export function IconKpiDollar({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiDollar({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Circle cx="12" cy="12" r="10" {...stroke(color)} />
@@ -57,7 +57,7 @@ export function IconKpiDollar({ size = 18, color = 'currentColor' }: IconProps) 
   )
 }
 
-export function IconKpiWallet({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiWallet({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path
@@ -69,7 +69,7 @@ export function IconKpiWallet({ size = 18, color = 'currentColor' }: IconProps) 
   )
 }
 
-export function IconKpiTrending({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiTrending({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Polyline points="22 7 13.5 15.5 8.5 10.5 2 17" {...stroke(color)} />
@@ -78,7 +78,7 @@ export function IconKpiTrending({ size = 18, color = 'currentColor' }: IconProps
   )
 }
 
-export function IconKpiLayers({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiLayers({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path
@@ -91,7 +91,7 @@ export function IconKpiLayers({ size = 18, color = 'currentColor' }: IconProps) 
   )
 }
 
-export function IconKpiAlert({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiAlert({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path
@@ -104,7 +104,7 @@ export function IconKpiAlert({ size = 18, color = 'currentColor' }: IconProps) {
   )
 }
 
-export function IconKpiShield({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiShield({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" {...stroke(color)} />
@@ -114,7 +114,7 @@ export function IconKpiShield({ size = 18, color = 'currentColor' }: IconProps) 
   )
 }
 
-export function IconKpiTarget({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiTarget({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Circle cx="12" cy="12" r="10" {...stroke(color)} />
@@ -124,7 +124,7 @@ export function IconKpiTarget({ size = 18, color = 'currentColor' }: IconProps) 
   )
 }
 
-export function IconKpiClipboard({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiClipboard({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Rect x="8" y="2" width="8" height="4" rx="1" {...stroke(color)} />
@@ -137,7 +137,7 @@ export function IconKpiClipboard({ size = 18, color = 'currentColor' }: IconProp
   )
 }
 
-export function IconKpiCalendar({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiCalendar({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M8 2v4" {...stroke(color)} />
@@ -149,7 +149,7 @@ export function IconKpiCalendar({ size = 18, color = 'currentColor' }: IconProps
   )
 }
 
-export function IconKpiCheck({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiCheck({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Rect x="3" y="5" width="6" height="6" rx="1" {...stroke(color)} />
@@ -161,7 +161,7 @@ export function IconKpiCheck({ size = 18, color = 'currentColor' }: IconProps) {
   )
 }
 
-export function IconKpiBan({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiBan({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Circle cx="12" cy="12" r="10" {...stroke(color)} />
@@ -170,7 +170,7 @@ export function IconKpiBan({ size = 18, color = 'currentColor' }: IconProps) {
   )
 }
 
-export function IconKpiList({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiList({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M13 5h8" {...stroke(color)} />
@@ -182,7 +182,7 @@ export function IconKpiList({ size = 18, color = 'currentColor' }: IconProps) {
   )
 }
 
-export function IconKpiHandshake({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiHandshake({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="m11 17 2 2a1 1 0 1 0 3-3" {...stroke(color)} />
@@ -194,7 +194,7 @@ export function IconKpiHandshake({ size = 18, color = 'currentColor' }: IconProp
   )
 }
 
-export function IconKpiFile({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiFile({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" {...stroke(color)} />
@@ -206,7 +206,7 @@ export function IconKpiFile({ size = 18, color = 'currentColor' }: IconProps) {
   )
 }
 
-export function IconKpiFolder({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiFolder({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2A2 2 0 0 0 12.07 6H20a2 2 0 0 1 2 2v2" {...stroke(color)} />
@@ -214,7 +214,7 @@ export function IconKpiFolder({ size = 18, color = 'currentColor' }: IconProps) 
   )
 }
 
-export function IconKpiArchive({ size = 18, color = 'currentColor' }: IconProps) {
+function IconKpiArchive({ size = 18, color = 'currentColor' }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Rect x="2" y="3" width="20" height="5" rx="1" {...stroke(color)} />

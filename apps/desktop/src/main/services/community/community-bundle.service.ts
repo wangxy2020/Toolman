@@ -9,7 +9,7 @@ import {
   type CommunityKnowledgeBundleImportResult,
 } from './adapters/knowledge-bundle.adapter'
 
-export interface CommunityBundleApplyResult {
+interface CommunityBundleApplyResult {
   agentPackage?: CommunityAgentPackageImportResult
   knowledgeBundle?: CommunityKnowledgeBundleImportResult
 }

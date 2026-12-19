@@ -14,7 +14,7 @@ import {
   LEGACY_DEFAULT_FOLDER_KB_NAMES,
 } from './constants'
 
-export function isPathInsideFolder(folderPath: string, filePath: string): boolean {
+function isPathInsideFolder(folderPath: string, filePath: string): boolean {
   const root = resolve(folderPath)
   const target = resolve(filePath)
   return target === root || target.startsWith(`${root}${sep}`)

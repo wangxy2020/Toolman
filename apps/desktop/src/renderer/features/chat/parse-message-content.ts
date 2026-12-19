@@ -1,4 +1,4 @@
-export type MessageSegment =
+type MessageSegment =
   | { type: 'markdown'; text: string }
   | { type: 'tool'; name: string; arguments?: string; result: string; status: 'done' | 'running' }
 

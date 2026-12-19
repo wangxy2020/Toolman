@@ -21,7 +21,7 @@ import type { PdfDocumentParseRequest } from './document-parser.service'
 
 export const DEFAULT_ODL_TIMEOUT_MS = 5 * 60 * 1000
 /** Full-document ODL + Hybrid OCR for scanned PDFs (translation preview). */
-export const ODL_HYBRID_PARSE_TIMEOUT_MS = 45 * 60 * 1000
+const ODL_HYBRID_PARSE_TIMEOUT_MS = 45 * 60 * 1000
 
 export type OdlParseRequest = Pick<
   DocumentParseRequest,
@@ -203,7 +203,7 @@ export function renormalizeOdlPageRangeResult(
 }
 
 /** Apply OCR-noise guard synchronously — no per-page ODL re-parse (each re-parse spawns a JVM). */
-export function applyOdlDocumentGuard(result: DocumentParseResult): DocumentParseResult {
+function applyOdlDocumentGuard(result: DocumentParseResult): DocumentParseResult {
   const guarded = guardOdlDocumentPages({
     pages: result.pages,
     plainText: result.plainText,

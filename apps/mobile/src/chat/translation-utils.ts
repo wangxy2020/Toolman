@@ -1,6 +1,6 @@
 import type { TranslationLanguage } from '@toolman/shared'
 
-export const DEFAULT_TRANSLATION_LANGUAGES: [TranslationLanguage, TranslationLanguage] = [
+const DEFAULT_TRANSLATION_LANGUAGES: [TranslationLanguage, TranslationLanguage] = [
   'zh',
   'en',
 ]
@@ -41,7 +41,7 @@ export function translationLanguageLabel(language: TranslationLanguage): string 
   return language === 'zh' ? '中文' : 'English'
 }
 
-export type ComposerTranslateSnapshot = {
+type ComposerTranslateSnapshot = {
   original: string
   translated: string
 }

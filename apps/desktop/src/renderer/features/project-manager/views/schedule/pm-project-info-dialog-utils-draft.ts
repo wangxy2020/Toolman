@@ -169,7 +169,7 @@ export function toDraft(project: PmProject): ProjectInfoDraft {
   }
 }
 
-export function parseOptionalNumber(raw: string): number | undefined {
+function parseOptionalNumber(raw: string): number | undefined {
   const trimmed = raw.trim()
   if (!trimmed) return undefined
   const value = Number(trimmed)

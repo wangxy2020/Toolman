@@ -27,7 +27,7 @@ import { updatePmWorkItem } from './pm-work-item.service'
 import { getSharedResourceCatalog } from './pm-shared-resource-catalog.service'
 import { getSharedCostCatalog } from './pm-shared-cost-catalog.service'
 
-export const PmSmartAssignInputSchema = z.object({
+const PmSmartAssignInputSchema = z.object({
   workspaceId: z.string().uuid(),
   projectId: z.string().uuid(),
   kind: z.enum(['resource', 'cost']),

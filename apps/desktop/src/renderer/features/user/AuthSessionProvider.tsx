@@ -16,8 +16,6 @@ import {
   type AuthSessionContextValue,
 } from './auth-session-context'
 
-export type { AuthSessionContextValue }
-
 export function AuthSessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null)
   const [loading, setLoading] = useState(true)

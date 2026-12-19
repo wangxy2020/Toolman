@@ -1,5 +1,5 @@
 /** ContentEditable often leaves a trailing <br> that doubles the first row height. */
-export function trimPhantomBreaks(element: HTMLElement): void {
+function trimPhantomBreaks(element: HTMLElement): void {
   while (element.lastChild?.nodeName === 'BR' && element.childNodes.length > 1) {
     element.removeChild(element.lastChild)
   }
@@ -9,7 +9,7 @@ export function trimPhantomBreaks(element: HTMLElement): void {
   }
 }
 
-export function isContrastParagraphEmpty(element: HTMLElement): boolean {
+function isContrastParagraphEmpty(element: HTMLElement): boolean {
   return !(element.innerText ?? '').replace(/\u00a0/g, '').trim()
 }
 
@@ -28,7 +28,7 @@ export function formatContrastLineLabel(lineNumber: number): string | null {
   return String(lineNumber)
 }
 
-export function applyContrastLineLabel(element: HTMLElement, lineNumber: number): void {
+function applyContrastLineLabel(element: HTMLElement, lineNumber: number): void {
   const label = formatContrastLineLabel(lineNumber)
   if (label) {
     element.dataset.lineLabel = label
@@ -41,7 +41,7 @@ export function applyContrastLineLabel(element: HTMLElement, lineNumber: number)
  * Number gutters by cumulative hard lines (5, 10, …), not paragraph indices.
  * The label is attached to the block whose first line is that line number.
  */
-export function normalizeContrastBlocks(column: HTMLElement, placeholder?: string): void {
+function normalizeContrastBlocks(column: HTMLElement, placeholder?: string): void {
   let lineNumber = 1
   Array.from(column.children).forEach((block, index) => {
     const element = block as HTMLElement

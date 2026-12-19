@@ -15,7 +15,7 @@ import {
 } from './knowledge-ingest-shared'
 import { registerStorageOnlyFileAtPath } from './knowledge-ingest-file'
 
-export const APP_EXIT_INTERRUPT_MESSAGE =
+const APP_EXIT_INTERRUPT_MESSAGE =
   '应用已退出，索引任务中断。请在设置 → 索引任务中点击重试，或点击文件旁的重新向量化。'
 
 function isHttpUrl(path: string | null | undefined): boolean {
@@ -23,7 +23,7 @@ function isHttpUrl(path: string | null | undefined): boolean {
   return path.startsWith('http://') || path.startsWith('https://')
 }
 
-export function isAppExitInterruptError(errorJson: string | null | undefined): boolean {
+function isAppExitInterruptError(errorJson: string | null | undefined): boolean {
   if (!errorJson) return false
   return errorJson.includes('应用已退出，索引任务中断')
 }

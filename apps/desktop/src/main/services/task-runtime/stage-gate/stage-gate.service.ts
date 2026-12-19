@@ -12,13 +12,13 @@ import { isTerminalTaskStatus } from '../state-machine'
 import { emitTaskFinished, emitTaskRetry } from '../task-event.service'
 import { updateAgentTaskRecord } from '../store'
 
-export interface StageGateResult {
+interface StageGateResult {
   task: AgentTask
   verdict?: TaskReflectionVerdict
   terminal: boolean
 }
 
-export interface StageGateOptions {
+interface StageGateOptions {
   stepId: string
   signal?: AbortSignal
 }

@@ -14,7 +14,7 @@ export type PdfTextItem = {
   fontName?: string
 }
 
-export interface PdfPageLayout {
+interface PdfPageLayout {
   text: string
   /** Line-level blocks in PDF points (scale=1, bottom-left origin). */
   blocks: PdfLayoutBlock[]

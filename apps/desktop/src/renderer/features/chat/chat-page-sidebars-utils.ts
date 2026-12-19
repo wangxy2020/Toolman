@@ -22,7 +22,7 @@ const LOCAL_SECTION_RESET_IDS = new Set([
   FILE_REGISTRY_TOOL_ID,
 ])
 
-export function findFirstSavedSharedKnowledge(items: KnowledgeBase[]): KnowledgeBase | undefined {
+function findFirstSavedSharedKnowledge(items: KnowledgeBase[]): KnowledgeBase | undefined {
   return items.find(
     (item) =>
       item.kind === 'shared' &&

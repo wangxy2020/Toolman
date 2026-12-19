@@ -7,7 +7,7 @@ export interface GroupMemberResourceSection {
   resources: P2pSharedResource[]
 }
 
-export function resolveMemberDisplayName(
+function resolveMemberDisplayName(
   memberId: string,
   members: P2pMember[],
   unknownMemberLabel: string,

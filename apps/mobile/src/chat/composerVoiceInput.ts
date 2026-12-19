@@ -1,6 +1,6 @@
 export const VOICE_HOLD_HINT = '长按麦克风说话，松手结束。不会弹出输入键盘。'
 
-export const VOICE_UNSUPPORTED_MESSAGE =
+const VOICE_UNSUPPORTED_MESSAGE =
   '当前环境不支持应用内语音识别。请在网页端（Chrome / Edge / Safari）长按麦克风，或使用系统输入法语音。'
 
 export function appendVoiceTranscript(base: string, incoming: string): string {

@@ -400,8 +400,6 @@ def test_execute_project_execution_plan_can_clean_before_replay(tmp_path):
         "Furniture",
         "Lighting",
         "Materials",
-        "Floors",
-        "Ceilings",
     ]
     assert result.get("stale_execution_feedback") is not None
     assert "design_model" not in result
@@ -947,3 +945,23 @@ def test_low_wall_window_keeps_a_usable_height():
     assert sill + height <= 1030.0
     assert "height" in assumed
     assert "sill_height" in assumed
+
+
+def test_execute_project_model_rejects_empty_design_without_walls(tmp_path):
+    init_project(tmp_path)
+    called = False
+
+    def fake_execute(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        return {"status": "success", "executed_count": 0, "requested_count": 0, "results": []}
+
+    result = execute_project_execution_plan(
+        tmp_path,
+        clean_before_execute=True,
+        execute_fn=fake_execute,
+    )
+
+    assert result["status"] == "not_executed"
+    assert "还没有墙" in str(result.get("reason") or "")
+    assert called is False

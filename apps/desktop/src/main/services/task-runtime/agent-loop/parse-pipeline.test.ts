@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { PARSE_INTERPRETATION_PATH, runFloorplanParsePipeline, type PipelineStepRunner } from './parse-pipeline'
+import {
+  groupPendingIssues,
+  PARSE_INTERPRETATION_PATH,
+  runFloorplanParsePipeline,
+  type PipelineStepRunner,
+} from './parse-pipeline'
 
 const TOOLS = [
   'mcp__sketchup-mcp-server__import_floorplan_to_model',
@@ -111,6 +116,31 @@ describe('floorplan parse pipeline', () => {
     expect(result.status).toBe('needs_review')
   })
 
+  it('passes before modeling when only the scene stages are pending, and points to the model pipeline', async () => {
+    const result = JSON.parse(
+      await runFloorplanParsePipeline({
+        workingDirectory: workspace(true),
+        toolNames: TOOLS,
+        runStep: async (name) => {
+          if (name.endsWith('import_floorplan_to_model')) return { failed: false, output: '{"status":"imported","import_id":"import_001"}' }
+          if (name.endsWith('review_import_stages')) {
+            return {
+              failed: false,
+              output: JSON.stringify({
+                overall_status: 'needs_review',
+                stage_statuses: { openings: 'complete', execution_sync: 'pending', scene_reconciliation: 'pending' },
+              }),
+            }
+          }
+          if (name.endsWith('validate_import_source_constraints')) return { failed: false, output: '{"status":"passed"}' }
+          return { failed: false, output: '{"source_kind": "vector", "source_file": "plan.dwg"}' }
+        },
+      }),
+    )
+    expect(result.status).toBe('passed')
+    expect(result.next_step).toContain('toolman_floorplan_model_pipeline')
+  })
+
   it('holds the parse for review when the vector self-check reports a blocker', async () => {
     const root = workspace(true)
     writeFileSync(
@@ -141,5 +171,32 @@ describe('floorplan parse pipeline', () => {
       pending: ['墙_003 厚度 50mm'],
       auto_fixed_count: 1,
     })
+  })
+
+  it('reads per-wall findings of one kind as one pending item', () => {
+    const warn = (code: string, message: string, extra: Record<string, unknown> = {}) => ({
+      code,
+      severity: 'warning' as const,
+      message,
+      ...extra,
+    })
+    expect(
+      groupPendingIssues([
+        warn('single_line_wall', '墙_001 只有一条墙线，厚度按默认 120mm。'),
+        warn('dangling_wall_end', '墙_001 的起点没有接上其他墙，可能漏了一段墙或墙线断开。'),
+        warn('single_line_wall', '墙_008 只有一条墙线，厚度按默认 275mm。'),
+        warn('thin_wall', '墙_009 厚 40mm，薄于常见墙体。'),
+        warn('dangling_wall_end', '墙_019 的终点没有接上其他墙，可能漏了一段墙或墙线断开。'),
+        warn('floor_edge_unbacked', 'space_014 地面边 (1,2)→(3,4) 不沿墙面，可能缺墙或空间划分有误。', { space_id: 'space_014' }),
+        warn('floor_edge_unbacked', 'space_014 地面边 (5,6)→(7,8) 不沿墙面，可能缺墙或空间划分有误。', { space_id: 'space_014' }),
+        warn('floor_edge_unbacked', 'space_015 地面边 (9,9)→(9,8) 不沿墙面，可能缺墙或空间划分有误。', { space_id: 'space_015' }),
+      ]),
+    ).toEqual([
+      '2 段墙只有一条墙线，厚度按图层默认值：墙_001 120mm、墙_008 275mm。',
+      '2 处墙端没有接上其他墙，可能漏了墙或墙线断开：墙_001 起点、墙_019 终点。',
+      '墙_009 厚 40mm，薄于常见墙体。',
+      'space_014 有 2 条地面边不沿墙面，可能缺墙或空间划分有误：(1,2)→(3,4)；(5,6)→(7,8)。',
+      'space_015 地面边 (9,9)→(9,8) 不沿墙面，可能缺墙或空间划分有误。',
+    ])
   })
 })

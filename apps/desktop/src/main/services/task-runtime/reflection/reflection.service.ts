@@ -25,8 +25,6 @@ import {
 
 export {
   ReflectionError,
-  type TaskReflectionOptions,
-  type TaskReflectionOutput,
 } from './reflection-types'
 
 function assertTaskReflectable(task: AgentTask): void {

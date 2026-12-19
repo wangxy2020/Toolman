@@ -40,7 +40,7 @@ export function emptyDraft(fallbackType: PmCostType): DraftRow {
   }
 }
 
-export function parseNumber(raw: unknown): number | null {
+function parseNumber(raw: unknown): number | null {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw
   if (typeof raw !== 'string') return null
   const trimmed = raw.trim().replace(/,/g, '')

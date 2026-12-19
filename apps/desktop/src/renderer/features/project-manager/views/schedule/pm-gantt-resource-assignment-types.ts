@@ -17,7 +17,7 @@ export type TaskResourceAssignment = {
   note: string
 }
 
-export type ResourceColumnField = 'type' | 'name' | 'qty' | 'input'
+type ResourceColumnField = 'type' | 'name' | 'qty' | 'input'
 
 export const EMPTY_TASK_RESOURCE_ASSIGNMENT: TaskResourceAssignment = {
   resourceId: null,
@@ -50,7 +50,7 @@ export function isEmptyAssignment(assignment: TaskResourceAssignment): boolean {
 }
 
 /** Column display order: 人力 → 辅材 → 材料 → 机械, then remaining types. */
-export const RESOURCE_COLUMN_TYPE_ORDER: readonly PmResourceType[] = [
+const RESOURCE_COLUMN_TYPE_ORDER: readonly PmResourceType[] = [
   'labor',
   'auxiliary',
   'material',

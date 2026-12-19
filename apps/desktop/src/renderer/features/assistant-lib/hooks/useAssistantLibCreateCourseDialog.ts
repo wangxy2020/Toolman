@@ -14,7 +14,7 @@ import {
   type AssistantLibCreateCourseInput,
 } from '../assistant-lib-create-course-utils'
 
-export type UseAssistantLibCreateCourseDialogProps = {
+type UseAssistantLibCreateCourseDialogProps = {
   defaultLocalFolderPath: string | null
   onStart: (input: AssistantLibCreateCourseInput) => void | Promise<void>
 }

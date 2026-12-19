@@ -3,7 +3,7 @@ import type { PendingDedupDelete } from './knowledge-dedup-types'
 import type { TranslateFn } from '../../i18n/I18nProvider'
 
 /** Must stay ≤ KnowledgeFileDedupDeleteInputSchema filePaths.max. */
-export const DEDUP_DELETE_BATCH_SIZE = 200
+const DEDUP_DELETE_BATCH_SIZE = 200
 
 export async function openDedupPath(path: string): Promise<void> {
   await window.api.invoke(IpcChannel.AppShellOpenPath, { path })

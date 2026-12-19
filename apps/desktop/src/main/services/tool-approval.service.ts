@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { BrowserWindow } from 'electron'
 import { IpcChannel } from '@toolman/shared'
 
-export type ToolApprovalResult = {
+type ToolApprovalResult = {
   approved: boolean
   timedOut?: boolean
 }

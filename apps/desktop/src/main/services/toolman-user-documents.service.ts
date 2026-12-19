@@ -3,8 +3,6 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import { getDocumentsFolderSlug } from './documents-folder-slug.service'
 
-export { sanitizeUserFolderName } from './toolman-folder-sanitize'
-
 export function getToolmanUserFolderName(): string {
   return getDocumentsFolderSlug()
 }
@@ -225,7 +223,7 @@ export function isNonMigratableFolderPath(path: string): boolean {
   return protectedPaths.includes(normalized)
 }
 
-export function ensureDirectoryExists(path: string): void {
+function ensureDirectoryExists(path: string): void {
   if (!existsSync(path)) {
     mkdirSync(path, { recursive: true })
   }

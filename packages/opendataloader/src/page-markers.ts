@@ -18,21 +18,6 @@ export function isPdfPageMarkerOnly(text: string): boolean {
   return trimmed.replace(PDF_PAGE_MARKER_BODY_RE, '').trim().length === 0
 }
 
-export function stripPdfPageMarkers(text: string): string {
-  return text.replace(PDF_PAGE_MARKER_BODY_RE, '').trim()
-}
-
-export function pickLongestUsablePageBody(...sources: Array<string | undefined | null>): string {
-  let best = ''
-  for (const source of sources) {
-    if (!source?.trim()) continue
-    const cleaned = stripPdfPageMarkers(source)
-    if (!cleaned || isPdfPageMarkerOnly(cleaned)) continue
-    if (cleaned.length > best.length) best = cleaned
-  }
-  return best
-}
-
 export function splitPdfPagesByMarkers(text: string): Array<{ pageNumber: number; text: string }> {
   const matches = [...text.matchAll(PDF_PAGE_MARKER_BODY_RE)]
   if (matches.length === 0) return []

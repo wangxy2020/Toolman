@@ -17,7 +17,7 @@ import {
   hasWebhookUrl,
 } from './channel-config-utils'
 
-export interface ChannelConfigModalProps {
+interface ChannelConfigModalProps {
   config: ImChannelConfigPublic
   assistants: Assistant[]
   webhookPath: string

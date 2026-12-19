@@ -1,7 +1,7 @@
 /** Soft target per model call — keep under typical 4k–8k output budgets. */
 export const MAX_SEGMENT_CHARS = 1800
 /** Hard ceiling for a single table/prose unit before row/sentence bisection. */
-export const MAX_FORCE_SPLIT_CHARS = 3600
+const MAX_FORCE_SPLIT_CHARS = 3600
 
 /**
  * Split source text into model-call segments.
@@ -130,7 +130,7 @@ export function splitTranslationSegments(text: string): string[] {
   return splitProseSegments(normalized)
 }
 
-export function splitLongParagraph(paragraph: string, maxChars: number): string[] {
+function splitLongParagraph(paragraph: string, maxChars: number): string[] {
   if (paragraph.length <= maxChars) return [paragraph]
 
   const pieces: string[] = []

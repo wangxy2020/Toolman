@@ -25,7 +25,7 @@ export function invalidateHubTokenCache(): void {
   cached = null
 }
 
-export function resolveCommunityDeviceSyncIdentityId(): string {
+function resolveCommunityDeviceSyncIdentityId(): string {
   const session = getAuthSession()
   return resolveDeviceSyncIdentityId({
     bindings: session.bindings,

@@ -13,10 +13,10 @@ import { emitTaskStarted } from '../task-event.service'
 import { enqueueTaskRun } from './task-queue.service'
 import { isTaskResumable } from './task-resume.service'
 
-export const HEARTBEAT_PERIODIC_GOAL =
+const HEARTBEAT_PERIODIC_GOAL =
   '[系统心跳] 请检查工作目录与任务状态，如有未完成事项请继续推进，并简要汇报。'
 
-export const TASK_HEARTBEAT_PERIODIC_KEY = 'heartbeatPeriodic'
+const TASK_HEARTBEAT_PERIODIC_KEY = 'heartbeatPeriodic'
 
 function assistantHasRunnableWork(assistantId: string): boolean {
   return listAgentTasksByAssistant(assistantId, 20).some(

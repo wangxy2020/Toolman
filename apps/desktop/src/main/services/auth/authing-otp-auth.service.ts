@@ -65,7 +65,7 @@ function phoneDigits(phone: string): string {
   return phone.replace(/^\+86/, '')
 }
 
-export type AuthingOtpIntent = 'login' | 'register' | 'reset'
+type AuthingOtpIntent = 'login' | 'register' | 'reset'
 
 export function resolveAuthingEmailScene(intent?: AuthingOtpIntent): EmailScene {
   if (intent === 'register') return EmailScene.REGISTER_VERIFY_CODE

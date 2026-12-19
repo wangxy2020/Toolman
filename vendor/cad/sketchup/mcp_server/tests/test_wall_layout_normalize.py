@@ -74,6 +74,21 @@ def test_trimmed_host_grows_back_to_keep_the_source_opening():
     assert grown["w"]["opening_fit_ends"] == ["end"]
 
 
+def test_host_does_not_grow_into_the_wall_it_butts_against():
+    # Branch was trimmed to the cross wall's face (y=120); the window was drawn to y=60.
+    walls = {
+        "branch": _wall([[3450, 1190, 0], [3450, 120, 0]], thickness=120.0),
+        "cross": _wall([[3510, 60, 0], [1200, 60, 0]], thickness=120.0),
+    }
+    openings = {"window": {"type": "window", "host_wall": "branch", "offset": 0.0, "width": 1130.0}}
+
+    grown, fitted = extend_hosts_to_fit_openings(walls, openings)
+
+    assert grown["branch"]["path"][-1][1] == 120
+    assert fitted["window"]["offset"] == 0.0
+    assert fitted["window"]["width"] == 1070.0
+
+
 def test_forty_millimetre_pier_does_not_widen_the_door():
     walls = {"w": _wall([[0, 0, 0], [3710, 0, 0]])}
     openings = {"door": {"type": "door", "host_wall": "w", "offset": 2820.0, "width": 850.0}}

@@ -13,7 +13,7 @@ import { ProjectGanttCostAssignPopupFooter } from './ProjectGanttCostAssignPopup
 import { ProjectGanttCostAssignPopupRows } from './ProjectGanttCostAssignPopupRows'
 import type { GanttTaskGridState } from './useProjectGanttTaskGrid'
 
-export interface ProjectGanttCostAssignPopupProps {
+interface ProjectGanttCostAssignPopupProps {
   gridProps: Props
   state: GanttTaskGridState
 }

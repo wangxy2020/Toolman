@@ -34,7 +34,7 @@ import {
   type AssistantLibSettingsTab,
 } from '../assistant-lib-settings-utils'
 
-export type UseAssistantLibSettingsDialogProps = {
+type UseAssistantLibSettingsDialogProps = {
   workspaceId: string
   sessions: Session[]
   activeSessionId: string | null

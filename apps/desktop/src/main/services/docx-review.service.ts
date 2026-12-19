@@ -1,12 +1,5 @@
 export {
-  DOCX_FILE_LINK_SCHEME,
-  isDocxToolHardFailure,
-  type DocxReviewIssueAction,
-  type DocxReviewIssueSeverity,
-  type DocxReviewIssueCategory,
   type DocxReviewIssue,
-  type DocxReviewApplyResult,
-  type DocxToolBatchStats,
 } from './docx-review-types'
 
 export {
@@ -39,11 +32,7 @@ export {
   buildCommentAnchorAttemptOrder,
 } from './docx-review-anchors'
 
-export {
-  resolveCommentAnchorCandidates,
-} from './docx-review-anchors-resolve'
-
-export { collectExplanationCommentIssues, applyDocxReviewIssues } from './docx-review-apply'
+export { collectExplanationCommentIssues } from './docx-review-apply'
 
 export { runDocxStructuredReviewPipeline } from './docx-review-pipeline'
 

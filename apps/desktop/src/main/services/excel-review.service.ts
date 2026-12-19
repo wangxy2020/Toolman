@@ -1,8 +1,4 @@
 export {
-  type ExcelReviewIssueAction,
-  type ExcelReviewIssueSeverity,
-  type ExcelReviewIssue,
-  type ExcelReviewApplyResult,
   requestsExcelDirectFix,
 } from './excel-review-types'
 
@@ -15,8 +11,6 @@ export {
 export { normalizeExcelReviewIssues } from './excel-review-cell-normalize'
 
 export {
-  buildExcelAuditSystemPrompt,
-  buildExcelAuditUserMessage,
   buildExcelFinalSummaryPrompt,
   formatExcelReviewReport,
   buildExcelReviewSummaryBlock,

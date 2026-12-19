@@ -41,7 +41,7 @@ const devCliCandidates = (): string[] => {
   return paths
 }
 
-export const resolveCliPath = (): string | null => {
+const resolveCliPath = (): string | null => {
   const devCandidates = devCliCandidates()
   const bundledCandidate = path.join(getResourcePath(), 'epc-commercial', CLI_NAME)
   const candidates = app.isPackaged ? [bundledCandidate, ...devCandidates] : [...devCandidates, bundledCandidate]

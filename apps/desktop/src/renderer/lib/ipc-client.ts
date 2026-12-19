@@ -8,7 +8,7 @@ import {
 } from '@toolman/shared'
 import { clientLog } from './client-log'
 
-export class IpcInvokeError extends Error {
+class IpcInvokeError extends Error {
   constructor(
     message: string,
     readonly code?: string,

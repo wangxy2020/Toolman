@@ -6,7 +6,7 @@ import {
 import { b64ToBytes, bytesToB64, newUuid, sha256Hex } from './bytes'
 import { emitMeshEvent } from './meshEvents'
 import { encodeFileMessage, parseFileMessage } from './meshCodec'
-import { getBlob, hasBlob, putBlob } from './blobStore'
+import { hasBlob, putBlob } from './blobStore'
 import { sendFilesJson, type LiveMeshSession } from './session'
 
 type ReceiveSession = {
@@ -192,6 +192,3 @@ export async function pushLocalBlob(input: {
   return { contentHash }
 }
 
-export function getStoredBlob(contentHash: string) {
-  return getBlob(contentHash)
-}

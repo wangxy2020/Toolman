@@ -25,7 +25,7 @@ export type NoteTombstone = {
   deletedAt: number
 }
 
-export type NotesStore = {
+type NotesStore = {
   notebooks: MobileNotebook[]
   notes: MobileNote[]
   activeNoteId: string | null
@@ -172,7 +172,7 @@ function normalizeTombstone(value: unknown): NoteTombstone | null {
   return { id: item.id, deletedAt: item.deletedAt }
 }
 
-export function normalizeNotesStore(parsed: {
+function normalizeNotesStore(parsed: {
   notebooks?: unknown
   notes?: unknown
   activeNoteId?: unknown

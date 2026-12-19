@@ -128,7 +128,7 @@ export const ACTUAL_FINISH_META_KEY = 'actualFinishDate'
 export const SHOULD_PERCENT_META_KEY = 'shouldPercentComplete'
 
 /** Fixed header height shared by task-grid columns and the date scale (3-row budget). */
-export const GANTT_DATE_HEADER_HEIGHT = 54
+const GANTT_DATE_HEADER_HEIGHT = 54
 
 export function isGanttBuiltinColumn(id: string): id is GanttBuiltinColumn {
   return (GANTT_BUILTIN_COLUMNS as readonly string[]).includes(id)

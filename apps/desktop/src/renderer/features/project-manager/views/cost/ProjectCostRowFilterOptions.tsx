@@ -8,7 +8,7 @@ import {
   type DatabaseRowFilter,
 } from './pm-cost-row-filter'
 
-export interface ProjectCostRowFilterOptionsProps {
+interface ProjectCostRowFilterOptionsProps {
   t: (key: string, params?: Record<string, string | number>) => string
   filter: DatabaseRowFilter
   subprojectOptions: readonly string[]

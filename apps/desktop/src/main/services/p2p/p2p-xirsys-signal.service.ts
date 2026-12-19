@@ -16,7 +16,7 @@ import {
 import { ensureFreshP2pIceServers, getConfiguredXirsys } from './p2p-network.config'
 import { logStructured } from '../structured-log.service'
 
-export type XirsysSignalAccess = {
+type XirsysSignalAccess = {
   host: string
   token: string
   peerId: string
@@ -129,6 +129,3 @@ export async function withPersonalSignalTicket(
   }
 }
 
-export function resetXirsysSignalHostCache(): void {
-  cachedHost = null
-}

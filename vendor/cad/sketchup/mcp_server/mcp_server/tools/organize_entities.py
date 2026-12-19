@@ -45,6 +45,8 @@ LAYER_L1_ZH: dict[str, str] = {
     "吊顶": "01_结构",
 }
 
+WET_ROOM_TOKENS: tuple[str, ...] = ("厨", "卫", "浴", "厕", "洗衣", "盥洗")
+
 KIND_L2_ZH: dict[str, str] = {
     "wall": "墙体",
     "opening": "门窗洞口",
@@ -107,6 +109,8 @@ WALL_PIECE_SUFFIXES: frozenset[str] = frozenset(
     {
         "左段",
         "右段",
+        "左端头",
+        "右端头",
         "上段",
         "下段",
         "中段",
@@ -335,6 +339,11 @@ def _infer_category(kind: str, layer: str, type_name: str) -> str:
         token in blob for token in ("地面", "地坪", "楼板")
     ):
         return "structure"
+    # Kitchen and bathroom ceilings are filed with the fixtures; other ceilings stay structure.
+    if (layer in {"Ceilings", "吊顶"} or "吊顶" in blob or "天花" in blob) and any(
+        token in blob for token in WET_ROOM_TOKENS
+    ):
+        return "fixture"
     furniture_blob = f"{blob} {type_name}"
     furniture_tokens = (
         "sofa",
@@ -384,7 +393,9 @@ def _infer_category(kind: str, layer: str, type_name: str) -> str:
         )
     ):
         return "fixture"
-    if layer == "Walls" or any(token in blob for token in ("墙", "梁", "柱", "楼板", "天花")):
+    if layer in {"Walls", "Ceilings", "吊顶"} or any(
+        token in blob for token in ("墙", "梁", "柱", "楼板", "天花", "吊顶")
+    ):
         return "structure"
     if any(token in blob for token in ("装饰", "饰面", "踢脚", "窗帘", "画")):
         return "decor"
@@ -519,6 +530,39 @@ def classify_path(
     return tuple(capped)
 
 
+def _bridge_entity_ids(design_model: dict[str, Any]) -> dict[str, str]:
+    """Map wall and opening ids to SketchUp ids stored on the index execution log.
+
+    Split architecture files keep walls without execution blocks. The ids remain
+    on design_model.execution.bridge_operations after execute_project_model.
+    """
+    mapped: dict[str, str] = {}
+    execution = design_model.get("execution")
+    operations = execution.get("bridge_operations") if isinstance(execution, dict) else None
+    if not isinstance(operations, dict):
+        return mapped
+    for operation_id, record in operations.items():
+        if not isinstance(record, dict):
+            continue
+        ids = record.get("entity_ids")
+        first = ids[0] if isinstance(ids, list) and ids else None
+        if isinstance(first, str) and first.strip():
+            text = str(operation_id)
+            if text.startswith("wall_") and text.endswith("_with_openings"):
+                mapped[text[len("wall_") : -len("_with_openings")]] = first.strip()
+            elif text.startswith("wall_"):
+                mapped[text[len("wall_") :]] = first.strip()
+        for opening in record.get("opening_results") or []:
+            if not isinstance(opening, dict):
+                continue
+            opening_id = str(opening.get("opening_id") or "").strip()
+            opening_ids = opening.get("entity_ids")
+            opening_first = opening_ids[0] if isinstance(opening_ids, list) and opening_ids else None
+            if opening_id and isinstance(opening_first, str) and opening_first.strip():
+                mapped[opening_id] = opening_first.strip()
+    return mapped
+
+
 def collect_leaves_from_design_model(
     design_model: dict[str, Any],
     *,
@@ -528,6 +572,7 @@ def collect_leaves_from_design_model(
 ) -> tuple[list[OrgLeaf], list[dict[str, str]]]:
     leaves: list[OrgLeaf] = []
     skipped: list[dict[str, str]] = []
+    bridge_ids = _bridge_entity_ids(design_model)
 
     spaces = design_model.get("spaces") or {}
     default_space = next(iter(spaces), None) if isinstance(spaces, dict) and spaces else None
@@ -539,7 +584,7 @@ def collect_leaves_from_design_model(
         kind: str,
         default_layer: str,
     ) -> None:
-        entity_id = _entity_id_of(record)
+        entity_id = _entity_id_of(record) or bridge_ids.get(source_id)
         if not entity_id:
             skipped.append({"id": source_id, "reason": "missing_entity_id"})
             return
@@ -1197,9 +1242,11 @@ def organize_project_entities(
     force: bool = False,
     dry_run: bool = False,
     use_scene_fallback: bool = True,
-    execute_fn=execute_bridge_operations,
+    execute_fn=None,
 ) -> dict[str, Any]:
     """Build and optionally execute a max-3-level Outliner grouping plan."""
+    if execute_fn is None:
+        execute_fn = execute_bridge_operations
     design_model_path = find_design_model_path(project_path)
     design_model, errors = load_design_model(str(design_model_path))
     scene_only = False
@@ -1269,7 +1316,17 @@ def organize_project_entities(
             }
 
     scene_entities = None
-    if use_scene_fallback or scene_only:
+    design_leaves, _design_skipped = collect_leaves_from_design_model(
+        design_model,
+        scheme=scheme,
+        max_depth=max_depth,
+        include_structure=include_structure,
+    )
+    # Floors and ceilings are scene groups, not design_model records. A caller
+    # that turns scene fallback off still needs the live scene when the file
+    # has no entity ids, and the live scene is what carries 地面_* / 吊顶_*.
+    read_scene = use_scene_fallback or scene_only or not design_leaves
+    if read_scene:
         try:
             # After optional flatten, only top-level entities can be regrouped.
             scene_entities = query_scene_entities_for_organize(

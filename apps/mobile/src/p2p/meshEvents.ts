@@ -5,7 +5,7 @@ import type {
   GroupSharedKind,
 } from '../storage/groupChat'
 
-export type MeshUiEvent =
+type MeshUiEvent =
   | { type: 'connected'; workspaceId: string }
   | { type: 'disconnected'; workspaceId: string }
   | { type: 'presence'; workspaceId: string; deviceId: string; online: boolean }

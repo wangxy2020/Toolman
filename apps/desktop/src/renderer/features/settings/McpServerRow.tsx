@@ -2,7 +2,6 @@ import {
   LOCAL_DB_MCP_SERVER_ID,
   SKETCHUP_MCP_SERVER_ID,
   type McpServerConfig,
-  type McpStatusItem,
 } from '@toolman/shared'
 import { IconMinus, IconSliders } from '../../components/icons'
 import { useI18n } from '../../i18n/useI18n'
@@ -130,4 +129,3 @@ export function McpServerRow({
   )
 }
 
-export type { McpStatusItem }

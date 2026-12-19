@@ -1,7 +1,7 @@
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { colors } from '../theme'
 
-export type ChatMessageMenuItem = {
+type ChatMessageMenuItem = {
   id: string
   label: string
   danger?: boolean

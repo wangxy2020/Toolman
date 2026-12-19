@@ -2,7 +2,7 @@ import type { EpcProjectRecord, PmDomain, PmWorkItemPriority } from '@toolman/sh
 
 import { daysFromNow, type DemoWorkItemSeed } from './pm-seed-types'
 
-export function buildSecurityWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
+function buildSecurityWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
   const riskPriority: PmWorkItemPriority =
     mock.status === 'critical' ? 'urgent' : mock.status === 'warning' ? 'high' : 'normal'
   return [
@@ -64,7 +64,7 @@ export function buildSecurityWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItem
   ]
 }
 
-export function buildQualityWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
+function buildQualityWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
   return [
     {
       key: 'wbs',
@@ -118,7 +118,7 @@ export function buildQualityWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemS
   ]
 }
 
-export function buildArchiveWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
+function buildArchiveWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
   return [
     {
       key: 'wbs',
@@ -167,7 +167,7 @@ export function buildArchiveWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemS
   ]
 }
 
-export function buildKeyProjectWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
+function buildKeyProjectWorkItemSeeds(mock: EpcProjectRecord): DemoWorkItemSeed[] {
   const riskPriority: PmWorkItemPriority =
     mock.status === 'critical' ? 'urgent' : mock.status === 'warning' ? 'high' : 'normal'
   return [

@@ -9,7 +9,7 @@ import {
 } from './agentPaneUtils'
 import { groupAgentSessionsForSidebar, type AgentSidebarSection } from './groupAgentUtils'
 
-export type AgentRenameTarget =
+type AgentRenameTarget =
   | { kind: 'agent'; id: string }
   | { kind: 'session'; id: string }
 

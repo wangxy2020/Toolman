@@ -19,15 +19,15 @@ import {
   unwrapItems,
 } from './communityHubClient-http'
 
-export type CommunityCommentTarget = {
+type CommunityCommentTarget = {
   targetType: 'resource' | 'board' | 'task'
   targetId: string
   parentId?: string | null
 }
 
-export const COMMUNITY_BOARD_MAIN_ID = 'main'
+const COMMUNITY_BOARD_MAIN_ID = 'main'
 
-export function buildBoardReplyTarget(messageId: string): CommunityCommentTarget {
+function buildBoardReplyTarget(messageId: string): CommunityCommentTarget {
   return {
     targetType: 'board',
     targetId: COMMUNITY_BOARD_MAIN_ID,
@@ -35,7 +35,7 @@ export function buildBoardReplyTarget(messageId: string): CommunityCommentTarget
   }
 }
 
-export function buildResourceCommentTarget(resourceId: string): CommunityCommentTarget {
+function buildResourceCommentTarget(resourceId: string): CommunityCommentTarget {
   return { targetType: 'resource', targetId: resourceId }
 }
 

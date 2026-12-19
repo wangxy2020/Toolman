@@ -19,7 +19,7 @@ import {
 
 let hydrated = false
 
-export async function bootstrapCommunityYjsFromHub(): Promise<void> {
+async function bootstrapCommunityYjsFromHub(): Promise<void> {
   if (!isCommunityYjsEnabled() || hydrated) return
 
   try {

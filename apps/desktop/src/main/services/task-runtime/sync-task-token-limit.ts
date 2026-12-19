@@ -1,7 +1,7 @@
 import { AssistantParametersSchema, type AgentTask } from '@toolman/shared'
 
 import { getAssistantRow } from '../assistant.service'
-import { getAgentTask, updateAgentTaskRecord } from './store'
+import { updateAgentTaskRecord } from './store'
 
 function readAssistantParameters(assistantId: string | undefined) {
   if (!assistantId) return null
@@ -35,8 +35,3 @@ export function syncTaskTokenLimitFromAssistant(task: AgentTask): AgentTask {
   return updateAgentTaskRecord(task.id, { budget })
 }
 
-export function syncStoredTaskTokenLimit(taskId: string): AgentTask | null {
-  const task = getAgentTask(taskId)
-  if (!task) return null
-  return syncTaskTokenLimitFromAssistant(task)
-}

@@ -14,7 +14,7 @@ export interface FirebaseAuthResult {
 
 import { AuthLoginError } from './auth-login.error.js'
 
-export class FirebaseAuthError extends AuthLoginError {
+class FirebaseAuthError extends AuthLoginError {
   constructor(message: string, code?: string) {
     super(message, code)
     this.name = 'FirebaseAuthError'

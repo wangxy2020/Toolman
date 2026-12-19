@@ -2,7 +2,7 @@ import type { NoteItem } from './notes-storage'
 
 const WIKI_LINK_RE = /\[\[([^[\]]+)\]\]/g
 
-export function resolveWikiLinkTarget(target: string, notes: NoteItem[]): NoteItem | null {
+function resolveWikiLinkTarget(target: string, notes: NoteItem[]): NoteItem | null {
   const byId = notes.find((note) => note.id === target)
   if (byId) return byId
   const normalized = target.trim().toLowerCase()

@@ -15,8 +15,6 @@ import {
   ChatComposerToolbar,
 } from './ChatComposerPopups'
 
-export type { ChatComposerProps }
-
 const DEFAULT_PAD_X = 12
 
 export function ChatComposer({

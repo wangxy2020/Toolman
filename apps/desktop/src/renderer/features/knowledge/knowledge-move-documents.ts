@@ -3,7 +3,6 @@ import {
   isP2pSharedKnowledgeMirrorDescription,
   type KnowledgeBase,
   type KnowledgeBaseKind,
-  type KnowledgeDocument,
 } from '@toolman/shared'
 import { isOpenableLocalPath } from './knowledge-base-file-panel-utils'
 import type { KnowledgeFilePanelItem } from './KnowledgeBaseFilePanel'
@@ -27,7 +26,7 @@ export type KnowledgeMoveTarget =
   | { type: 'kb'; kb: KnowledgeBase }
 
 /** @deprecated Prefer KnowledgeMoveTarget — kept for sync-only call sites */
-export type SyncMoveTarget =
+type SyncMoveTarget =
   | { type: 'default' }
   | { type: 'kb'; kb: KnowledgeBase }
 
@@ -40,10 +39,6 @@ const DEFAULT_MOVABLE_KINDS = new Set<KnowledgeBaseKind>([
   'local_files',
   'shared',
 ])
-
-export function isMovableKnowledgeKind(kind: KnowledgeBaseKind): boolean {
-  return DEFAULT_MOVABLE_KINDS.has(kind)
-}
 
 export function listKnowledgeMoveKbTargets(options: {
   items: KnowledgeBase[]
@@ -78,23 +73,7 @@ export function encodeKnowledgeMoveTargetId(target: KnowledgeMoveTarget): string
   return target.kb.id
 }
 
-export function parseKnowledgeMoveTargetId(
-  targetId: string,
-  items: KnowledgeBase[],
-): KnowledgeMoveTarget | null {
-  if (targetId.startsWith('__default__:')) {
-    const kind = targetId.slice('__default__:'.length) as KnowledgeMoveDefaultKind
-    if (kind === 'local' || kind === 'sync' || kind === 'local_files') {
-      return { type: 'default', kind }
-    }
-    return null
-  }
-  const kb = items.find((item) => item.id === targetId)
-  if (!kb || !isMovableKnowledgeKind(kb.kind)) return null
-  return { type: 'kb', kb }
-}
-
-export function toKnowledgeMoveTarget(target: SyncMoveTarget | KnowledgeMoveTarget): KnowledgeMoveTarget {
+function toKnowledgeMoveTarget(target: SyncMoveTarget | KnowledgeMoveTarget): KnowledgeMoveTarget {
   if (target.type === 'kb') return target
   if ('kind' in target && target.kind) return { type: 'default', kind: target.kind }
   return { type: 'default', kind: 'sync' }
@@ -113,7 +92,7 @@ function rootForKind(
   return roots.localKnowledgeFolderPath
 }
 
-export async function resolveKnowledgeMoveTarget(options: {
+async function resolveKnowledgeMoveTarget(options: {
   workspaceId: string
   target: KnowledgeMoveTarget
   localKnowledgeFolderPath: string | null
@@ -149,19 +128,6 @@ export async function resolveKnowledgeMoveTarget(options: {
   )
   if (!storagePath) return null
   return { kbId: target.kb.id, storagePath }
-}
-
-export async function resolveSyncMoveTarget(options: {
-  workspaceId: string
-  target: SyncMoveTarget
-  syncKnowledgeFolderPath: string | null
-}): Promise<{ kbId: string; storagePath: string } | null> {
-  return resolveKnowledgeMoveTarget({
-    workspaceId: options.workspaceId,
-    target: toKnowledgeMoveTarget(options.target),
-    localKnowledgeFolderPath: null,
-    syncKnowledgeFolderPath: options.syncKnowledgeFolderPath,
-  })
 }
 
 async function relocateSelectedDocuments(options: {
@@ -258,61 +224,3 @@ export async function moveKnowledgeDocuments(options: {
   })
 }
 
-/** @deprecated Prefer moveKnowledgeDocuments */
-export async function moveKnowledgeFilesToSync(options: {
-  workspaceId: string
-  sourceKbId: string
-  documentIds: string[]
-  panelDocuments: KnowledgeFilePanelItem[]
-  target: SyncMoveTarget
-  syncKnowledgeFolderPath: string | null
-  localKnowledgeFolderPath?: string | null
-  setError: (message: string | null) => void
-}): Promise<{ moved: number; failed: number } | null> {
-  return moveKnowledgeDocuments(options)
-}
-
-export async function moveAllKnowledgeBaseDocuments(options: {
-  sourceKb: KnowledgeBase
-  destKb: KnowledgeBase
-  setError: (message: string | null) => void
-}): Promise<{ moved: number; failed: number } | null> {
-  const { sourceKb, destKb, setError } = options
-  if (sourceKb.id === destKb.id) {
-    setError('目标知识库不能与来源相同')
-    return null
-  }
-
-  const destStorage = destKb.watchConfig.paths[0]?.trim()
-  if (!destStorage) {
-    setError('目标知识库存储路径未就绪')
-    return null
-  }
-
-  const listResult = await window.api.invoke(IpcChannel.KnowledgeDocumentList, {
-    workspaceId: sourceKb.workspaceId,
-    kbId: sourceKb.id,
-  })
-  if (!listResult.ok) {
-    setError(listResult.error.message)
-    return null
-  }
-
-  const items = (listResult.data as { items: KnowledgeDocument[] }).items ?? []
-  const movable = items
-    .filter((doc) => isOpenableLocalPath(doc.absolutePath))
-    .map((doc) => ({ id: doc.id, absolutePath: doc.absolutePath as string }))
-  if (movable.length === 0) {
-    setError('该知识库没有可移动的本地文件')
-    return null
-  }
-
-  return relocateSelectedDocuments({
-    workspaceId: sourceKb.workspaceId,
-    sourceKbId: sourceKb.id,
-    destKbId: destKb.id,
-    storagePath: destStorage,
-    movable,
-    setError,
-  })
-}

@@ -23,7 +23,7 @@ function syncAutoUpdaterPreferences(): void {
   autoUpdater.autoInstallOnAppQuit = prefs.autoUpdate
 }
 
-export function ensureAutoUpdaterConfigured(
+function ensureAutoUpdaterConfigured(
   onAvailable?: () => void,
 ): void {
   if (autoUpdaterReady) return

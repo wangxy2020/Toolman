@@ -10,7 +10,7 @@ import {
   type ToolmanDatabase,
 } from '@toolman/db'
 
-export interface P2pTestDb {
+interface P2pTestDb {
   db: ToolmanDatabase
   cleanup: () => void
 }

@@ -3,13 +3,13 @@ import { IpcChannel } from '@toolman/shared'
 import type { TranslateFn } from '../../i18n/useI18n'
 import { loadNotesData } from '../notes/notes-storage'
 
-export type PendingConfirm =
+type PendingConfirm =
   | { kind: 'deleteKnowledge' }
   | { kind: 'clearCache' }
   | { kind: 'resetData' }
   | { kind: 'restore'; backupPath: string }
 
-export type StorageStats = {
+type StorageStats = {
   cacheBytes: number
   userData: string
   userWorkDirectory: string

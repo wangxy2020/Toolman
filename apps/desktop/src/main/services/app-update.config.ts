@@ -7,7 +7,7 @@ import {
 } from '@toolman/shared'
 import { getBakedUpdateChannel, getBakedUpdateFeedUrl } from '../config/release-update'
 
-export interface AppUpdateConfig {
+interface AppUpdateConfig {
   channel: AppUpdateChannel
   feedBaseUrl: string
   manifestUrl: string

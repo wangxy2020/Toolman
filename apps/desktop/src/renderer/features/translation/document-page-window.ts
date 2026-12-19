@@ -2,18 +2,16 @@
  * Mount current ±1 only. Larger overscan (3 → 7 dual-pane rows) made scanned
  * PDF flips stutter from ResizeObserver + canvas + right-pane fit work.
  */
-export const DOCUMENT_PAGE_OVERSCAN = 1
-/** First page and later pages keep the same mounted row count (current ± overscan, shifted at the ends). */
-export const DOCUMENT_PAGE_WINDOW_SIZE = DOCUMENT_PAGE_OVERSCAN * 2 + 1
+const DOCUMENT_PAGE_OVERSCAN = 1
 /** Prefetch/page-object warm batch only — keep small so scroll does not fight paints. */
-export const PDF_VIEWER_PAGE_BATCH = 4
-export const DOCUMENT_ROW_PANE_PAD_TOP = 12
-export const DOCUMENT_ROW_GAP = 16
+const PDF_VIEWER_PAGE_BATCH = 4
+const DOCUMENT_ROW_PANE_PAD_TOP = 12
+const DOCUMENT_ROW_GAP = 16
 /** Blank below the last page — same as the gap between dual-pane rows. */
 export const DOCUMENT_LIST_END_PAD = DOCUMENT_ROW_GAP
 export const MIN_MEASURED_ROW_HEIGHT = 48
 
-export function estimateDocumentPageBodyHeight(pageBoxWidth: number, pageAspect: number | null): number {
+function estimateDocumentPageBodyHeight(pageBoxWidth: number, pageAspect: number | null): number {
   const width = Math.max(160, pageBoxWidth || 400)
   const aspect = pageAspect && pageAspect > 0 ? pageAspect : 792 / 612
   return Math.round(width * aspect)
@@ -23,7 +21,7 @@ export function estimateDocumentRowHeight(pageBoxWidth: number, pageAspect: numb
   return DOCUMENT_ROW_PANE_PAD_TOP + estimateDocumentPageBodyHeight(pageBoxWidth, pageAspect) + DOCUMENT_ROW_GAP
 }
 
-export function resolvePdfViewerPageBatch(
+function resolvePdfViewerPageBatch(
   currentPage: number,
   totalPages: number,
   batchSize = PDF_VIEWER_PAGE_BATCH,

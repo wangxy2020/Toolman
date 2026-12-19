@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import { LoroDoc, type VersionVector } from 'loro-crdt'
 
-export const LORO_NOTE_TEXT_KEY = 'content'
+const LORO_NOTE_TEXT_KEY = 'content'
 
 const docCache = new Map<string, LoroDoc>()
 const versionCache = new Map<string, VersionVector>()

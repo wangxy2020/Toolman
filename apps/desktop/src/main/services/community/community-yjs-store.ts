@@ -22,7 +22,7 @@ export interface LwwEntityRecord {
   payload: Record<string, unknown>
 }
 
-export function getCommunityDoc(domain: CommunityYjsDomain): Y.Doc {
+function getCommunityDoc(domain: CommunityYjsDomain): Y.Doc {
   const existing = docs.get(domain)
   if (existing) return existing
   const doc = new Y.Doc()

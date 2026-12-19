@@ -9,11 +9,11 @@ import { startOfLocalDay } from './pm-feature-gantt-monthly'
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 const LIVE_NODE_ID_PREFIX = 'gantt-node:'
 
-export function liveNodeFeatureId(workItemId: string): string {
+function liveNodeFeatureId(workItemId: string): string {
   return `${LIVE_NODE_ID_PREFIX}${workItemId}`
 }
 
-export function parseLiveNodeWorkItemId(featureId: string): string | null {
+function parseLiveNodeWorkItemId(featureId: string): string | null {
   if (!featureId.startsWith(LIVE_NODE_ID_PREFIX)) return null
   const id = featureId.slice(LIVE_NODE_ID_PREFIX.length)
   return id.length > 0 ? id : null
@@ -28,7 +28,7 @@ export type GanttNodeSeed = {
   sortOrder: number
 }
 
-export type FeatureNodeRollup = {
+type FeatureNodeRollup = {
   durationDays: number
   startDate: number | null
   finishDate: number | null

@@ -14,7 +14,7 @@ import {
   runTaskOrchestrator,
   type TaskOrchestratorOptions,
 } from '../orchestrator/orchestrator.service'
-import { resolveDomainAdapter } from '../domains/registry'
+import { resolveTaskDomainAdapter } from '../domains/registry'
 import { describeIncompleteToolArgs } from '../planner/plan-to-steps'
 import {
   demoteIneffectiveSketchUpCompletedSteps,
@@ -158,7 +158,7 @@ function repairBrokenPendingHistory(task: AgentTask, history: TaskStepRecord[]):
 
   const goal = task.goal?.trim() || task.title
 
-  const adapter = resolveDomainAdapter(goal)
+  const adapter = resolveTaskDomainAdapter(task)
   if (adapter.mergeHistoryOnRetry) {
     // SketchUp resumes in agent-loop; never invent a planner checklist via repairPlan.
     const continuePlan =
@@ -251,7 +251,7 @@ export function prepareFailedTaskForRetry(task: AgentTask): AgentTask {
   history = repairBrokenPendingHistory(task, history)
 
   const goal = task.goal?.trim() || task.title
-  const adapter = resolveDomainAdapter(goal)
+  const adapter = resolveTaskDomainAdapter(task)
   const lanePreview = summarizeTaskLaneProgress({ ...task, history })
   const trunkDone =
     lanePreview.trunkTotal > 0 && lanePreview.trunkCompleted >= lanePreview.trunkTotal

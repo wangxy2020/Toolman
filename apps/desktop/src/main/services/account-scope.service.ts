@@ -12,11 +12,6 @@ import { getDefaultWorkspace } from './workspace.service'
 import { logStructured } from './structured-log.service'
 import { toErrorMessage } from '@toolman/shared'
 
-export type ActiveAccountScope = {
-  slug: string
-  workspaceId: string | null
-}
-
 export function getActiveAccountSlug(): string {
   return getDocumentsFolderSlug()
 }
@@ -26,13 +21,6 @@ export function getActiveWorkspaceId(): string | null {
     return getDefaultWorkspace()?.id ?? null
   } catch {
     return null
-  }
-}
-
-export function getActiveAccountScope(): ActiveAccountScope {
-  return {
-    slug: getActiveAccountSlug(),
-    workspaceId: getActiveWorkspaceId(),
   }
 }
 
@@ -73,27 +61,9 @@ export function resolveAccountScopedFileWithLegacyAdopt(
   return scoped
 }
 
-export function assertRowInActiveWorkspace(
-  workspaceId: string | null | undefined,
-  entityLabel = 'resource',
-): void {
-  const active = getActiveWorkspaceId()
-  if (!active) return
-  if (!workspaceId || workspaceId !== active) {
-    throw new Error(`${entityLabel} 不属于当前账号工作区`)
-  }
-}
-
 export function isWorkspaceActive(workspaceId: string | null | undefined): boolean {
   const active = getActiveWorkspaceId()
   if (!active) return true
   return Boolean(workspaceId && workspaceId === active)
 }
 
-/**
- * Stable internal account key. Today this is the documents folder slug; P2 can
- * migrate to an immutable auth subject hash while keeping slug as the display path.
- */
-export function getActiveAccountKey(): string {
-  return getActiveAccountSlug()
-}

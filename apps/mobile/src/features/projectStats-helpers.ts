@@ -1,6 +1,4 @@
 import {
-  formatProjectMoney,
-  type EpcPortfolioAggregates,
   type EpcProjectRecord,
 } from '@toolman/shared'
 import type { ProjectKpiIconName } from '../icons/project-kpi-icons'
@@ -101,5 +99,4 @@ export function projectStatusLabel(status: EpcProjectRecord['status']): string {
   return '正常'
 }
 
-export type { EpcPortfolioAggregates, EpcProjectRecord }
-export { formatProjectMoney }
+export type { EpcProjectRecord }

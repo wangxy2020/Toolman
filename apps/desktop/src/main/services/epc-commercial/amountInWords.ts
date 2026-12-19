@@ -31,7 +31,7 @@ const TENS = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 
 
 const SCALES = ['', 'THOUSAND', 'MILLION', 'BILLION', 'TRILLION']
 
-export function twoDigitToWords(n: number): string {
+function twoDigitToWords(n: number): string {
   if (n < 20) {
     return ONES[n]
   }

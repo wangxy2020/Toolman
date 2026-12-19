@@ -3,24 +3,12 @@ import { identityIdForSiblingLookup } from '@toolman/shared'
 import type { P2pWorkspaceMemberRow } from '@toolman/db'
 import { broadcastP2pMemberChanged } from './p2p-member-broadcast'
 import {
-  getIdentityDisplayName,
   getMemberRepo,
   mapMemberRow,
 } from './p2p-member-shared-repos'
 
 const LAST_SEEN_BROADCAST_THROTTLE_MS = 5_000
 const lastSeenBroadcastAt = new Map<string, number>()
-
-/** Prefer stored display name; fall back to local identity name for this device. */
-export function resolveStoredMemberDisplayName(
-  row: Pick<P2pWorkspaceMemberRow, 'displayName' | 'deviceId'>,
-  localDeviceId: string,
-): string {
-  const trimmed = row.displayName?.trim()
-  if (trimmed) return trimmed
-  if (row.deviceId === localDeviceId) return getIdentityDisplayName()
-  return row.displayName || '成员'
-}
 
 export function touchMemberLastSeen(workspaceId: string, deviceId: string): void {
   const existing = getMemberRepo().findByWorkspaceAndDevice(workspaceId, deviceId)
@@ -57,7 +45,7 @@ export function listWorkspaceMemberRoster(workspaceId: string): P2pGroupSyncMemb
 }
 
 /** Another active/invited device already registered under the same identity. */
-export function findIdentitySibling(
+function findIdentitySibling(
   workspaceId: string,
   identityId: string,
   excludeDeviceId: string,

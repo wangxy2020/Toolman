@@ -9,7 +9,7 @@ import {
   type KnowledgeCreateForm,
 } from './knowledgeCreateUtils'
 
-export type KnowledgeCreateModalProps = {
+type KnowledgeCreateModalProps = {
   visible: boolean
   submitting?: boolean
   onClose: () => void

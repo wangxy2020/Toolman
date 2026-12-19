@@ -1,6 +1,6 @@
 /** Helpers for FileReadBinary IPC payloads (bytes preferred, base64 legacy). */
 
-export function fileBinaryToUint8Array(payload: {
+function fileBinaryToUint8Array(payload: {
   bytes?: Uint8Array
   base64?: string
 }): Uint8Array {

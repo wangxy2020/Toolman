@@ -21,11 +21,8 @@ import {
 
 export type {
   GroupActivity,
-  GroupAgentSessionPermission,
-  GroupChatAttachment,
   GroupChatMessage,
   GroupChatStore,
-  GroupDeviceKind,
   GroupInvite,
   GroupMember,
   GroupMemberRole,
@@ -34,7 +31,7 @@ export type {
   GroupWorkspace,
 } from './groupChat-types'
 
-export { groupMemberRoleLabel, shortDeviceId, EMPTY_GROUP_CHAT_STORE }
+export { groupMemberRoleLabel, shortDeviceId }
 
 const STORE_KEY = 'toolman.mobile.groupChat.v1'
 

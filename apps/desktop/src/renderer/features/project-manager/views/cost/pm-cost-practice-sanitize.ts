@@ -21,7 +21,7 @@ function hasFiniteIpcAmount(row: Pick<PmCostRow, 'ipcAmounts'>): boolean {
 }
 
 /** True when name is only a copy of the item code (false identity from older sanitize). */
-export function isCostCodeFilledWorkName(
+function isCostCodeFilledWorkName(
   row: Pick<PmCostRow, 'name' | 'code' | 'featureDescription'>,
 ): boolean {
   const name = row.name.trim()

@@ -14,23 +14,14 @@ import {
 import { useProjectFeaturesMenuBar } from './useProjectFeaturesMenuBar'
 
 export type {
-  CostPracticeQuotaView,
-  FeaturesDatabaseRowFilter,
   FeaturesMenuAction,
-  FeaturesResourceStatFilter,
   FeaturesScheduleView,
   FeaturesVersionSwitchEntry,
-  FeaturesViewFilter,
-  ProjectFeaturesMenuBarProps,
   ResourcePracticeQuotaView,
 } from './ProjectFeaturesMenuBarTypes'
 
 export {
-  COST_DATABASE_QUOTA_VIEWS,
-  COST_PRACTICE_QUOTA_VIEWS,
-  FEATURES_RESOURCE_STAT_FILTERS,
   isFeaturesResourceStatFilter,
-  RESOURCE_PRACTICE_QUOTA_VIEWS,
 } from './ProjectFeaturesMenuBarTypes'
 
 type Props = ProjectFeaturesMenuBarProps

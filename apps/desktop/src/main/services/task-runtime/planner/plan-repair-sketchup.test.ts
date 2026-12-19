@@ -1,15 +1,35 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { resolvePythonExecutable } from './surface-contours'
+import {
+  execFileSync,
+} from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import {
+  tmpdir,
+} from 'node:os'
+import {
+  join,
+} from 'node:path'
+import {
+  resolvePythonExecutable,
+} from './surface-contours'
 
 function resolveTestBash(): string {
   if (process.platform !== 'win32') return '/bin/bash'
   const gitBash = 'C:\\Program Files\\Git\\bin\\bash.exe'
   return existsSync(gitBash) ? gitBash : 'bash'
 }
-import { describe, expect, it, vi } from 'vitest'
+import {
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 vi.mock('../task-workspace.service', () => ({
   resolveTaskToolWorkingDirectory: vi.fn(() => ''),
@@ -32,115 +52,41 @@ vi.mock('./planner-tool-utils.js', async (importOriginal) => {
   }
 })
 
-import { resolveTaskToolWorkingDirectory } from '../task-workspace.service'
 import {
-  looksLikeSketchUpCadGoal,
-  looksLikeSketchUpFloorplanParseGoal,
-  looksLikeWallContourFloorGoal,
-  looksLikeSketchUpFloorplanParseOnlyGoal,
-  looksLikeSketchUpGoal,
-  looksLikeSketchUpInteriorFitOutGoal,
-} from './plan-repair-goals'
+  resolveTaskToolWorkingDirectory,
+} from '../task-workspace.service'
 import {
-  buildSketchUpPhasedPlan,
-  coerceSketchUpMisroutedPlan,
   findFloorplanRelativePathForTask,
+  resolveFloorplanParseSource,
   floorplanParseBashCommand,
-  patchSketchUpPlanToolArgs,
-  buildWallContourFloorPlan,
   planCeilingZones,
   planWallContourFloors,
-  repairSketchUpCadPlan,
   shellSingleQuote,
 } from './plan-repair-sketchup'
-import { computeSurfaceContours } from './surface-contours'
+import {
+  computeSurfaceContours,
+} from './surface-contours'
 
 describe('plan-repair-sketchup', () => {
-  it('detects floorplan → SketchUp goals and broader SU goals', () => {
-    expect(
-      looksLikeSketchUpCadGoal(
-        '工作区中一份平面图，按照最左边的平面图在SU中建模，注意室内净高、门洞和窗口高度',
-      ),
-    ).toBe(true)
-    expect(looksLikeSketchUpCadGoal('在SU中画一个立方体')).toBe(false)
-    expect(looksLikeSketchUpGoal('在SU中画一个立方体')).toBe(true)
-    expect(looksLikeSketchUpInteriorFitOutGoal('按平面图在SU建模并摆放家具灯具')).toBe(true)
-  })
 
-  it('keeps LLM SketchUp plans and only drops fantasy CAD bash builders', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('detects hand-drawn / image parse goals', () => {
-    expect(looksLikeSketchUpFloorplanParseGoal('解析这张手绘户型图，提取可建模信息')).toBe(true)
-    expect(looksLikeSketchUpCadGoal('按扫描的平面图 png 在SU中建模')).toBe(true)
-  })
-
-  it('prefers root DWG over skill PNGs when filling source_path', () => {
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-noise-'))
-    mkdirSync(join(root, '.agents', 'skills', 'demo'), { recursive: true })
-    for (let i = 0; i < 50; i += 1) {
-      writeFileSync(join(root, '.agents', 'skills', 'demo', `sample-${i}.png`), 'png')
-    }
-    writeFileSync(join(root, 'PLY_floor plan.dwg'), 'dwg')
+  it('keeps a DWG task on the CAD drawing when the model names a preview image', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-su-dwg-preview-'))
+    writeFileSync(join(root, 'JJ2-2_floor plan_copy.dwg'), 'dwg')
+    writeFileSync(join(root, 'final_floorplan_design.png'), 'png')
     vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-
-    const patched = patchSketchUpPlanToolArgs(
-      {
-        goal: '按解析结果、P3 建模',
-        steps: [
-          {
-            kind: 'tool' as const,
-            title: '导入',
-            tool: {
-              toolName: 'mcp__sketchup-mcp-server__import_source_pipeline',
-              argsJson: JSON.stringify({ project_path: '.' }),
-            },
-          },
-        ],
-      },
-      {
-        id: '550e8400-e29b-41d4-a716-446655440090',
-        workspaceId: '00000000-0000-0000-0000-000000000002',
-        assistantId: 'assistant-1',
-        workspaceRoot: root,
-        metadata: {},
-      },
-    )
-    expect(JSON.parse(patched.steps[0]!.tool!.argsJson).source_path).toBe('PLY_floor plan.dwg')
-  })
-
-  it('fills import source_path from parent of task sandbox workspace', () => {
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-wd-'))
-    writeFileSync(join(root, 'PLY_floor plan.dwg'), 'dwg')
-    const taskRoot = join(root, '.toolman', 'tasks', '550e8400-e29b-41d4-a716-446655440095')
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(taskRoot)
-
-    const patched = patchSketchUpPlanToolArgs(
-      {
-        goal: '根据矢量识别报告，确认分区版本P3并开始建模',
-        steps: [
-          {
-            kind: 'tool' as const,
-            title: '导入',
-            tool: {
-              toolName: 'mcp__sketchup-mcp-server__import_source_pipeline',
-              argsJson: JSON.stringify({ project_path: '.' }),
-            },
-          },
-        ],
-      },
-      {
-        id: '550e8400-e29b-41d4-a716-446655440095',
-        workspaceId: '00000000-0000-0000-0000-000000000002',
-        assistantId: 'assistant-1',
-        workspaceRoot: taskRoot,
-        metadata: { resolvedWorkingDirectory: root },
-      },
-    )
-    const args = JSON.parse(patched.steps[0]!.tool!.argsJson) as Record<string, unknown>
-    expect(args.source_path).toBe('PLY_floor plan.dwg')
+    expect(
+      resolveFloorplanParseSource(
+        {
+          id: '550e8400-e29b-41d4-a716-446655440098',
+          workspaceId: '00000000-0000-0000-0000-000000000002',
+          assistantId: 'assistant-1',
+          workspaceRoot: root,
+          metadata: {},
+          goal: '工作区中有一份dwg图纸，其中没有布置家具，按图纸建模，包括墙、地、门窗。',
+        },
+        'final_floorplan_design.png',
+      ),
+    ).toBe('JJ2-2_floor plan_copy.dwg')
   })
 
   it('selects the named floor-plan image even when an older DWG is still in the workspace', () => {
@@ -181,6 +127,70 @@ describe('plan-repair-sketchup', () => {
       expect(existsSync(marker)).toBe(false)
     } finally {
       if (existsSync(marker)) unlinkSync(marker)
+    }
+  })
+
+  it('does not parse a root preview image when the requested DWG name is missing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-su-preview-source-'))
+    writeFileSync(join(root, 'JJ2-2_floor plan_copy.dwg'), 'dwg')
+    writeFileSync(join(root, 'final_floorplan_design.png'), 'png')
+    const scriptPath = join(__dirname, 'floorplan-vector-parse.py')
+    try {
+      execFileSync(resolvePythonExecutable(), [scriptPath], {
+        cwd: root,
+        env: {
+          ...process.env,
+          TOOLMAN_SCRIPT_DIR: __dirname,
+          OUT_MD: '.toolman/su/floorplan_parse_report.md',
+          OUT_JSON: '.toolman/su/floorplan_parse.json',
+          REQUESTED_SOURCE: 'floorplan.dwg',
+        },
+        encoding: 'utf8',
+      })
+    } catch {
+      // The placeholder DWG cannot convert; the parse must still not switch to the PNG.
+    }
+    const parsedPath = join(root, '.toolman/su/floorplan_parse.json')
+    if (existsSync(parsedPath)) {
+      const parsed = JSON.parse(readFileSync(parsedPath, 'utf8')) as { source_kind?: string; source_file?: string }
+      expect(parsed.source_file ?? '').not.toContain('final_floorplan_design')
+      expect(parsed.source_kind).not.toBe('raster')
+    }
+    const reportPath = join(root, '.toolman/su/floorplan_parse_report.md')
+    if (existsSync(reportPath)) {
+      expect(readFileSync(reportPath, 'utf8')).not.toContain('final_floorplan_design.png')
+    }
+  })
+
+  it('does not treat the wall overlay as the drawing when the requested DWG name is missing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-su-overlay-source-'))
+    writeFileSync(join(root, 'JJ2-2_floor plan_copy.dwg'), 'dwg')
+    mkdirSync(join(root, 'scripts', 'su_phases'), { recursive: true })
+    writeFileSync(join(root, 'scripts/su_phases/floorplan_wall_overlay.png'), 'png')
+    const scriptPath = join(__dirname, 'floorplan-vector-parse.py')
+    let failed = false
+    try {
+      execFileSync(resolvePythonExecutable(), [scriptPath], {
+        cwd: root,
+        env: {
+          ...process.env,
+          TOOLMAN_SCRIPT_DIR: __dirname,
+          OUT_MD: '.toolman/su/floorplan_parse_report.md',
+          OUT_JSON: '.toolman/su/floorplan_parse.json',
+          REQUESTED_SOURCE: 'floorplan.dwg',
+        },
+        encoding: 'utf8',
+      })
+    } catch {
+      failed = true
+    }
+    const parsedPath = join(root, '.toolman/su/floorplan_parse.json')
+    if (existsSync(parsedPath)) {
+      const parsed = JSON.parse(readFileSync(parsedPath, 'utf8')) as { source_kind?: string; source_file?: string }
+      expect(parsed.source_file ?? '').not.toContain('floorplan_wall_overlay')
+      expect(parsed.source_kind).not.toBe('raster')
+    } else {
+      expect(failed).toBe(true)
     }
   })
 
@@ -237,180 +247,6 @@ describe('plan-repair-sketchup', () => {
     ).toBe('JJ2-2_floor plan.dwg')
   })
 
-  it('treats the desktop parse request as parse-only', () => {
-    const goal = '工作区中有一份图纸PLY_floor plan.dwg，解析一下，生成可以建模的信息。'
-    expect(looksLikeSketchUpFloorplanParseOnlyGoal(goal)).toBe(true)
-  })
-
-  it('does not re-parse when the user asks to place already parsed furniture', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('creates wall-contour floors during the first confirmed modeling pass', () => {
-    const goal = '根据已确认的矢量设计模型，执行完整的项目落模和实体组织'
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-floor-execute-'))
-    writeFileSync(
-      join(root, 'design_model.json'),
-      JSON.stringify({
-        walls: {
-          wall_s: { path: [[0, 0, 0], [4000, 0, 0]], thickness: 200, alignment: 'center' },
-          wall_e: { path: [[4000, 0, 0], [4000, 3000, 0]], thickness: 200, alignment: 'center' },
-          wall_n: { path: [[4000, 3000, 0], [0, 3000, 0]], thickness: 200, alignment: 'center' },
-          wall_w: { path: [[0, 3000, 0], [0, 0, 0]], thickness: 200, alignment: 'center' },
-        },
-        spaces: {
-          space_001: {
-            name: '主卧',
-            footprint: [
-              [0, 0, 0],
-              [4000, 0, 0],
-              [4000, 3000, 0],
-              [0, 3000, 0],
-            ],
-          },
-        },
-      }),
-    )
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-    const task = {
-      id: '550e8400-e29b-41d4-a716-446655440077',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: root,
-      metadata: {},
-    }
-    const repaired = buildWallContourFloorPlan(goal, task)
-    const names = repaired.steps.map((step) => step.tool?.toolName ?? '')
-    const lineIdx = names.findIndex((name) => name.includes('create_line'))
-    const pullIdx = names.findIndex((name) => name.includes('push_pull'))
-    expect(lineIdx).toBeGreaterThanOrEqual(0)
-    expect(pullIdx).toBeGreaterThan(lineIdx)
-    expect(names.at(-1)).toContain('get_scene_info')
-    const line = repaired.steps[lineIdx]
-    expect(JSON.parse(line!.tool!.argsJson)).toMatchObject({
-      closed: true,
-      name: '地面_主卧',
-      layer: 'Floors',
-    })
-  })
-
-  it('creates floors from the existing wall outline without relaunching SketchUp', () => {
-    const goal = '按墙的轮廓创建地面，厚度50mm'
-    expect(looksLikeWallContourFloorGoal(goal)).toBe(true)
-    expect(looksLikeSketchUpGoal(goal)).toBe(true)
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-floor-'))
-    writeFileSync(
-      join(root, 'design_model.json'),
-      JSON.stringify({
-        spaces: {
-          space_008: {
-            name: '主卧',
-            footprint: [
-              [0, 0, 0],
-              [3000, 0, 0],
-              [3000, 4000, 0],
-              [0, 4000, 0],
-            ],
-          },
-        },
-      }),
-    )
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-    const task = {
-      id: '550e8400-e29b-41d4-a716-446655440077',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: root,
-      metadata: {},
-    }
-    const repaired = buildWallContourFloorPlan(goal, task)
-    expect(repaired.steps.map((step) => step.tool?.toolName)).toEqual([
-      'mcp__sketchup-mcp-server__query_entities',
-      'mcp__sketchup-mcp-server__delete_entity',
-      'mcp__sketchup-mcp-server__create_line',
-      'mcp__sketchup-mcp-server__push_pull',
-      'mcp__sketchup-mcp-server__get_scene_info',
-    ])
-    expect(JSON.parse(repaired.steps[0]!.tool!.argsJson)).toMatchObject({
-      entity_type: 'group',
-      name_contains: '地面_',
-    })
-    expect(JSON.parse(repaired.steps[2]!.tool!.argsJson)).toMatchObject({
-      points: [
-        [0, 0, 0],
-        [3000, 0, 0],
-        [3000, 4000, 0],
-        [0, 4000, 0],
-      ],
-      closed: true,
-      name: '地面_主卧',
-      layer: 'Floors',
-    })
-    expect(JSON.parse(repaired.steps[3]!.tool!.argsJson)).toMatchObject({
-      entity_ids: ['__RESOLVE__'],
-      distance: 50,
-    })
-  })
-
-  it('insets floors to wall inner faces and splits doors on the wall center', () => {
-    const goal = '按墙的轮廓创建地面，厚度50mm'
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-floor-inner-'))
-    writeFileSync(
-      join(root, 'design_model.json'),
-      JSON.stringify({
-        walls: {
-          wall_s: { path: [[0, 0, 0], [4000, 0, 0]], thickness: 200, alignment: 'center' },
-          wall_e: { path: [[4000, 0, 0], [4000, 3000, 0]], thickness: 200, alignment: 'center' },
-          wall_n: { path: [[4000, 3000, 0], [0, 3000, 0]], thickness: 200, alignment: 'center' },
-          wall_w: { path: [[0, 3000, 0], [0, 0, 0]], thickness: 200, alignment: 'center' },
-        },
-        openings: {
-          door_1: { type: 'door', host_wall: 'wall_s', offset: 1000, width: 800 },
-        },
-        spaces: {
-          space_001: {
-            name: '主卧',
-            footprint: [
-              [0, 0, 0],
-              [4000, 0, 0],
-              [4000, 3000, 0],
-              [0, 3000, 0],
-            ],
-          },
-        },
-      }),
-    )
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-    const task = {
-      id: '550e8400-e29b-41d4-a716-446655440077',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: root,
-      metadata: {},
-    }
-    const repaired = buildWallContourFloorPlan(goal, task)
-    const lineSteps = repaired.steps.filter((step) => step.tool?.toolName.endsWith('create_line'))
-    expect(repaired.steps.some((step) => /create_box|create_face/.test(step.tool?.toolName ?? ''))).toBe(false)
-    expect(lineSteps).toHaveLength(1)
-    expect(repaired.steps.some((step) => step.tool?.toolName.endsWith('push_pull'))).toBe(true)
-    const top = JSON.parse(lineSteps[0]!.tool!.argsJson) as { points: number[][] }
-    const xy = top.points.map((vertex) => [Math.round(vertex[0]!), Math.round(vertex[1]!)])
-    expect(xy).toEqual(
-      expect.arrayContaining([
-        [100, 100],
-        [1000, 100],
-        [1000, 0],
-        [1800, 0],
-        [1800, 100],
-        [3900, 100],
-        [3900, 2900],
-        [100, 2900],
-      ]),
-    )
-    expect(xy.some((point) => point[0] === 0 && point[1] === 0)).toBe(false)
-  })
-
   it('follows the wall-enclosed region even when the space footprint is skewed', () => {
     const root = mkdtempSync(join(tmpdir(), 'tm-su-floor-skew-'))
     writeFileSync(
@@ -445,7 +281,7 @@ describe('plan-repair-sketchup', () => {
     expect(svg).not.toContain('stroke="#dc2626"')
   })
 
-  it('builds ceiling solids from the room floor down to the marked bottom elevation', () => {
+  it('builds an 8 mm ceiling on the wall top along the wall inner faces', () => {
     const root = mkdtempSync(join(tmpdir(), 'tm-su-ceiling-'))
     writeFileSync(
       join(root, 'design_model.json'),
@@ -473,406 +309,100 @@ describe('plan-repair-sketchup', () => {
     expect(args.layer).toBe('Ceilings')
     expect(args.points.every((vertex) => vertex[2] === 2800)).toBe(true)
     const push = plan.steps.find((step) => step.tool?.toolName.endsWith('push_pull'))
-    expect((JSON.parse(push!.tool!.argsJson) as { distance: number }).distance).toBe(400)
+    expect((JSON.parse(push!.tool!.argsJson) as { distance: number }).distance).toBe(8)
     expect(plan.issues.map((issue) => issue.code)).toEqual(['ceiling_no_space'])
   })
 
-  it('draws the floor through a floor-level opening and stops a window at the inner face', () => {
-    const goal = '按墙的轮廓创建地面，厚度50mm'
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-floor-opening-'))
+  it('gives the room ceiling the id of the ceiling zone inside it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tm-su-ceiling-zone-'))
     writeFileSync(
       join(root, 'design_model.json'),
       JSON.stringify({
+        metadata: { ceiling_height: 2700 },
         walls: {
-          wall_s: { path: [[0, 0, 0], [4000, 0, 0]], thickness: 200, alignment: 'center' },
-          wall_e: { path: [[4000, 0, 0], [4000, 3000, 0]], thickness: 200, alignment: 'center' },
-          wall_n: { path: [[4000, 3000, 0], [0, 3000, 0]], thickness: 200, alignment: 'center' },
-          wall_w: { path: [[0, 3000, 0], [0, 0, 0]], thickness: 200, alignment: 'center' },
-        },
-        openings: {
-          passage_1: { type: 'opening', host_wall: 'wall_s', offset: 1000, width: 800, sill_height: 0 },
-          window_1: { type: 'window', host_wall: 'wall_n', offset: 1200, width: 900, sill_height: 800 },
+          wall_s: { path: [[0, 0, 0], [4000, 0, 0]], thickness: 200, height: 2700 },
+          wall_e: { path: [[4000, 0, 0], [4000, 3000, 0]], thickness: 200, height: 2700 },
+          wall_n: { path: [[4000, 3000, 0], [0, 3000, 0]], thickness: 200, height: 2700 },
+          wall_w: { path: [[0, 3000, 0], [0, 0, 0]], thickness: 200, height: 2700 },
         },
         spaces: {
-          space_001: {
-            name: '主卧',
-            footprint: [
-              [0, 0, 0],
-              [4000, 0, 0],
-              [4000, 3000, 0],
-              [0, 3000, 0],
-            ],
-          },
+          space_001: { name: '客厅', footprint: [[0, 0, 0], [4000, 0, 0], [4000, 3000, 0], [0, 3000, 0]] },
+        },
+        ceiling_zones: {
+          ceiling_001: { kind: 'room_ceiling', label_point: [2000, 1500], bottom_mm: 2260 },
         },
       }),
     )
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-    const task = {
-      id: '550e8400-e29b-41d4-a716-446655440077',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: root,
-      metadata: {},
-    }
-    const repaired = buildWallContourFloorPlan(goal, task)
-    const line = repaired.steps.find((step) => step.tool?.toolName.endsWith('create_line'))
-    const points = (JSON.parse(line!.tool!.argsJson) as { points: number[][] }).points
-    const xy = points.map((point) => [Math.round(point[0]!), Math.round(point[1]!)])
-    expect(xy).toEqual(
-      expect.arrayContaining([
-        [1000, 100],
-        [1000, 0],
-        [1800, 0],
-        [1800, 100],
-      ]),
-    )
-    expect(xy.some((point) => point[1] === 3000)).toBe(false)
-    expect(xy).toEqual(expect.arrayContaining([[3900, 2900], [100, 2900]]))
+    const plan = planCeilingZones(root)
+    const line = plan.steps.find((step) => step.tool?.toolName.endsWith('create_line'))
+    const args = JSON.parse(line!.tool!.argsJson) as { points: number[][]; toolman_ceiling_id: string }
+    expect(args.toolman_ceiling_id).toBe('ceiling_001')
+    expect(args.points.every((vertex) => vertex[2] === 2700)).toBe(true)
   })
 
-  it('follows the oblique wall end cut where a door meets the diagonal joint', () => {
-    const goal = '按墙的轮廓创建地面，厚度50mm'
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-floor-oblique-'))
-    writeFileSync(
-      join(root, 'design_model.json'),
-      JSON.stringify({
-        walls: {
-          wall_011: {
-            path: [[240, 10500, 0], [7375, 10500, 0]],
-            thickness: 280,
-            alignment: 'center',
-            end_cuts: { end: [[7446, 10640], [7375, 10360]] },
-          },
-          wall_005: {
-            path: [[8319.6, 13595.5, 0], [7161.3, 9029.5, 0]],
-            thickness: 240,
-            alignment: 'center',
-          },
-          wall_002: { path: [[6355, 10640, 0], [6355, 13400, 0]], thickness: 220, alignment: 'center' },
-          wall_015: {
-            path: [[0, 13830, 0], [8502.9, 13830, 0]],
-            thickness: 410,
-            alignment: 'center',
-            end_cuts: { end: [[8554.9, 14035], [8203.3, 13625]] },
-          },
+  it('keeps floors and ceilings out of the mitred wall ends', () => {
+    const mitre = [[7196.4, 8680], [7030, 9000]]
+    const result = computeSurfaceContours({
+      walls: {
+        wall_013: { path: [[7233.2, 8840, 0], [240, 8840, 0]], thickness: 320, alignment: 'center', end_cuts: { start: mitre } },
+        wall_005: { path: [[8319.6, 13595.5, 0], [7161.3, 9029.5, 0]], thickness: 240, alignment: 'center', end_cuts: { end: mitre } },
+        wall_011: {
+          path: [[240, 10500, 0], [7375, 10500, 0]],
+          thickness: 280,
+          alignment: 'center',
+          end_cuts: { end: [[7446, 10640], [7375, 10360]] },
         },
-        openings: {
-          door_005: { type: 'door', host_wall: 'wall_011', offset: 6465, width: 670 },
-        },
-        spaces: {
-          space_003: {
-            name: '厨房',
-            footprint: [
-              [6363.8, 10588.4, 0],
-              [6350, 13400, 0],
-              [6350, 13500, 0],
-              [6950, 13850, 0],
-              [8255.2, 13608.3, 0],
-              [8299.3, 13597.2, 0],
-              [7509.5, 10472.3, 0],
-              [6554.8, 10495.1, 0],
-            ],
-          },
-        },
-      }),
-    )
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-    const task = {
-      id: '550e8400-e29b-41d4-a716-446655440077',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: root,
-      metadata: {},
-    }
-    const repaired = buildWallContourFloorPlan(goal, task)
-    const line = repaired.steps.find((step) => step.tool?.toolName.endsWith('create_line'))
-    const points = (JSON.parse(line!.tool!.argsJson) as { points: number[][] }).points
-    const xy = points.map((point) => [Math.round(point[0]!), Math.round(point[1]!)])
-    expect(xy).toEqual(expect.arrayContaining([[7446, 10640], [7411, 10500]]))
-    expect(xy.some((point) => point[0] === 7374 && point[1] === 10640)).toBe(false)
-  })
-
-  it('closes a chamfered room corner onto the wall inner faces', () => {
-    const goal = '按墙的轮廓创建地面，厚度50mm'
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-floor-corner-'))
-    writeFileSync(
-      join(root, 'design_model.json'),
-      JSON.stringify({
-        walls: {
-          wall_w: { path: [[3407.5, 10640, 0], [3407.5, 13625, 0]], thickness: 245, alignment: 'center' },
-          wall_n: { path: [[0, 13830, 0], [8502.9, 13830, 0]], thickness: 410, alignment: 'center' },
-          wall_e: { path: [[6355, 10640, 0], [6355, 13400, 0]], thickness: 220, alignment: 'center' },
-          wall_s: { path: [[240, 10500, 0], [7375, 10500, 0]], thickness: 280, alignment: 'center' },
-          wall_d: { path: [[8319.6, 13595.5, 0], [7161.3, 9029.5, 0]], thickness: 240, alignment: 'center' },
-        },
-        spaces: {
-          space_006: {
-            name: '次卧2',
-            footprint: [
-              [6363.8, 10588.4, 0],
-              [6347.4, 10587.9, 0],
-              [3400, 10500, 0],
-              [3400, 13850, 0],
-              [6950, 13850, 0],
-              [6350, 13500, 0],
-              [6350, 13400, 0],
-            ],
-          },
-        },
-      }),
-    )
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-    const task = {
-      id: '550e8400-e29b-41d4-a716-446655440077',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: root,
-      metadata: {},
-    }
-    const repaired = buildWallContourFloorPlan(goal, task)
-    const line = repaired.steps.find((step) => step.tool?.toolName.endsWith('create_line'))
-    const points = (JSON.parse(line!.tool!.argsJson) as { points: number[][] }).points
-    const xy = points.map((point) => [Math.round(point[0]!), Math.round(point[1]!)])
-    expect(xy).toEqual(expect.arrayContaining([[6245, 13625]]))
-    expect(xy.some((point) => point[0] === 6350 && point[1] === 13500)).toBe(false)
-  })
-
-  it('follows a diagonal room footprint instead of its bounding box', () => {
-    const goal = '按墙的轮廓创建地面，厚度50mm'
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-floor-diag-'))
-    writeFileSync(
-      join(root, 'design_model.json'),
-      JSON.stringify({
-        spaces: {
-          space_006: {
-            name: '次卧2',
-            footprint: [
-              [3400, 10500, 0],
-              [3400, 13850, 0],
-              [6950, 13850, 0],
-              [6350, 13500, 0],
-              [6350, 10500, 0],
-            ],
-          },
-        },
-      }),
-    )
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-    const task = {
-      id: '550e8400-e29b-41d4-a716-446655440077',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: root,
-      metadata: {},
-    }
-    const repaired = buildWallContourFloorPlan(goal, task)
-    const lineSteps = repaired.steps.filter((step) => step.tool?.toolName.endsWith('create_line'))
-    expect(repaired.steps.some((step) => /create_box|create_face/.test(step.tool?.toolName ?? ''))).toBe(false)
-    expect(lineSteps).toHaveLength(1)
-    expect(repaired.steps.some((step) => step.tool?.toolName.endsWith('push_pull'))).toBe(true)
-    expect(repaired.steps.length).toBeLessThanOrEqual(32)
-    const top = JSON.parse(lineSteps[0]!.tool!.argsJson) as { points: number[][] }
-    expect(top.points).toEqual([
-      [3400, 10500, 0],
-      [3400, 13850, 0],
-      [6950, 13850, 0],
-      [6350, 13500, 0],
-      [6350, 10500, 0],
-    ])
-    expect(top.points.some((vertex) => vertex[0] === 6950 && vertex[1] === 10500)).toBe(false)
-  })
-
-  it('prepares and QA-checks design_model after canonical floorplan parsing without executing SketchUp', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('legacy buildSketchUpPhasedPlan still builds a template when called directly', () => {
-    const root = mkdtempSync(join(tmpdir(), 'tm-su-room-'))
-    vi.mocked(resolveTaskToolWorkingDirectory).mockReturnValue(root)
-    const task = {
-      id: '550e8400-e29b-41d4-a716-446655440099',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: root,
-      metadata: {},
-    }
-    const plan = buildSketchUpPhasedPlan('在SU中建一个客厅空间', task)
-    expect(plan).not.toBeNull()
-    expect(
-      plan!.steps.some((step) =>
-        step.tool?.toolName.includes('build_and_execute_rectangular_space'),
-      ),
-    ).toBe(true)
-  })
-
-  it('normalizes stale organize args to force live grouping', () => {
-    const plan = {
-      goal: '在SU中建模',
-      summary: 'phased',
-      steps: [
-        {
-          kind: 'tool' as const,
-          title: 'P1 桥接检查',
-          tool: {
-            toolName: 'mcp__sketchup-mcp-server__get_bridge_info',
-            argsJson: '{}',
-          },
-        },
-        {
-          kind: 'tool' as const,
-          title: 'P5 三级分组',
-          tool: {
-            toolName: 'mcp__sketchup-mcp-server__organize_project_entities',
-            argsJson: JSON.stringify({ dry_run: true, force: false }),
-          },
-        },
-      ],
-    }
-    const patched = patchSketchUpPlanToolArgs(plan)
-    const organize = patched.steps.find((step) => step.title === 'P5 三级分组')
-    const args = JSON.parse(organize?.tool?.argsJson ?? '{}') as Record<string, unknown>
-    expect(args.force).toBe(true)
-    expect(args.dry_run).toBe(false)
-    expect(args.scheme).toBe('by_category')
-    expect(args.use_scene_fallback).toBe(true)
-  })
-
-  it('does not inject P1–P8 when LLM returns a short SketchUp plan', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('repairs illegal import_source_pipeline argsJson with spaced DWG path', () => {
-    const plan = {
-      goal: '将平面图导入 SU 并落模',
-      steps: [
-        {
-          kind: 'tool' as const,
-          title: '导入图纸',
-          tool: {
-            toolName: 'mcp__sketchup-mcp-server__import_source_pipeline',
-            argsJson:
-              '{project_path: ".", source_path: PLY_floor plan.dwg, import_id: import_001}',
-          },
-        },
-      ],
-    }
-    const repaired = patchSketchUpPlanToolArgs(plan, {
-      id: '550e8400-e29b-41d4-a716-446655440098',
-      workspaceId: '00000000-0000-0000-0000-000000000002',
-      assistantId: 'assistant-1',
-      workspaceRoot: '/tmp',
-      metadata: {},
+        wall_w: { path: [[120, 8680, 0], [120, 10640, 0]], thickness: 240, alignment: 'center' },
+      },
+      spaces: {
+        space_004: { name: '客厅', footprint: [[200, 8900, 0], [7150, 8900, 0], [7500, 10400, 0], [200, 10400, 0]] },
+      },
+      metadata: { ceiling_height: 2500 },
     })
-    const step = repaired.steps.find((s) =>
-      s.tool?.toolName.includes('import_source_pipeline'),
+    if (result.status !== 'ok') throw new Error(result.message)
+    const outlines = [...result.floors, ...result.ceilings].map((item) =>
+      item.polygon.map((point) => [Math.round(point[0]), Math.round(point[1])]),
     )
-    expect(step).toBeTruthy()
-    const args = JSON.parse(step!.tool!.argsJson) as Record<string, unknown>
-    expect(args.source_path).toBe('PLY_floor plan.dwg')
-    expect(args.project_path).toBe('.')
-    expect(args.import_id).toBe('import_001')
-  })
-
-  it('strips import pipeline tools from branch-only plans', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('coerces cube/furniture goals away from room-shell plans', () => {
-    const badCube = {
-      goal: '创建一个边长1000mm的立方体',
-      steps: [
-        {
-          kind: 'tool' as const,
-          title: '建房间',
-          tool: {
-            toolName: 'mcp__sketchup-mcp-server__build_and_execute_rectangular_space',
-            argsJson: JSON.stringify({ width: 1000, depth: 1000, height: 1000 }),
-          },
-        },
-      ],
+    expect(outlines.length).toBe(2)
+    for (const xy of outlines) {
+      expect(xy).toEqual(expect.arrayContaining([[7030, 9000], [7375, 10360]]))
+      expect(xy.some(([x, y]) => x! > 7031 && y! > 9000 && y! < 9060)).toBe(false)
     }
-    const cube = coerceSketchUpMisroutedPlan(badCube)
-    expect(cube.steps[0]?.tool?.toolName).toContain('create_box')
-    expect(cube.steps[0]?.tool?.toolName).not.toContain('build_and_execute')
+  })
 
-    const badBed = {
-      goal: '放一张床',
-      steps: [
-        {
-          kind: 'tool' as const,
-          title: '房间',
-          tool: {
-            toolName: 'mcp__sketchup-mcp-server__build_and_execute_rectangular_space',
-            argsJson: '{}',
-          },
+  it('runs the floor to the centreline of a door in an oblique wall', () => {
+    const mitre = [[7196.4, 8680], [7030, 9000]]
+    const result = computeSurfaceContours({
+      walls: {
+        wall_001: { path: [[2225, 9000, 0], [2225, 10360, 0]], thickness: 100, alignment: 'center' },
+        wall_005: {
+          path: [[8319.6, 13595.5, 0], [7161.3, 9029.5, 0]],
+          thickness: 240,
+          alignment: 'center',
+          end_cuts: { start: [[8554.9, 14035], [8203.3, 13625]], end: mitre },
         },
-      ],
-    }
-    const bed = coerceSketchUpMisroutedPlan(badBed)
-    expect(bed.steps.some((s) => s.tool?.toolName.includes('place_component'))).toBe(true)
-  })
-
-  it('keeps plain room goals off execute_project_model (no CAD replay)', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('detects continue-after-import goals and rewrites organize-first plans to execute', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('keeps the planned import tool when vector walls already exist', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('does not swap import_source_pipeline for import_floorplan_to_model', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('reorders import→organize→execute to import→execute→organize', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('rebuilds import→execute when design_model.json is missing on continue', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('does not re-parse when vector walls already exist and user asks to model P3', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('fills generate_source_interpretation args and skips it once walls exist', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('inserts落模 when the user confirmed and the plan only imported and grouped', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('strips落模 until the user confirms a floorplan report', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('inserts execute before organize-only 继续落模 plans', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
-  })
-
-  it('rebuilds execute when continue repair starts from an empty retry plan', () => {
-    const plan = { goal: 'sketchup', summary: 'llm', steps: [{ kind: 'tool' as const, title: 'keep', tool: { toolName: 'bash', argsJson: '{}' } }] }
-    expect(repairSketchUpCadPlan(plan)).toBe(plan)
+        wall_011: {
+          path: [[240, 10500, 0], [7375, 10500, 0]],
+          thickness: 280,
+          alignment: 'center',
+          end_cuts: { end: [[7446, 10640], [7375, 10360]] },
+        },
+        wall_013: { path: [[7233.2, 8840, 0], [240, 8840, 0]], thickness: 320, alignment: 'center', end_cuts: { start: mitre } },
+      },
+      openings: { door_006: { type: 'door', host_wall: 'wall_005', offset: 3656.5, width: 825 } },
+      spaces: {
+        space_004: {
+          name: '过道',
+          footprint: [
+            [2200, 8850], [2200, 10500], [3400, 10500], [6347.4, 10587.9],
+            [6554.8, 10495.1], [7509.5, 10472.3], [7150, 9050], [7150, 8850], [3400, 8850],
+          ],
+        },
+      },
+    })
+    if (result.status !== 'ok') throw new Error(result.message)
+    const floor = result.floors[0]!.polygon
+    expect(Math.max(...floor.map((point) => point[0]))).toBeGreaterThan(7415)
   })
 
   it('loads the floorplan parser on the system python3 used by bash steps', () => {

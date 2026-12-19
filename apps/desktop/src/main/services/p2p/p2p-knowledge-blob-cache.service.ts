@@ -31,7 +31,7 @@ function sanitizeKnowledgeDocumentFileName(name: string): string {
   return trimmed.replace(/[/\\?%*:|"<>]/g, '-').replace(/\s+/g, ' ').trim()
 }
 
-export function buildSharedKnowledgeStoredFileName(
+function buildSharedKnowledgeStoredFileName(
   docId: string,
   title: string,
   mimeType: string,
@@ -47,7 +47,7 @@ export function buildSharedKnowledgeStoredFileName(
   return `${docId}${ext}`
 }
 
-export function resolveP2pKnowledgeBlobCachePath(input: {
+function resolveP2pKnowledgeBlobCachePath(input: {
   storageWorkspaceId: string
   p2pWorkspaceId: string
   kbId: string

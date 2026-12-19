@@ -15,7 +15,7 @@ import { sleep } from './utils'
 
 const JOIN_NOTIFY_MAX_ATTEMPTS = 30
 const JOIN_NOTIFY_INTERVAL_MS = 1_000
-export const JOIN_NOTIFY_RETRY_BASE_MS = 200
+const JOIN_NOTIFY_RETRY_BASE_MS = 200
 
 type InvitePayload = ReturnType<typeof decodeInviteToken>
 
@@ -81,7 +81,7 @@ export function flushPendingJoinNotification(
   }
 }
 
-export async function notifyOwnerOfJoinOnce(
+async function notifyOwnerOfJoinOnce(
   payload: InvitePayload,
   member: P2pMember,
 ): Promise<boolean> {

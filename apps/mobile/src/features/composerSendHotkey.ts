@@ -30,7 +30,7 @@ function readFlag(
   )
 }
 
-export function isMacComposerHost(
+function isMacComposerHost(
   platform = typeof navigator === 'undefined'
     ? ''
     : [
@@ -45,7 +45,7 @@ export function isMacComposerHost(
   return /Mac|iPhone|iPad|Macintosh|iOS/i.test(platform)
 }
 
-export function isComposerEnterKey(event: ComposerKeyEvent): boolean {
+function isComposerEnterKey(event: ComposerKeyEvent): boolean {
   const native = event.nativeEvent
   const key = String(native?.key ?? event.key ?? '')
   if (key === 'Enter' || key === 'NumpadEnter') return true

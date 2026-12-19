@@ -1,3 +1,6 @@
+import type { AgentTask } from '@toolman/shared'
+
+import { taskUsesSketchUpAgent } from '../agent-loop/agent-route'
 import { excelDirectoryDomainAdapter } from './excel-directory-adapter'
 import { genericDomainAdapter } from './generic-adapter'
 import { sketchUpDomainAdapter } from './sketchup-adapter'
@@ -22,8 +25,10 @@ export function resolveDomainAdapter(
   return genericDomainAdapter
 }
 
-export function listDomainAdapters(): LongTaskDomainAdapter[] {
-  return [...ADAPTERS]
+/** SketchUp is chosen by the assistant's tools; the others still match their goal text. */
+export function resolveTaskDomainAdapter(
+  task: Pick<AgentTask, 'goal' | 'title' | 'assistantId' | 'workspaceId' | 'metadata'>,
+): LongTaskDomainAdapter {
+  return resolveDomainAdapter(task.goal?.trim() || task.title, { hasSketchUpMcp: taskUsesSketchUpAgent(task) })
 }
 
-export type { DomainAdapterContext, LongTaskDomainAdapter }

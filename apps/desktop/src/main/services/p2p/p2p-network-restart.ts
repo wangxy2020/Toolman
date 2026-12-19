@@ -102,7 +102,7 @@ function scheduleLibp2pRestart(reason: string): void {
   }, delayMs)
 }
 
-export async function restartLibp2pNetwork(reason: string): Promise<void> {
+async function restartLibp2pNetwork(reason: string): Promise<void> {
   if (shutdownRequested || restartInFlight || !Libp2pBridge.isAvailable()) {
     return
   }
@@ -135,7 +135,7 @@ export async function restartLibp2pNetwork(reason: string): Promise<void> {
   }
 }
 
-export function observeLibp2pHealth(running: boolean): void {
+function observeLibp2pHealth(running: boolean): void {
   if (!restartStatus.enabled || shutdownRequested || !bootstrapCompleted) {
     lastObservedRunning = running
     return

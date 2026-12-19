@@ -2,7 +2,7 @@ import type { FC } from 'react'
 
 import type { ProjectManagementFilesPanelState } from './useProjectManagementFilesPanel'
 
-export interface ProjectManagementFilesPanelScrollbarProps {
+interface ProjectManagementFilesPanelScrollbarProps {
   state: ProjectManagementFilesPanelState
 }
 

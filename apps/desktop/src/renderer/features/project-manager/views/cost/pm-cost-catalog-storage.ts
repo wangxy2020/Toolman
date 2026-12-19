@@ -136,7 +136,7 @@ export async function hydrateSharedCostCatalogFromMain(workspaceId: string): Pro
   return readSharedCostCatalog(workspaceId).rows
 }
 
-export function readProjectCostCatalog(
+function readProjectCostCatalog(
   metadata: Record<string, unknown> | null | undefined,
 ): PmCostRow[] | null {
   if (!metadata) return null

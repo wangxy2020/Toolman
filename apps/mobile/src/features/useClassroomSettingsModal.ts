@@ -18,7 +18,7 @@ import { getProviderPreset, MOBILE_PROVIDER_PRESETS } from '../settings/provider
 import { readProviderCredential } from '../storage/providerCredentials'
 import { useMobileApp, type ModelConfig } from '../state/MobileAppContext'
 
-export type ClassroomSettingsTab = 'basic' | 'teaching' | 'lesson' | 'sync' | 'danger'
+type ClassroomSettingsTab = 'basic' | 'teaching' | 'lesson' | 'sync' | 'danger'
 
 export const CLASSROOM_SETTINGS_TABS: Array<{ id: ClassroomSettingsTab; label: string }> = [
   { id: 'basic', label: '基础设置' },
@@ -57,7 +57,7 @@ export type ClassroomSettingsModalProps = {
   onRememberKbLabels: (ids: string[], labels: string[]) => void
 }
 
-export function draftFromCourse(
+function draftFromCourse(
   course: MobileClassroomCourse,
   knowledgeNames: string[],
 ): ClassroomSettingsDraft {
@@ -82,7 +82,7 @@ export function draftFromCourse(
   }
 }
 
-export function applyClassroomSettingsDraft(
+function applyClassroomSettingsDraft(
   course: MobileClassroomCourse,
   draft: ClassroomSettingsDraft,
   isDefault: boolean,
@@ -114,7 +114,7 @@ export function applyClassroomSettingsDraft(
   }
 }
 
-export function classroomDeleteError(isDefault: boolean, _isGuide = false): string | null {
+function classroomDeleteError(isDefault: boolean, _isGuide = false): string | null {
   if (isDefault) return '默认课程不可删除。'
   return null
 }
@@ -143,7 +143,7 @@ export function mobileDefaultCourseModelOptionLabel(config: ModelConfig): string
   return `使用默认模型（${providerName} / ${model}）`
 }
 
-export function formatMobileCourseModelLabel(providerId: string, model: string): string {
+function formatMobileCourseModelLabel(providerId: string, model: string): string {
   const preset = MOBILE_PROVIDER_PRESETS.find((item) => item.id === providerId)
   return preset ? `${preset.name} / ${model}` : `${providerId} / ${model}`
 }

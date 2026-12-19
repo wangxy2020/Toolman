@@ -15,7 +15,7 @@ import { resolveWorkingDirectory } from '../permission.service'
 import { resolveAttachmentReadPath } from '../resolve-user-content-blocks.service'
 import type { GenerationStreamContext } from './types'
 
-export type GenerationWorkingCopies = {
+type GenerationWorkingCopies = {
   docxBlocks: Extract<ContentBlock, { type: 'file' }>[]
   docxTaskActive: boolean
   docxWorkingCopies?: DocxWorkingCopy[]

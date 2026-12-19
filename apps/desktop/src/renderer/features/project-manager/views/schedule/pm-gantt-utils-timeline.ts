@@ -121,7 +121,7 @@ export function buildMonthBands(rangeStart: number, rangeEnd: number): GanttScal
 }
 
 /** ISO-like week label: W21 or 6/9–6/15 depending on space. */
-export function buildWeekBands(
+function buildWeekBands(
   rangeStart: number,
   rangeEnd: number,
   weekStartsOn: 0 | 1 = 1,

@@ -15,7 +15,7 @@ import {
   textToPatterns,
 } from './knowledge-base-settings-utils'
 
-export interface SettingsFormValues {
+interface SettingsFormValues {
   name: string
   description: string
   embeddingRef: string
@@ -33,9 +33,9 @@ export interface SettingsFormValues {
   vectorBackend: 'file' | 'lance'
 }
 
-export type SubmitValidationError = { error: string }
+type SubmitValidationError = { error: string }
 
-export function validateAndBuildUpdatePayload(
+function validateAndBuildUpdatePayload(
   kb: KnowledgeBase,
   workspaceId: string,
   values: SettingsFormValues,

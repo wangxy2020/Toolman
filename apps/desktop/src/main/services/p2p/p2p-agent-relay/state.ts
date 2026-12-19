@@ -12,7 +12,7 @@ export type PendingResolver = {
 
 export const pendingRequests = new Map<string, PendingResolver>()
 
-export type FetchOkAssembly = {
+type FetchOkAssembly = {
   partCount: number
   title: string
   parts: Map<number, Message[]>
@@ -20,7 +20,7 @@ export type FetchOkAssembly = {
 
 export const fetchOkAssemblies = new Map<string, FetchOkAssembly>()
 
-export type ActiveOwnerRelay = {
+type ActiveOwnerRelay = {
   memberDeviceId: string
   memberSessionId: string
   memberAssistantMessageId: string

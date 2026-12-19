@@ -29,7 +29,7 @@ const MobileSyncPreferencesSchema = z.object({
   port: z.number().int().positive().optional(),
 })
 
-export type MobileSyncPreferences = z.infer<typeof MobileSyncPreferencesSchema>
+type MobileSyncPreferences = z.infer<typeof MobileSyncPreferencesSchema>
 
 const DEFAULT_PREFS: MobileSyncPreferences = {
   syncEnabled: true,

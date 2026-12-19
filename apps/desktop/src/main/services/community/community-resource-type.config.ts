@@ -1,6 +1,6 @@
 import { basename } from 'node:path'
 
-export const COMMUNITY_PACKAGE_EXTENSIONS: Record<string, string> = {
+const COMMUNITY_PACKAGE_EXTENSIONS: Record<string, string> = {
   mcp: '.toolman-mcp',
   skill: '.toolman-skill',
   workflow: '.toolman-workflow',

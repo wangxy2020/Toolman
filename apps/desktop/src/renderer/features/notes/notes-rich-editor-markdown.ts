@@ -385,7 +385,7 @@ function serializeTaskItem(li: HTMLElement, marker = '-'): string {
   return `${marker} ${serializeTaskItemBody(li)}`
 }
 
-export function serializeBlock(el: HTMLElement): string {
+function serializeBlock(el: HTMLElement): string {
   const tag = el.tagName
   const inline = Array.from(el.childNodes).map(serializeInline).join('')
 

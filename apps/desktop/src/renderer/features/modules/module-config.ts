@@ -11,7 +11,7 @@ export interface ModulePageConfig {
   contentEmptyHint: string
 }
 
-export const MODULE_PAGE_CONFIG: Record<ModuleView, ModulePageConfig> = {
+const MODULE_PAGE_CONFIG: Record<ModuleView, ModulePageConfig> = {
   knowledge: {
     title: '知识库',
     addLabel: '添加知识库',

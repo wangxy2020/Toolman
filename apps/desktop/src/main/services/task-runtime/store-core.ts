@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import {
   type AgentTask,
   type LegacyAgentTaskStatus,
-  type TaskStatus,
   type TaskStepRecord,
   dedupeSketchUpHistory,
   legacyTaskStatusToTaskStatus,
@@ -43,10 +42,8 @@ export function repairTaskWorkspaceRecord(task: AgentTask): AgentTask {
   })
 }
 
-export type { AgentTask, TaskStatus, LegacyAgentTaskStatus }
-
 /** @deprecated Use AgentTask from @toolman/shared */
-export interface LegacyAgentTaskListItem {
+interface LegacyAgentTaskListItem {
   id: string
   title: string
   status: LegacyAgentTaskStatus
@@ -86,7 +83,7 @@ export function listAgentTasksBySession(sessionId: string, limit = 50): AgentTas
   return getRepo().listBySession(sessionId, limit)
 }
 
-export interface CreateAgentTaskRuntimeInput {
+interface CreateAgentTaskRuntimeInput {
   workspaceId: string
   assistantId?: string
   sessionId?: string

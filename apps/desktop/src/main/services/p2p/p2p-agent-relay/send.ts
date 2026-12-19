@@ -100,7 +100,7 @@ export async function handleOwnerSend(
   await runOwnerRelaySend(peerDeviceId, message)
 }
 
-export async function runOwnerRelaySend(
+async function runOwnerRelaySend(
   peerDeviceId: string,
   message: Extract<AgentRelayMessage, { type: 'send' }>,
   options: { deliverStreamLocally?: boolean } = {},

@@ -3,7 +3,6 @@ export {
   CommunityPanelHeader,
   CommunityPublishButton,
   CommunityRefreshButton,
-  CommunitySecondaryButton,
 } from './communityPanelUi.buttons'
 export { CommunityListCard } from './communityPanelUi.cards'
 export {
@@ -11,4 +10,3 @@ export {
   CommunityEmptyState,
   CommunityStatGrid,
 } from './communityPanelUi.filters'
-export { uiStyles } from './communityPanelUi.styles'

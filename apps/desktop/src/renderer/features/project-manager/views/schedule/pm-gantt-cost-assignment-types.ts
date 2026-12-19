@@ -21,7 +21,7 @@ export type TaskCostAssignment = {
   note: string
 }
 
-export type CostColumnField = 'name' | 'amount' | 'qty' | 'input'
+type CostColumnField = 'name' | 'amount' | 'qty' | 'input'
 
 /** Default allocation ratio when picking a price-list row (`1` = 100% of 工程数量). */
 export const DEFAULT_COST_ASSIGNMENT_PERCENT = 1

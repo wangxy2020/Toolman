@@ -6,6 +6,20 @@ import os
 import sys
 from pathlib import Path
 
+
+def _utf8_stdio() -> None:
+    """Windows pipes default to the ANSI code page; parse logs are Chinese."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8")
+            except (AttributeError, OSError, ValueError):
+                pass
+
+
+_utf8_stdio()
+
 # === TOOLMAN_OUT_PATHS ===
 if "OUT_MD" not in globals():
     OUT_MD = os.environ.get("OUT_MD", ".toolman/su/floorplan_parse_report.md")

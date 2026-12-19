@@ -12,7 +12,7 @@ export function getCommunityListSortOptions(
   ]
 }
 
-export interface CommunityListSortableItem {
+interface CommunityListSortableItem {
   id: string
   title: string
   createdAt: number

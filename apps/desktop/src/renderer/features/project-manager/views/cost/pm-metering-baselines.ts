@@ -53,7 +53,7 @@ export function readMeteringBaselines(
   }
 }
 
-export function writeMeteringBaselines(
+function writeMeteringBaselines(
   workspaceId: string,
   scopeId: string,
   baselines: readonly MeteringBaseline[],

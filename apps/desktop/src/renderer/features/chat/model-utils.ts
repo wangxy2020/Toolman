@@ -7,7 +7,7 @@ import {
 export const MAX_PARALLEL_MODELS = 4
 
 /** Seed / unset marker — never send this name to a model provider. */
-export const UNCONFIGURED_MODEL_NAME = 'unconfigured'
+const UNCONFIGURED_MODEL_NAME = 'unconfigured'
 
 /** 从 providerId:modelName 取出模型名（支持 gemma4:26b 等含冒号的名称） */
 export function modelNameFromId(modelId: string | null | undefined): string {
@@ -16,11 +16,11 @@ export function modelNameFromId(modelId: string | null | undefined): string {
   return sep === -1 ? modelId : modelId.slice(sep + 1)
 }
 
-export function formatModelId(providerId: string, model: string): string {
+function formatModelId(providerId: string, model: string): string {
   return `${providerId}:${model}`
 }
 
-export function isNetworkProvider(provider: Pick<Provider, 'type'>): boolean {
+function isNetworkProvider(provider: Pick<Provider, 'type'>): boolean {
   return provider.type !== 'ollama'
 }
 
@@ -34,7 +34,7 @@ function isSelectableChatModel(model: Provider['models'][number]): boolean {
 }
 
 /** Network providers first, then local Ollama — only models actually listed on the provider. */
-export function listAvailableChatModelIds(
+function listAvailableChatModelIds(
   providers: Provider[],
   options?: { networkOnly?: boolean; preferLocal?: boolean },
 ): string[] {
@@ -109,7 +109,7 @@ export function pickDefaultModelId(
   )
 }
 
-export function pickDefaultModelIds(
+function pickDefaultModelIds(
   assistants: Assistant[],
   providers: Provider[],
   preferredModelId?: string | null,

@@ -4,7 +4,7 @@ import { GANTT_ROW_HEIGHT } from './pm-gantt-utils'
 import { resolveVarianceTone } from './pm-schedule-gantt-panel-utils'
 import type { ScheduleGanttPanelState } from './useProjectScheduleGanttPanel'
 
-export interface ProjectGanttChartPaneProps {
+interface ProjectGanttChartPaneProps {
   state: ScheduleGanttPanelState
 }
 

@@ -8,7 +8,7 @@
  */
 
 export type PdfPreviewDirection = 1 | -1
-export const PDF_PREVIEW_NEAR_AHEAD = 1
+const PDF_PREVIEW_NEAR_AHEAD = 1
 export const PDF_PREVIEW_PREFETCH_AHEAD = 1
 /** One behind keeps back-scroll warm; soft-cancel still drops far pages. */
 export const PDF_PREVIEW_PREFETCH_BEHIND = 1
@@ -17,11 +17,9 @@ export const PDF_PREVIEW_ACTIVE_RADIUS = 1
 export const PDF_PREVIEW_FAST_MAX_WIDTH = 960
 /** Settled / focused upgrade (device pixels) — closer to browser PDF viewers. */
 export const PDF_PREVIEW_MAX_RENDER_WIDTH = 2880
-export const PDF_PREVIEW_MAX_DPR = 3
-export const PDF_PREVIEW_SHARP_MIN_BOOST = 2
-/** Short settle so neighbor readable can enqueue first without a long blank wait. */
-export const PDF_PREVIEW_SHARP_DELAY_MS = 120
-export type PdfPreviewPrefetchExtent = 'none' | 'near' | 'far'
+const PDF_PREVIEW_MAX_DPR = 3
+const PDF_PREVIEW_SHARP_MIN_BOOST = 2
+type PdfPreviewPrefetchExtent = 'none' | 'near' | 'far'
 
 function bucketPreviewWidth(width: number): number {
   return Math.max(160, Math.round(width / 8) * 8)
@@ -72,7 +70,7 @@ export function resolvePdfPreviewPriority(pageNumber: number, currentPage: numbe
   return pageNumber === currentPage ? 'visible' : 'prefetch'
 }
 
-export type ParseBodyAttachFlags = {
+type ParseBodyAttachFlags = {
   attachPlain: boolean
   attachRich: boolean
 }
@@ -96,7 +94,7 @@ export function resolveParseBodyAttachFlags(options: {
   return { attachPlain: true, attachRich: focused }
 }
 
-export function resolvePdfPreviewFetchDeltas(
+function resolvePdfPreviewFetchDeltas(
   direction: PdfPreviewDirection,
   ahead = PDF_PREVIEW_NEAR_AHEAD,
   behind = PDF_PREVIEW_PREFETCH_BEHIND,

@@ -1,9 +1,7 @@
 import type { Assistant, Session } from '@toolman/shared'
 import {
-  buildProjectManagementAssistantSystemPrompt,
   isProjectManagementAgentTab as isSharedProjectManagementAgentTab,
   needsProjectManagementSessionReconcile,
-  parseProjectManagementSessionMetadata,
   PROJECT_MANAGEMENT_ASSISTANT_NAME,
   resolveProjectManagementSessionForTab,
   type ProjectManagementAgentTab,
@@ -45,4 +43,3 @@ export function needsProjectManagementSessionMetadata(
   return needsProjectManagementSessionReconcile(session, tab)
 }
 
-export { buildProjectManagementAssistantSystemPrompt, parseProjectManagementSessionMetadata }

@@ -58,7 +58,7 @@ export function formatReindexResultError(result: ReindexResult): string | null {
   return null
 }
 
-export interface ImportKnowledgeFilesParams {
+interface ImportKnowledgeFilesParams {
   workspaceId: string | null
   section: KnowledgeSidebarSection
   paths: string[]
@@ -141,7 +141,7 @@ export async function importKnowledgeFiles({
   return result
 }
 
-export interface AddKnowledgeUrlParams {
+interface AddKnowledgeUrlParams {
   workspaceId: string | null
   kbId: string | null
   section: KnowledgeSidebarSection
@@ -185,7 +185,7 @@ export async function addKnowledgeUrl({
   await load()
 }
 
-export interface AddKnowledgeSitemapParams {
+interface AddKnowledgeSitemapParams {
   workspaceId: string | null
   kbId: string | null
   sitemapUrl: string
@@ -220,7 +220,7 @@ export async function addKnowledgeSitemap({
   return data
 }
 
-export interface DeleteKnowledgeDocumentsParams {
+interface DeleteKnowledgeDocumentsParams {
   ids: string[]
   remove: (id: string) => Promise<boolean>
 }

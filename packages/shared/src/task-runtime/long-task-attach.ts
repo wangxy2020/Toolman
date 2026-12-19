@@ -2,12 +2,6 @@ import { isActiveTaskStatus, isTerminalTaskStatus, type TaskStatus } from './typ
 import {
   looksLikeLongTaskContinueIntent,
 } from './long-task-contract.js'
-import {
-  buildSketchUpLongTaskGoal,
-  looksLikeSketchUpIncrementalEdit,
-  looksLikeSketchUpOrganizeOnly,
-  shouldAttachSketchUpLongTask,
-} from './sketchup-long-task.js'
 
 export type LongTaskAttachActiveTask = {
   id: string
@@ -43,48 +37,47 @@ export type LongTaskAttachResult = {
   preferExistingTaskId?: string
   /** True when the user intends to resume rather than start a new plan. */
   continueIntent?: boolean
-  /**
-   * Small SketchUp edit on a completed session task — reuse trunk history and
-   * plan only branch steps (no P1–P8 rewrite).
-   */
-  branchOnlyEdit?: boolean
 }
 
 export function looksLikeContinueIntent(text: string): boolean {
   return looksLikeLongTaskContinueIntent(text)
 }
 
-function detectSketchUp(
-  userText: string,
-  prior: string,
-  hasSketchUpMcp?: boolean,
-): boolean {
-  return shouldAttachSketchUpLongTask(userText, prior, { hasSketchUpMcp })
-}
-
 /**
  * Single attach policy for renderer + main.
- * Prefer continue → active/failed task; else explicit flags; else SketchUp detector.
+ * A SketchUp assistant sends every message to the session's agent task as its next turn;
+ * the model reads the words. Other assistants keep the continue / flag policy.
  */
 export function resolveLongTaskAttachment(input: LongTaskAttachInput): LongTaskAttachResult {
   const userText = input.userText.trim()
   const goalBase = userText
-  const prior = input.priorAssistantText?.trim() ?? ''
+  const active = input.activeTask
+
+  if (input.hasSketchUpMcp) {
+    const taskId = input.explicitTaskId || active?.id
+    return {
+      attach: true,
+      reuseSessionTask: true,
+      goal: goalBase,
+      domainId: 'sketchup',
+      ...(taskId ? { preferExistingTaskId: taskId } : {}),
+      continueIntent: false,
+    }
+  }
+
   const continueIntent = looksLikeContinueIntent(userText)
-  const sketchUp = detectSketchUp(userText, prior, input.hasSketchUpMcp)
 
   if (input.explicitTaskId) {
     return {
       attach: true,
-      reuseSessionTask: !sketchUp || continueIntent,
-      goal: sketchUp ? buildSketchUpLongTaskGoal(userText, prior) : goalBase,
-      domainId: continueIntent ? 'continue' : sketchUp ? 'sketchup' : 'generic',
+      reuseSessionTask: true,
+      goal: goalBase,
+      domainId: continueIntent ? 'continue' : 'generic',
       preferExistingTaskId: input.explicitTaskId,
       continueIntent,
     }
   }
 
-  const active = input.activeTask
   if (
     active &&
     continueIntent &&
@@ -97,7 +90,7 @@ export function resolveLongTaskAttachment(input: LongTaskAttachInput): LongTaskA
     return {
       attach: true,
       reuseSessionTask: true,
-      goal: sketchUp ? buildSketchUpLongTaskGoal(userText, prior) : goalBase,
+      goal: goalBase,
       domainId: 'continue',
       preferExistingTaskId: active.id,
       continueIntent: true,
@@ -107,40 +100,9 @@ export function resolveLongTaskAttachment(input: LongTaskAttachInput): LongTaskA
   if (input.longTaskFlag || input.autonomousMode) {
     return {
       attach: true,
-      reuseSessionTask: !sketchUp,
-      goal: sketchUp ? buildSketchUpLongTaskGoal(userText, prior) : goalBase,
-      domainId: sketchUp ? 'sketchup' : 'generic',
-      continueIntent,
-    }
-  }
-
-  // Completed SketchUp model + small tweak / organize → reuse task, branch-only plan.
-  if (
-    sketchUp &&
-    active &&
-    active.status === 'completed' &&
-    (looksLikeSketchUpIncrementalEdit(userText) || looksLikeSketchUpOrganizeOnly(userText))
-  ) {
-    return {
-      attach: true,
       reuseSessionTask: true,
       goal: goalBase,
-      domainId: 'sketchup',
-      preferExistingTaskId: active.id,
-      continueIntent: false,
-      branchOnlyEdit: true,
-    }
-  }
-
-  if (sketchUp) {
-    return {
-      attach: true,
-      // Fresh task unless user is clearly continuing a known session task.
-      reuseSessionTask: Boolean(continueIntent && active && !isTerminalTaskStatus(active.status)),
-      goal: buildSketchUpLongTaskGoal(userText, prior),
-      domainId: 'sketchup',
-      preferExistingTaskId:
-        continueIntent && active ? active.id : undefined,
+      domainId: 'generic',
       continueIntent,
     }
   }

@@ -3,7 +3,7 @@ import { UniversalEdgeTTS } from 'edge-tts-universal'
 const DEFAULT_EDGE_TTS_VOICE = 'zh-CN-XiaoxiaoNeural'
 const MAX_CHARS = 4000
 
-export type TtsSynthesizeInput = {
+type TtsSynthesizeInput = {
   text: string
   voice: string
   rate?: string

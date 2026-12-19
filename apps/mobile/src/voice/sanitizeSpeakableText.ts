@@ -1,5 +1,5 @@
 /** True when text has at least one letter/number worth speaking (not bare punctuation). */
-export function isSpeakableUtterance(text: string): boolean {
+function isSpeakableUtterance(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return false
   return /[\p{L}\p{N}]/u.test(trimmed)

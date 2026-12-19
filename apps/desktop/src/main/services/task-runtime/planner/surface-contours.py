@@ -2,13 +2,14 @@
 
 Reads the model JSON on stdin and writes JSON to stdout:
 
-- floors: each space footprint minus the wall bodies. Door and floor-level
-  opening spans are left out of the wall bodies, so neighbouring floors meet
-  at the wall centreline there.
-- ceilings: ceiling_zones resolved to outlines (room-wide zones take the
-  floor outline of the space containing their label point).
-- issues: floor edges that follow neither a wall face nor a door centreline,
-  spaces whose floor splits apart, and ceiling zones that cannot be placed.
+- floors: each room is the region closed by the wall bodies, following the
+  wall inner faces. Across a door or floor-level opening the floor continues
+  to the wall centreline, where it meets the next room's floor.
+- ceilings: one 8 mm slab per room, sitting on the wall top. It follows the
+  wall inner faces everywhere, including across openings. Drawing marks only
+  decide which rooms were labelled.
+- issues: floor edges that do not follow a wall face, spaces whose floor
+  splits apart, and ceiling zones that cannot be placed.
 """
 
 from __future__ import annotations
@@ -35,12 +36,12 @@ def _utf8_stdio() -> None:
 _utf8_stdio()
 
 FACE_TOLERANCE_MM = 3.0
+CEILING_SLAB_MM = 8.0
 MIN_REPORTED_EDGE_MM = 100.0
 MIN_FLOOR_PIECE_MM2 = 200_000.0
 MIN_NAMED_ROOM_MM2 = 1_000_000.0
 GAP_CLOSE_MM = 2.0
 MIN_REGION_SHARE = 0.85
-CUT_HALF_WIDTH_MM = 0.05
 
 
 def _xy(point):
@@ -72,6 +73,43 @@ def _floor_level_spans(wall_id, openings):
     return spans
 
 
+END_CUT_MAX_REACH_FACTOR = 6.0
+
+
+def _cut_corners(wall, key, base, thickness):
+    """Oblique end corners [left, right] as SuBridge builds them, or None for a square end."""
+    cuts = wall.get("end_cuts")
+    corners = cuts.get(key) if isinstance(cuts, dict) else None
+    if not isinstance(corners, list) or len(corners) != 2:
+        return None
+    try:
+        points = [(float(corner[0]), float(corner[1])) for corner in corners]
+    except (TypeError, ValueError, IndexError):
+        return None
+    if not all(math.isfinite(value) for point in points for value in point):
+        return None
+    reach = thickness * END_CUT_MAX_REACH_FACTOR + 60.0
+    return points if all(math.dist(point, base) <= reach for point in points) else None
+
+
+def _wall_body(wall, a, b, length, thickness):
+    """Plan outline of the built wall, including alignment and oblique end cuts."""
+    ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+    nx, ny = -uy, ux
+    left = {"inner": thickness, "outer": 0.0}.get(str(wall.get("alignment") or "center"), thickness / 2.0)
+    right = thickness - left
+
+    def side(point, offset):
+        return (point[0] + nx * offset, point[1] + ny * offset)
+
+    start = [side(a, left), side(a, -right)]
+    end = [side(b, left), side(b, -right)]
+    start = _cut_corners(wall, "start", start[0], thickness) or start
+    end = _cut_corners(wall, "end", end[0], thickness) or end
+    body = Polygon([start[0], start[1], end[1], end[0]]).buffer(0)
+    return body if not body.is_empty else LineString([a, b]).buffer(thickness / 2.0, cap_style=2, join_style=2)
+
+
 def wall_bodies(walls, openings):
     bodies, axes = [], []
     for wall_id, wall in walls.items():
@@ -82,14 +120,11 @@ def wall_bodies(walls, openings):
         if axis is None or thickness <= 0:
             continue
         a, b, length = axis
-        line = LineString([a, b])
-        body = line.buffer(thickness / 2.0, cap_style=2, join_style=2)
+        body = _wall_body(wall, a, b, length, thickness)
         ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+        # Door and passage spans stay inside the body so rooms close at the face;
+        # extend_floors_to_opening_centres adds the half span to each floor afterwards.
         spans = _floor_level_spans(wall_id, openings)
-        for start, end in spans:
-            p0 = (a[0] + ux * start, a[1] + uy * start)
-            p1 = (a[0] + ux * end, a[1] + uy * end)
-            body = body.difference(LineString([p0, p1]).buffer(thickness, cap_style=2, join_style=2))
         bodies.append(body)
         axes.append({"id": wall_id, "a": a, "b": b, "u": (ux, uy), "len": length, "t": thickness, "spans": spans})
     return unary_union(bodies) if bodies else None, axes
@@ -118,8 +153,6 @@ def _edge_backed(p, q, axes):
             continue
         if abs(across - half) <= FACE_TOLERANCE_MM:
             return True
-        if across <= FACE_TOLERANCE_MM and any(s - 1.0 <= along <= e + 1.0 for s, e in axis["spans"]):
-            return True
     return False
 
 
@@ -141,7 +174,7 @@ def _floor_record(space_id, name, polygon, source, axes):
             "code": "floor_edge_unbacked",
             "severity": "warning",
             "space_id": space_id,
-            "message": f"{name} 地面边 ({p[0]:.0f},{p[1]:.0f})→({q[0]:.0f},{q[1]:.0f}) 不沿墙面也不在门洞中线上，可能缺墙或空间划分有误。",
+            "message": f"{name} 地面边 ({p[0]:.0f},{p[1]:.0f})→({q[0]:.0f},{q[1]:.0f}) 不沿墙面，可能缺墙或空间划分有误。",
             "edge": [p, q],
         }
         for p, q in unbacked
@@ -158,30 +191,17 @@ def _floor_record(space_id, name, polygon, source, axes):
     return record, issues
 
 
-def door_cut_lines(axes):
-    cuts = []
-    for axis in axes:
-        for start, end in axis["spans"]:
-            p0 = (axis["a"][0] + axis["u"][0] * start, axis["a"][1] + axis["u"][1] * start)
-            p1 = (axis["a"][0] + axis["u"][0] * end, axis["a"][1] + axis["u"][1] * end)
-            # Reach just past the jambs so the cut closes against the wall body.
-            p0 = (p0[0] - axis["u"][0] * 2.0, p0[1] - axis["u"][1] * 2.0)
-            p1 = (p1[0] + axis["u"][0] * 2.0, p1[1] + axis["u"][1] * 2.0)
-            cuts.append(LineString([p0, p1]).buffer(CUT_HALF_WIDTH_MM, cap_style=2, join_style=2))
-    return cuts
-
-
-def enclosed_regions(walls_union, axes):
-    """Regions fully closed off by walls and door centrelines: one per room."""
+def enclosed_regions(walls_union):
+    """Regions fully closed off by wall bodies: one per room, stopping at the inner face."""
     if walls_union is None:
         return []
-    obstacles = unary_union([walls_union, *door_cut_lines(axes)]).buffer(GAP_CLOSE_MM, join_style=2)
+    obstacles = walls_union.buffer(GAP_CLOSE_MM, join_style=2)
     geoms = [obstacles] if obstacles.geom_type == "Polygon" else list(getattr(obstacles, "geoms", []))
     regions = []
     for geom in geoms:
         for ring in geom.interiors:
-            region = Polygon(ring).difference(obstacles).buffer(GAP_CLOSE_MM + CUT_HALF_WIDTH_MM, join_style=2)
-            region = region.intersection(Polygon(ring).buffer(GAP_CLOSE_MM + CUT_HALF_WIDTH_MM, join_style=2))
+            region = Polygon(ring).difference(obstacles).buffer(GAP_CLOSE_MM, join_style=2)
+            region = region.intersection(Polygon(ring).buffer(GAP_CLOSE_MM, join_style=2))
             if region.geom_type != "Polygon":
                 parts = [g for g in getattr(region, "geoms", []) if g.geom_type == "Polygon"]
                 if not parts:
@@ -207,7 +227,7 @@ def floor_outlines(spaces, walls_union, axes):
     """Wall-enclosed regions become floors; spaces the walls do not close off fall back to footprint minus walls."""
     floors, issues = [], []
     shells = _space_shells(spaces)
-    regions = enclosed_regions(walls_union, axes)
+    regions = enclosed_regions(walls_union)
     region_space = []
     for region in regions:
         overlaps = sorted(
@@ -359,6 +379,62 @@ def footprint_floors(spaces, walls_union, axes):
     return floors, issues
 
 
+def _opening_halves(axis):
+    """Each floor-level span split at the wall centreline: (left half, right half).
+
+    Each half reaches a little past the wall face so it overlaps the rounded floor
+    outline instead of touching it across a hairline gap on oblique walls.
+    """
+    (ax, ay), (ux, uy) = axis["a"], axis["u"]
+    half = axis["t"] / 2.0 + FACE_TOLERANCE_MM
+    nx, ny = -uy, ux
+    halves = []
+    for start, end in axis["spans"]:
+        p0 = (ax + ux * start, ay + uy * start)
+        p1 = (ax + ux * end, ay + uy * end)
+        for side in (1.0, -1.0):
+            q0 = (p0[0] + nx * half * side, p0[1] + ny * half * side)
+            q1 = (p1[0] + nx * half * side, p1[1] + ny * half * side)
+            halves.append(Polygon([p0, p1, q1, q0]))
+    return halves
+
+
+def extend_floors_to_opening_centres(floors, axes):
+    """Run each floor through its doorways up to the wall centreline.
+
+    The face outline is kept as ``ceiling_polygon``: ceilings stop at the face.
+    An exterior door only gets the inner half, because nothing lies outside.
+    """
+    shapes = []
+    for floor in floors:
+        floor["ceiling_polygon"] = floor["polygon"]
+        shape = Polygon(floor["polygon"], floor.get("holes") or []) if len(floor["polygon"]) >= 3 else None
+        shapes.append(shape)
+    additions = [[] for _ in floors]
+    for axis in axes:
+        for piece in _opening_halves(axis):
+            touching = [
+                (shape.distance(piece), index)
+                for index, shape in enumerate(shapes)
+                if shape is not None and shape.distance(piece) <= GAP_CLOSE_MM + FACE_TOLERANCE_MM
+            ]
+            if touching:
+                additions[min(touching)[1]].append(piece)
+    for index, floor in enumerate(floors):
+        if not additions[index] or shapes[index] is None:
+            continue
+        merged = unary_union([shapes[index], *additions[index]]).buffer(0)
+        if merged.geom_type != "Polygon":
+            parts = [g for g in getattr(merged, "geoms", []) if g.geom_type == "Polygon"]
+            if not parts:
+                continue
+            merged = max(parts, key=lambda g: g.area)
+        floor["polygon"] = _polygon_coords(merged)
+        floor["holes"] = [[[round(x, 1), round(y, 1)] for x, y in list(ring.coords)[:-1]] for ring in merged.interiors]
+        floor["area_m2"] = round(merged.area / 1e6, 3)
+    return floors
+
+
 def ceiling_outlines(zones, floors, model):
     metadata = model.get("metadata") if isinstance(model.get("metadata"), dict) else {}
     heights = [float(w.get("height")) for w in (model.get("walls") or {}).values() if isinstance(w, dict) and isinstance(w.get("height"), (int, float))]
@@ -368,55 +444,45 @@ def ceiling_outlines(zones, floors, model):
         if isinstance(ceiling_height, (int, float)) and ceiling_height > 0
         else (max(heights) if heights else None)
     )
-    floor_shapes = [(floor, Polygon(floor["polygon"])) for floor in floors if len(floor["polygon"]) >= 3]
+    floor_shapes = [
+        (floor, Polygon(floor.get("ceiling_polygon") or floor["polygon"]))
+        for floor in floors
+        if len(floor.get("ceiling_polygon") or floor["polygon"]) >= 3
+    ]
     ceilings, issues = [], []
+    zone_by_space = {}
     items = zones.items() if isinstance(zones, dict) else enumerate(zones or [])
     for key, zone in items:
         if not isinstance(zone, dict):
             continue
         zone_id = str(zone.get("id") or key)
-        bottom = zone.get("bottom_mm")
         label = zone.get("label_point")
         polygon = zone.get("polygon")
         host = None
         if isinstance(label, list) and len(label) >= 2:
             point = Point(_xy(label))
             host = next((floor for floor, shape in floor_shapes if shape.buffer(1.0).contains(point)), None)
-        if not isinstance(polygon, list) or len(polygon) < 3:
-            if host is None:
-                issues.append({"code": "ceiling_no_space", "severity": "warning", "ceiling_id": zone_id, "message": f"{zone_id} 的标注点不在任何空间内，无法确定吊顶范围。"})
-                continue
-            polygon = host["polygon"]
-        else:
-            shape = Polygon([_xy(p) for p in polygon]).buffer(0)
-            room_union = unary_union([s for _f, s in floor_shapes]) if floor_shapes else None
-            if room_union is not None:
-                clipped = shape.intersection(room_union)
-                if clipped.is_empty:
-                    issues.append({"code": "ceiling_outside_rooms", "severity": "warning", "ceiling_id": zone_id, "message": f"{zone_id} 不在任何房间地面范围内。"})
-                    continue
-                if clipped.geom_type != "Polygon":
-                    clipped = max(getattr(clipped, "geoms", []), key=lambda g: g.area)
-                polygon = _polygon_coords(clipped)
-        top = default_top
-        if not isinstance(bottom, (int, float)):
-            issues.append({"code": "ceiling_unmarked", "severity": "warning", "ceiling_id": zone_id, "message": f"{zone_id} 没有底标高，未建模。"})
-            continue
-        if top is None:
-            issues.append({"code": "ceiling_height_unknown", "severity": "warning", "ceiling_id": zone_id, "message": f"{zone_id} 没有层高，未建模。"})
-            continue
-        if float(bottom) >= top - 1.0:
-            issues.append({"code": "ceiling_above_top", "severity": "warning", "ceiling_id": zone_id, "message": f"{zone_id} 底标高 {bottom:.0f}mm 不低于层高 {top:.0f}mm，未建模。"})
-            continue
+        if host is not None:
+            zone_by_space.setdefault(host["space_id"], zone_id)
+        elif not isinstance(polygon, list) or len(polygon) < 3:
+            issues.append({"code": "ceiling_no_space", "severity": "warning", "ceiling_id": zone_id, "message": f"{zone_id} 的标注点不在任何空间内，无法确定吊顶范围。"})
+    # 8 mm thick, top face at the wall height, outline on the wall inner faces.
+    if default_top is None:
+        if zones:
+            issues.append({"code": "ceiling_height_unknown", "severity": "warning", "message": "没有层高，吊顶未建模。"})
+        return ceilings, issues
+    for floor, _shape in floor_shapes:
+        # The verifier looks a marked ceiling zone up by its id, so the room's ceiling carries it.
+        zone_id = zone_by_space.get(floor["space_id"])
         ceilings.append(
             {
-                "ceiling_id": zone_id,
-                "kind": zone.get("kind") or "drop_ceiling",
-                "space_id": host["space_id"] if host else None,
-                "name": (host or {}).get("name") or zone.get("room") or zone_id,
-                "polygon": polygon,
-                "bottom_mm": float(bottom),
-                "top_mm": top,
+                "ceiling_id": zone_id or f"ceiling_{floor['space_id']}",
+                "kind": "room_ceiling",
+                "space_id": floor["space_id"],
+                "name": floor.get("name") or floor["space_id"],
+                "polygon": floor.get("ceiling_polygon") or floor["polygon"],
+                "bottom_mm": float(default_top) - CEILING_SLAB_MM,
+                "top_mm": float(default_top),
             }
         )
     return ceilings, issues
@@ -488,7 +554,7 @@ def render_preview(path, walls_union, floors, ceilings, issues) -> None:
         anchor = shape.representative_point()
         x, y = xy((anchor.x, anchor.y))
         out.append(
-            f'<text x="{x:.1f}" y="{y + 16:.1f}" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" fill="#7e22ce">吊顶底 {ceiling["bottom_mm"]:.0f}</text>'
+            f'<text x="{x:.1f}" y="{y + 16:.1f}" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" fill="#7e22ce">天花 8mm</text>'
         )
     for issue in issues:
         edge = issue.get("edge")
@@ -531,7 +597,10 @@ def main() -> None:
     spaces = model.get("spaces") if isinstance(model.get("spaces"), dict) else {}
     walls_union, axes = wall_bodies(walls, openings)
     floors, floor_issues = floor_outlines(spaces, walls_union, axes)
+    floors = extend_floors_to_opening_centres(floors, axes)
     ceilings, ceiling_issues = ceiling_outlines(model.get("ceiling_zones") or {}, floors, model)
+    for floor in floors:
+        floor.pop("ceiling_polygon", None)
     svg_path = model.get("preview_svg_path")
     if isinstance(svg_path, str) and svg_path:
         try:

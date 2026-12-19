@@ -1,7 +1,7 @@
 import type { AppLanguage } from './app-settings'
 
 export const OLLAMA_DOWNLOAD_URL = 'https://ollama.com/download'
-export const DEEPSEEK_V3_API_KEY_URL = 'https://platform.deepseek.com/api_keys'
+const DEEPSEEK_V3_API_KEY_URL = 'https://platform.deepseek.com/api_keys'
 
 export const MODEL_GUIDE_RECOMMENDATIONS = {
   embedding: {
@@ -14,7 +14,7 @@ export const MODEL_GUIDE_RECOMMENDATIONS = {
   },
 } as const
 
-export const MODEL_GUIDE_DEFAULT_CHAT = {
+const MODEL_GUIDE_DEFAULT_CHAT = {
   'zh-CN': {
     kind: 'deepseek' as const,
     installUrl: DEEPSEEK_V3_API_KEY_URL,

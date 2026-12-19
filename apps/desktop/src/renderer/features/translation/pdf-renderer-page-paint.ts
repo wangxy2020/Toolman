@@ -7,9 +7,7 @@ import {
 } from './pdf-renderer-paint-queue'
 import { resolveRendererPdfPaintScale } from './pdf-renderer-scale'
 
-export { resolveRendererPdfPaintScale }
-
-export async function paintRendererPdfPage(options: {
+async function paintRendererPdfPage(options: {
   filePath: string
   pageNumber: number
   cssWidth: number

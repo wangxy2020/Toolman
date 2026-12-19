@@ -7,7 +7,7 @@ const CommunityCidConfigSchema = z.object({
   cidDistributionEnabled: z.boolean().default(false),
 })
 
-export type CommunityCidConfig = z.infer<typeof CommunityCidConfigSchema>
+type CommunityCidConfig = z.infer<typeof CommunityCidConfigSchema>
 
 const DEFAULT_CONFIG: CommunityCidConfig = {
   cidDistributionEnabled: true,

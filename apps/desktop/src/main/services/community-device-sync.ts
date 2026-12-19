@@ -134,11 +134,6 @@ export function resolveDeviceSyncIdentityIdDesktop(): string {
   })
 }
 
-/** Match mobile `ag-…` / `fb-…` so Community Hub device_sync shares one bucket. */
-export function resolveDeviceSyncIdentityIdForSession(): string {
-  return resolveDeviceSyncIdentityIdDesktop()
-}
-
 async function createWanClient(baseUrl: string): Promise<CommunityHttpClient> {
   return new CommunityHttpClient({
     baseUrl,
@@ -207,7 +202,7 @@ export function replicateChangesToCommunityHub(changes: SyncChange[]): void {
   void pushToCommunityHub(changes)
 }
 
-export async function pullCommunityDeviceSync(): Promise<void> {
+async function pullCommunityDeviceSync(): Promise<void> {
   if (applyingWan) return
   try {
     await withDeviceSyncHub(async (client) => {
@@ -246,7 +241,7 @@ export async function pullCommunityDeviceSync(): Promise<void> {
   }
 }
 
-export async function syncWithCommunityHub(): Promise<void> {
+async function syncWithCommunityHub(): Promise<void> {
   await pullCommunityDeviceSync()
   await pushToCommunityHub(listSyncChangelog())
 }
@@ -270,10 +265,3 @@ export function stopCommunityDeviceSyncLoop(): void {
   resetHubProbeState()
 }
 
-/** Test helper */
-export function resetCommunityDeviceSyncStateForTests(): void {
-  stopCommunityDeviceSyncLoop()
-  wanCursor = null
-  wanCursorLoaded = false
-  applyingWan = false
-}

@@ -111,7 +111,7 @@ export function usesNonStackingPeakRollup(type: PmFeatureType): boolean {
 }
 
 /** How the displayed 数量 column is derived from Gantt assignments. */
-export type ResourceQuantityMeteringKind = 'peakStacking' | 'peakNonStacking' | 'sumTotal'
+type ResourceQuantityMeteringKind = 'peakStacking' | 'peakNonStacking' | 'sumTotal'
 
 export function resourceQuantityMeteringKind(
   type: PmFeatureType,
@@ -123,7 +123,7 @@ export function resourceQuantityMeteringKind(
 }
 
 /** How 计价数量 is derived for 合价. */
-export type ResourcePricingQuantityKind =
+type ResourcePricingQuantityKind =
   | 'totalWorkdays'
   | 'peak'
   | 'totalShifts'

@@ -4,7 +4,7 @@ export function normalizeAnchorText(text: string): string {
   return text.trim().replace(/\s+/g, ' ')
 }
 
-export function dedupeAnchorTexts(values: Iterable<string>): string[] {
+function dedupeAnchorTexts(values: Iterable<string>): string[] {
   const seen = new Set<string>()
   const ordered: string[] = []
   for (const value of values) {
@@ -73,7 +73,7 @@ export function buildCommentSearchSeeds(anchorText: string): string[] {
   return [...seeds].sort((a, b) => b.length - a.length || a.localeCompare(b, 'zh-CN'))
 }
 
-export function pickAnchorFromDocumentText(fullText: string, query: string): string | null {
+function pickAnchorFromDocumentText(fullText: string, query: string): string | null {
   const normalizedFull = normalizeAnchorText(fullText)
   const normalizedQuery = normalizeAnchorText(query)
   if (!normalizedQuery) return null
@@ -91,7 +91,7 @@ export function pickAnchorFromDocumentText(fullText: string, query: string): str
   return normalizedFull.slice(idx, idx + normalizedQuery.length)
 }
 
-export function buildAnchorSnippetsFromBlock(fullText: string, query: string): string[] {
+function buildAnchorSnippetsFromBlock(fullText: string, query: string): string[] {
   const normalizedFull = normalizeAnchorText(fullText)
   const normalizedQuery = normalizeAnchorText(query)
   if (!normalizedQuery) return []
@@ -110,7 +110,7 @@ export function buildAnchorSnippetsFromBlock(fullText: string, query: string): s
   return [...snippets].filter((snippet) => snippet.length >= 2)
 }
 
-export function pickLineAnchorsFromBlockText(fullText: string, query: string): string[] {
+function pickLineAnchorsFromBlockText(fullText: string, query: string): string[] {
   const normalizedQuery = normalizeAnchorText(query)
   if (!normalizedQuery) return []
 

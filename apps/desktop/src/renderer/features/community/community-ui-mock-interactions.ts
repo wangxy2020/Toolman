@@ -13,7 +13,7 @@ import {
   isUiMockCommunityId,
 } from './community-ui-mock'
 
-export interface UiMockInteractionSnapshot {
+interface UiMockInteractionSnapshot {
   state: Required<CommunityCardActionState>
   counts: Required<Pick<CommunityCardActionCounts, 'likeCount' | 'dislikeCount' | 'favoriteCount'>>
 }

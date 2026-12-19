@@ -98,6 +98,12 @@ def run(ctx: dict) -> None:
 
     cad_graph = collect_cad_entities(doc)
     ents = list(doc.modelspace()) + list(cad_graph["flattened_entities"])
+    from .plan_region import filter_entities_to_region, plan_region_from_env
+
+    plan_region = plan_region_from_env()
+    if plan_region:
+        ents = filter_entities_to_region(ents, plan_region)
+    ctx["plan_region"] = plan_region
     ctx["cad_graph"] = cad_graph
     layers = Counter(str(getattr(e.dxf, "layer", "") or "") for e in ents)
     layer_domains = classify_layers(layers)

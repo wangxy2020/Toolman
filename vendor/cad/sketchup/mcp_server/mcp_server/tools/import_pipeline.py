@@ -5162,11 +5162,22 @@ def _plan_point(point: Any) -> tuple[float, float] | None:
         return None
 
 
+# close_orthogonal_l_corners extends a through wall to the partner's far face:
+# at most the partner thickness plus its 80 mm reach.
+CORNER_CLOSE_EXTENSION_MM = 400.0
+
+
+def wall_is_corner_closed(wall: dict[str, Any]) -> bool:
+    source = wall.get("source")
+    return bool(wall.get("corner_closed") or (isinstance(source, dict) and source.get("corner_closed")))
+
+
 def wall_path_is_trimmed_source_segment(
     actual_path: list[Any],
     expected_path: list[Any],
     *,
     tolerance: float,
+    extension: float = 0.0,
 ) -> bool:
     """Accept a butt-trimmed wall that stays on the source centerline, including diagonals."""
     if len(actual_path) < 2 or len(expected_path) < 2:
@@ -5194,7 +5205,7 @@ def wall_path_is_trimmed_source_segment(
         return ((point[0] - expected_start[0]) * dx + (point[1] - expected_start[1]) * dy) / (length * length)
 
     start_t, end_t = sorted((projection(actual_start), projection(actual_end)))
-    pad = tolerance / length
+    pad = (tolerance + extension) / length
     if start_t < -pad or end_t > 1 + pad:
         return False
     return (end_t - start_t) * length > tolerance
@@ -5205,11 +5216,14 @@ def wall_path_matches_source_constraint(
     expected_path: list[Any],
     *,
     tolerance: float,
+    extension: float = 0.0,
 ) -> bool:
-    """Match a source wall, including a butt-trimmed wall on the same centerline."""
+    """Match a source wall that was butt-trimmed or corner-extended on the same centerline."""
     if wall_paths_within_tolerance(actual_path, expected_path, tolerance=tolerance):
         return True
-    if wall_path_is_trimmed_source_segment(actual_path, expected_path, tolerance=tolerance):
+    if wall_path_is_trimmed_source_segment(
+        actual_path, expected_path, tolerance=tolerance, extension=extension
+    ):
         return True
     actual_axis = wall_axis(actual_path, tolerance=tolerance)
     expected_axis = wall_axis(expected_path, tolerance=tolerance)
@@ -5226,8 +5240,8 @@ def wall_path_matches_source_constraint(
     actual_interval = segment_interval(actual_path, actual_axis)
     expected_interval = segment_interval(expected_path, expected_axis)
     return (
-        actual_interval[0] >= expected_interval[0] - tolerance
-        and actual_interval[1] <= expected_interval[1] + tolerance
+        actual_interval[0] >= expected_interval[0] - tolerance - extension
+        and actual_interval[1] <= expected_interval[1] + tolerance + extension
         and actual_interval[1] - actual_interval[0] > tolerance
     )
 
@@ -6159,6 +6173,7 @@ def validate_wall_constraints(
                 wall.get("path", []),
                 normalized_path,
                 tolerance=tolerance,
+                extension=CORNER_CLOSE_EXTENSION_MM if wall_is_corner_closed(wall) else 0.0,
             ):
                 append_constraint_failure(
                     failures,

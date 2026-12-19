@@ -402,7 +402,7 @@ export async function handleMailboxWorkspaces(
 const communityPullSince = new Map<string, number>()
 let communityPullTimer: ReturnType<typeof setInterval> | null = null
 
-export async function pullAndApplyCommunityMailbox(): Promise<void> {
+async function pullAndApplyCommunityMailbox(): Promise<void> {
   const local = getP2pDeviceInfo()
   const workspaces = getWorkspaceRepo().listByOwnerDevice(local.deviceId)
   for (const workspace of workspaces) {

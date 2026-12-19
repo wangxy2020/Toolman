@@ -22,12 +22,12 @@ export const PROJECT_SIDEBAR_CUSTOM_TAB = 'customize_menu' as const
 
 export const DEFAULT_PROJECT_SIDEBAR_TAB: ProjectSidebarTab = 'cost_management'
 
-export type ProjectInfoRow = {
+type ProjectInfoRow = {
   label: string
   value: string
 }
 
-export type ProjectSidebarMenu = {
+type ProjectSidebarMenu = {
   id: ProjectSidebarMenuKey
   label: string
   title: string
@@ -36,7 +36,7 @@ export type ProjectSidebarMenu = {
   infoRows: ProjectInfoRow[]
 }
 
-export const PROJECT_SIDEBAR_MENUS: ProjectSidebarMenu[] = [
+const PROJECT_SIDEBAR_MENUS: ProjectSidebarMenu[] = [
   {
     id: 'all_projects',
     label: '工作台',

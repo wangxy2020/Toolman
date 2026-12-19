@@ -7,7 +7,7 @@ export function isChatAttachableKnowledgeFile(item: KnowledgeFilePanelItem): boo
   return !/^https?:\/\//i.test(path)
 }
 
-export function isTranslationOpenableKnowledgeFile(item: KnowledgeFilePanelItem): boolean {
+function isTranslationOpenableKnowledgeFile(item: KnowledgeFilePanelItem): boolean {
   if (!isChatAttachableKnowledgeFile(item)) return false
   return isTranslationDocumentPath(item.absolutePath!.trim())
 }

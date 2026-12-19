@@ -16,26 +16,20 @@ import {
   work1RequiresDiagnosticAnalysis
 } from './epcWork1BoqFormatReportUtils'
 
-export {
-  EPC_WORK1_BOQ_FORMAT_COMMAND_DESCRIPTION,
-  EPC_WORK1_BOQ_FORMAT_COMMAND_TEMPLATE,
-  EPC_WORK1_BOQ_FORMAT_REPORT_TITLE
-} from '@toolman/shared'
-
 const EPC_WORK1_COMMAND_LINE_PATTERN = /^epc\s+boq\s+format\s*$/i
 
-export const normalizeEpcWork1CommandInput = (command: string): string =>
+const normalizeEpcWork1CommandInput = (command: string): string =>
   command.trim().split('\n')[0]?.trim().replace(/^\//, '') ?? ''
 
-export const isEpcWork1BoqFormatCommand = (text: string): boolean =>
+const isEpcWork1BoqFormatCommand = (text: string): boolean =>
   EPC_WORK1_COMMAND_LINE_PATTERN.test(normalizeEpcWork1CommandInput(text))
 
-export const isBuiltinEpcWork1BoqFormatQuickPhraseId = (phraseId: string | undefined): boolean =>
+const isBuiltinEpcWork1BoqFormatQuickPhraseId = (phraseId: string | undefined): boolean =>
   phraseId === EPC_WORK1_BOQ_FORMAT_DEFAULT_QUICK_PHRASE_ID
 
 const normalizeText = (text: string): string => text.trim().replace(/\r\n/g, '\n')
 
-export const isEpcWork1BoqFormatWorkflowInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
+const isEpcWork1BoqFormatWorkflowInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
   if (isBuiltinEpcWork1BoqFormatQuickPhraseId(options?.quickPhraseId)) return true
   const trimmed = normalizeText(text)
   if (!trimmed) return false
@@ -48,7 +42,7 @@ export const isEpcWork1BoqFormatWorkflowInput = (text: string, options?: { quick
   )
 }
 
-export const isEpcWork1BoqFormatWorkInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
+const isEpcWork1BoqFormatWorkInput = (text: string, options?: { quickPhraseId?: string }): boolean => {
   if (isBuiltinEpcWork1BoqFormatQuickPhraseId(options?.quickPhraseId)) return true
   const trimmed = text.trim()
   if (!trimmed) return false
@@ -56,7 +50,7 @@ export const isEpcWork1BoqFormatWorkInput = (text: string, options?: { quickPhra
   return isEpcWork1BoqFormatWorkflowInput(trimmed, options)
 }
 
-export const getEpcWork1BoqFormatWorkflowUserRequest = (
+const getEpcWork1BoqFormatWorkflowUserRequest = (
   rawText: string,
   options?: { quickPhraseId?: string }
 ): string => {
@@ -70,7 +64,7 @@ export const getEpcWork1BoqFormatWorkflowUserRequest = (
   return rawText.trim()
 }
 
-export interface EpcWork1BoqFormatWorkLaunch {
+interface EpcWork1BoqFormatWorkLaunch {
   matched: boolean
   visibleUserRequest: string
   workflowUserRequest: string

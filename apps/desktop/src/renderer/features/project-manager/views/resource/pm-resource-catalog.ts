@@ -1,9 +1,7 @@
 export {
-  CUSTOM_RESOURCE_VIEW_PREFIX,
   PM_RESOURCE_APPLICABLE_ALL,
   PM_RESOURCE_BUILTIN_PRIMARY_TYPES,
   PM_RESOURCE_CATALOG_KEY,
-  PM_RESOURCE_COST_TYPES,
   PM_RESOURCE_PRIMARY_TYPES,
   PM_RESOURCE_TYPES,
   canonicalizeResourceName,
@@ -12,13 +10,11 @@ export {
   formatResourceTypeDisplayLabel,
   isPmResourceCostType,
   isPmResourceType,
-  isRetiredSharedBudgetDefault,
   listCustomResourceTypeNames,
   parseCustomResourceViewFilter,
   parseCustomTypeSelectValue,
   resourceCustomTypeName,
   resourceRowMatchesViewFilter,
-  type PmResourceCostType,
   type PmResourceRow,
   type PmResourceType,
 } from './pm-resource-catalog-types'
@@ -26,7 +22,6 @@ export {
 export {
   applyAuxiliaryResourceMigration,
   applyBudgetTypeMigration,
-  applyDefaultPricingUnits,
   applyLaborUnitAliases,
   applyResourceNameAliases,
   applyResourceUnitConventions,
@@ -35,18 +30,14 @@ export {
 } from './pm-resource-catalog-migrations'
 
 export {
-  applyDefaultUnitPrices,
   buildBaselinePriceIndex,
-  createDefaultResourceCatalog,
   createEmptyResourceRow,
   ensureDefaultResourcesInCatalog,
   lookupBaselineUnitPrice,
   reindexResourceRows,
   resourceRowDepth,
-  resourceTypeMenuRank,
   sortResourceRowsByTypeMenu,
   sortResourceRowsLikeSharedCatalog,
-  stripRetiredSharedBudgetDefaults,
 } from './pm-resource-catalog-rows'
 
 export {

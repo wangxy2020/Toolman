@@ -8,7 +8,7 @@ import BaselineCaptureDialog from './BaselineCaptureDialog'
 import ProjectInfoDialog from './ProjectInfoDialog'
 import type { ScheduleGanttPanelState } from './useProjectScheduleGanttPanel'
 
-export interface ProjectScheduleGanttPanelDialogsProps {
+interface ProjectScheduleGanttPanelDialogsProps {
   state: ScheduleGanttPanelState
   onProjectsChange?: () => void | Promise<void>
 }

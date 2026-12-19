@@ -4,15 +4,12 @@ export {
   registerRemoteDevicePublicKey,
 } from './p2p-peer-keys'
 
-export { upsertPeerFromDiscovery } from './p2p-peer-registry'
-
 export {
   isPeerTrusted,
   assertPeerTrustedForSync,
   ensureOwnerPeerTrustedForSync,
   trustPeerSilentlyForWorkspaceMesh,
   revokePeerTrustForWorkspace,
-  clearPeerTrustPrompt,
   prepareJoinPeerTrustPrompt,
   promptPeerTrustIfNeeded,
   trustP2pPeerDevice,

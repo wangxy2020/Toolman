@@ -1,5 +1,5 @@
 /** Best-effort JWT payload decode (no signature verification). */
-export function decodeJwtPayload(token: string): Record<string, unknown> | null {
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
   const trimmed = token.trim()
   const parts = trimmed.split('.')
   if (parts.length < 2) return null

@@ -17,7 +17,7 @@ import { GROUP_CHAT_EMOJIS } from './group-chat-emojis'
 import { GROUP_SLASH_COMMANDS } from './group-slash-commands'
 import { chatComposerStyles as styles } from './chatComposerStyles'
 
-export function ComposerToolBtn(props: {
+function ComposerToolBtn(props: {
   children: ReactNode
   label: string
   active?: boolean

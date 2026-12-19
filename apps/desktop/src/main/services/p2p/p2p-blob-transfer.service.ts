@@ -1,4 +1,4 @@
-export { getPendingBlobTransferCount, type FetchBlobFromPeersOptions } from './p2p-blob-transfer-state'
+export { getPendingBlobTransferCount } from './p2p-blob-transfer-state'
 
 export { handleP2pFileChannelMessage } from './p2p-blob-channel'
 

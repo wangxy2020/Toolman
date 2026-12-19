@@ -47,7 +47,7 @@ export function createEmptyCostSummaryRow(
   }
 }
 
-export function parseCostSummaryRows(raw: unknown): CostSummaryRow[] {
+function parseCostSummaryRows(raw: unknown): CostSummaryRow[] {
   if (!Array.isArray(raw)) return []
   const rows: CostSummaryRow[] = []
   for (const entry of raw) {

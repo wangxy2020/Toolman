@@ -8,10 +8,8 @@ export type {
   CommunityCommentItem,
   CommunityHubHealth,
   CommunityInteractionKind,
-  CommunityInteractionResult,
   CommunityListItem,
   CommunityReportReason,
-  CommunityReportTargetType,
   CommunityResourceType,
   CommunityTaskType,
   FederationPeeringInfo,
@@ -32,8 +30,6 @@ export {
 
 export {
   applyInteractionToItem,
-  buildBoardReplyTarget,
-  buildResourceCommentTarget,
   createCommunityComment,
   createCommunityModerationReport,
   deleteCommunityComment,
@@ -41,7 +37,6 @@ export {
   resolveCommentTarget,
   resolveReportTarget,
   toggleCommunityInteraction,
-  type CommunityCommentTarget,
 } from './communityHubClient-interactions'
 
 export {

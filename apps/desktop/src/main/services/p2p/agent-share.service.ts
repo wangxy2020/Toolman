@@ -1,4 +1,4 @@
-export { DEFAULT_GROUP_AGENT_MODEL_ID, normalizeAssistantModelId, readSharedAgentModelId } from './agent-share/model'
+export { normalizeAssistantModelId, readSharedAgentModelId } from './agent-share/model'
 
 export {
   readAgentShareMetadata,
@@ -17,7 +17,6 @@ export {
 } from './agent-share/package'
 
 export {
-  clearGroupMirrorFlagFromSourceAssistant,
   sanitizeOwnerSourceAgentMirrorFlags,
   resolveAgentImportWorkspaceId,
 } from './agent-share/mirror'

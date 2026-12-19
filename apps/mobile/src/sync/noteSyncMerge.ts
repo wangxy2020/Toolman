@@ -2,7 +2,7 @@ import type { SyncChange } from '@toolman/shared'
 
 const DEFAULT_NOTEBOOK_ID = 'notebook-default'
 
-export type SyncMobileNote = {
+type SyncMobileNote = {
   id: string
   notebookId: string
   title: string
@@ -10,7 +10,7 @@ export type SyncMobileNote = {
   updatedAt: number
 }
 
-export type SyncNoteTombstone = {
+type SyncNoteTombstone = {
   id: string
   deletedAt: number
 }

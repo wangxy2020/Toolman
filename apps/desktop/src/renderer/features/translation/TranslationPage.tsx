@@ -9,8 +9,6 @@ import { TranslationPageHeader } from './TranslationPageHeader'
 import { TranslationSettingsModal } from './TranslationSettingsModal'
 import { useTranslationPage, type TranslationPageProps } from './useTranslationPage'
 
-export type { TranslationPageProps }
-
 export function TranslationPage(props: TranslationPageProps) {
   const { workspaceId, section, providers, activeDocument } = props
   const {

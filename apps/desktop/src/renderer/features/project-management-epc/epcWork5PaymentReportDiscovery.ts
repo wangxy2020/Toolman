@@ -29,7 +29,7 @@ export const EPC_WORK5_STEP4_INTRO =
 export const EPC_WORK5_STEP5_INTRO =
   '汇总本次写出的 Excel 文件路径；CSV 与处理日志仅供引擎内部使用，不在本步骤展示。'
 
-export const PAYMENT_ALIGNED_QUEUE_LABELS: Record<PaymentAlignedQueue, string> = {
+const PAYMENT_ALIGNED_QUEUE_LABELS: Record<PaymentAlignedQueue, string> = {
   pendingProcess: '待处理',
   alreadyProcessed: '已处理',
   notReady: '暂不可处理'
@@ -41,7 +41,7 @@ const ALIGNED_QUEUE_SORT: Record<PaymentAlignedQueue, number> = {
   notReady: 2
 }
 
-export const sortDiscoveredAlignedForDisplay = (
+const sortDiscoveredAlignedForDisplay = (
   files: DiscoveredAlignedWorkbook[]
 ): DiscoveredAlignedWorkbook[] =>
   [...files].sort(
@@ -69,7 +69,7 @@ const countPaymentLogStatus = (report: PaymentWorkflowReport): string => {
 }
 
 /** 步骤 1 一行统计（与工作 4 formatDiscoveredSummaryTags 对齐） */
-export const formatDiscoveredAlignedSummaryTags = (report: PaymentWorkflowReport): string => {
+const formatDiscoveredAlignedSummaryTags = (report: PaymentWorkflowReport): string => {
   const discovered = getDiscoveredAlignedWorkbooks(report)
   const pending = discovered.filter((f) => f.queue === 'pendingProcess').length
   const already = discovered.filter((f) => f.queue === 'alreadyProcessed').length
@@ -118,7 +118,7 @@ export const getWork5Step1FooterParts = (report: PaymentWorkflowReport): StepFoo
 export const isWork5Step1ScanSuccess = (report: PaymentWorkflowReport): boolean =>
   getWork5Step1FooterParts(report).ok
 
-export const formatDiscoveredAlignedMarkdown = (files: DiscoveredAlignedWorkbook[]): string[] => {
+const formatDiscoveredAlignedMarkdown = (files: DiscoveredAlignedWorkbook[]): string[] => {
   const sorted = sortDiscoveredAlignedForDisplay(files)
   if (sorted.length === 0) {
     return ['（未发现 *_aligned.xlsx）']
@@ -132,7 +132,7 @@ export const formatDiscoveredAlignedMarkdown = (files: DiscoveredAlignedWorkbook
   )
 }
 
-export const formatWork5Step1FooterLine = (
+const formatWork5Step1FooterLine = (
   report: PaymentWorkflowReport,
   workflowError?: string
 ): string => {

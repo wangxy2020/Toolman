@@ -9,8 +9,6 @@ import { GroupSharedAgentSection } from './GroupSharedAgentSection'
 import type { GroupAgentsPanelProps } from './group-agents-panel-types'
 import { useGroupAgentsPanel } from './useGroupAgentsPanel'
 
-export type { GroupAgentsPanelProps } from './group-agents-panel-types'
-
 export function GroupAgentsPanel(props: GroupAgentsPanelProps) {
   const { sessions } = props
   const panel = useGroupAgentsPanel(props)

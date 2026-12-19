@@ -1,6 +1,6 @@
 import type { KnowledgeSnapshot } from '@toolman/shared'
 
-export type LocalKnowledgeHit = {
+type LocalKnowledgeHit = {
   documentTitle: string
   kbName: string
   score: number

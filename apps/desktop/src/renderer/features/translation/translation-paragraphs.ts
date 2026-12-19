@@ -11,7 +11,7 @@ export function splitTranslationParagraphs(text: string): string[] {
 }
 
 /** At most one blank line in the source; display spacing comes from paragraph CSS. */
-export function normalizeTranslationDisplayText(text: string): string {
+function normalizeTranslationDisplayText(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
@@ -232,19 +232,6 @@ export function isOrderedTranslationListItem(line: string): boolean {
   )
 }
 
-/** Strip the leading list marker for display inside <li>. */
-export function stripTranslationListMarker(line: string): string {
-  return line
-    .trim()
-    .replace(/^[-*+•]\s+/, '')
-    .replace(/^\d{1,2}(?:\.\d{1,2}){0,4}[.、．)]?\s+/, '')
-    .replace(/^[（(](?:\d{1,2}|[a-zA-Z]|[ivxlc]{1,6})[）)]\s*/, '')
-    .replace(new RegExp(String.raw`^${ROMAN_LOWER_RE}[.)]\s+`, 'i'), '')
-    .replace(/^[a-zA-Z]\)\s+/, '')
-    .replace(/^[a-z]\.\s+/, '')
-    .trim()
-}
-
 function isShortLetterheadLine(line: string): boolean {
   return (
     (looksLikeContactLine(line) || looksLikeLetterMetaLine(line)) &&
@@ -253,7 +240,7 @@ function isShortLetterheadLine(line: string): boolean {
 }
 
 /** Unpack letterhead/body that the model glued onto one line. */
-export function unpackTranslationLayoutHints(text: string): string {
+function unpackTranslationLayoutHints(text: string): string {
   return text
     .replace(/\r\n/g, '\n')
     .replace(/(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})(?=因此|为此|故此|据此|综上|现将|我方|我们请求)/g, '$1\n')
@@ -288,7 +275,7 @@ export function unpackTranslationLayoutHints(text: string): string {
 }
 
 /** ODL/OCR title pages often emit one token per line — median length stays tiny. */
-export function isFragmentedLineLayout(lines: string[]): boolean {
+function isFragmentedLineLayout(lines: string[]): boolean {
   const nonEmpty = lines.map((line) => line.trim()).filter(Boolean)
   if (nonEmpty.length < 8) return false
   const lengths = nonEmpty.map(displayLineLength)
@@ -313,7 +300,7 @@ export function looksLikeInsuranceFieldLabel(line: string): boolean {
 }
 
 /** Value-only continuation after a split "POLICY NO :" line. */
-export function looksLikeInsuranceFieldValue(line: string): boolean {
+function looksLikeInsuranceFieldValue(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed || displayLineLength(trimmed) > 96) return false
   if (looksLikeInsuranceFieldLabel(trimmed) || startsOutlineRow(trimmed)) return false
@@ -495,7 +482,7 @@ function shouldBreakParagraph(previous: string, next: string): boolean {
 }
 
 /** Strip PDF dingbat / Wingdings bullets that render as black squares. */
-export function stripPreviewBulletNoise(text: string): string {
+function stripPreviewBulletNoise(text: string): string {
   return text
     .replace(/^[\s]*(?:[■□▪▫●•◦‣⁃◆◇★☆]|[\uF000-\uF8FF])\s*/gm, '')
     .replace(/[ \t]+\n/g, '\n')
@@ -595,7 +582,7 @@ function zipInsuranceFieldColumns(lines: string[]): string[] {
  * NIC-style cover: keep product title above POLICY NO, and fold a split
  * "POLICY NO :" + number onto one line. Display-only — does not touch PDF load.
  */
-export function normalizeInsuranceCoverLayout(text: string): string {
+function normalizeInsuranceCoverLayout(text: string): string {
   const lines = zipInsuranceFieldColumns(text.replace(/\r\n/g, '\n').split('\n'))
   const out: string[] = []
   for (let index = 0; index < lines.length; index += 1) {
@@ -654,7 +641,7 @@ function lineLooksRomanListMarker(line: string): boolean {
  * Repair common OCR corruptions of roman list markers among (i)/(ii)/(iii) runs:
  * `11)` → `ii)`, `|)` / `|||)` / `l)` → `i)`/`ii)`/`iii)` when in a roman peer run.
  */
-export function repairOcrRomanListMarkers(text: string): string {
+function repairOcrRomanListMarkers(text: string): string {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   return lines
     .map((line, index) => {

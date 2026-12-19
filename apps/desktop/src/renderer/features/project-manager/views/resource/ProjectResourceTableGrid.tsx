@@ -6,7 +6,7 @@ import { ProjectResourceTableHeader } from './ProjectResourceTableHeader'
 import { ProjectResourceTableRow } from './ProjectResourceTableRow'
 import type { ProjectResourceTablePanelState } from './useProjectResourceTablePanel'
 
-export interface ProjectResourceTableGridProps {
+interface ProjectResourceTableGridProps {
   state: ProjectResourceTablePanelState
 }
 

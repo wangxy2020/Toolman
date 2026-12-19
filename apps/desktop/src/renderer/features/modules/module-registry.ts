@@ -5,9 +5,7 @@ import {
   NAV_MODULE_DEFS,
 } from '../settings/nav-modules'
 
-export type { ModuleTier } from '../settings/nav-modules'
-
-export function getModuleTier(moduleId: NavModuleId): ModuleTier {
+function getModuleTier(moduleId: NavModuleId): ModuleTier {
   return getNavModuleDef(moduleId).tier
 }
 
@@ -23,7 +21,7 @@ export function navModuleIdForAppView(view: AppView): NavModuleId | null {
   return null
 }
 
-export function isModuleEnabledInNav(
+function isModuleEnabledInNav(
   moduleId: NavModuleId,
   visibleModules: readonly NavModuleId[],
 ): boolean {

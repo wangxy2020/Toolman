@@ -1,6 +1,6 @@
 import { app } from 'electron'
 
-export type AuthConfigHintKind = 'firebase' | 'cn' | 'intl'
+type AuthConfigHintKind = 'firebase' | 'cn' | 'intl'
 
 export function formatAuthProviderNotConfiguredMessage(kind: AuthConfigHintKind): string {
   if (app.isPackaged) {

@@ -77,7 +77,7 @@ function markDocumentQueuedForReindex(options: {
   return true
 }
 
-export async function reindexDocument(options: {
+async function reindexDocument(options: {
   workspaceId: string
   kbId: string
   documentId: string
@@ -145,7 +145,7 @@ function listDocumentsForReindex(kbId: string, documentIds?: string[]) {
   return docs.filter((doc) => allow.has(doc.id))
 }
 
-export async function reindexKnowledgeBase(options: {
+async function reindexKnowledgeBase(options: {
   workspaceId: string
   kbId: string
   documentIds?: string[]

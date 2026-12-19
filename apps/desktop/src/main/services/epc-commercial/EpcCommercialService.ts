@@ -39,7 +39,7 @@ import {
 
 const logger = loggerService.withContext('EpcCommercialService')
 
-export class EpcCommercialService {
+class EpcCommercialService {
   getMachineId = async (): Promise<string> => {
     if (!isRustEngineAvailable()) {
       return 'ENGINE_NOT_AVAILABLE'

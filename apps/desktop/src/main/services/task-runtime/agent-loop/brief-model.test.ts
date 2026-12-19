@@ -1,14 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import {
+  describe,
+  expect,
+  it,
+} from 'vitest'
 
-import { compileBriefModel, looksLikeSketchUpBriefModelGoal } from './brief-model'
+import {
+  compileBriefModel,
+} from './brief-model'
 
 describe('brief model', () => {
-  it('recognizes a no-drawing room brief and ignores drawing jobs', () => {
-    expect(looksLikeSketchUpBriefModelGoal('没有图纸，客厅4.2×3.6，主卧3.6×3.3，净高2.8米，帮我建模')).toBe(true)
-    expect(looksLikeSketchUpBriefModelGoal('三室两厅，按我给的尺寸在 SketchUp 里建模')).toBe(true)
-    expect(looksLikeSketchUpBriefModelGoal('按平面图建模')).toBe(false)
-    expect(looksLikeSketchUpBriefModelGoal('创建一个边长1000mm的立方体')).toBe(false)
-  })
 
   it('asks for missing sizes instead of inventing a plan', () => {
     const result = compileBriefModel({ text: '三室两厅，净高2.8米，帮我建模' })

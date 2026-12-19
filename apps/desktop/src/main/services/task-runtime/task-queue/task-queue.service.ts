@@ -6,7 +6,6 @@ import type { TaskOrchestratorOptions } from '../orchestrator/orchestrator.servi
 import {
   TaskWorkerAbortedError,
   executeTaskWorkerRun,
-  getTaskWorkerSnapshot,
 } from './task-worker.service'
 
 interface QueueItem {
@@ -20,8 +19,6 @@ const queue: QueueItem[] = []
 const pendingRuns = new Map<string, Promise<AgentTask>>()
 
 let draining = false
-
-export { getTaskWorkerSnapshot }
 
 export function scheduleTaskRun(
   taskId: string,

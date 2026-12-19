@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 
-export interface DisplacedAccountInput {
+interface DisplacedAccountInput {
   currentSlug: string
   currentRoot: string
   documentsRoot: string

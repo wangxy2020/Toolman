@@ -25,7 +25,7 @@ const step2Summary = (okCount: number, total: number, okLabel: string, failLabel
     ? `${total} 个海运商业发票${okLabel}`
     : `${okCount}/${total} 个海运商业发票${okLabel}，${total - okCount} 个${failLabel}`
 
-export const isWork2NoPendingIdleRun = (report: ShippingCiWorkflowReport): boolean => {
+const isWork2NoPendingIdleRun = (report: ShippingCiWorkflowReport): boolean => {
   if (report.failedCount > 0) return false
   if (!isWork2Step1ScanSuccess(report)) return false
   const pending = (report.discoveredFiles ?? []).filter((f) => f.queue === 'pendingProcess').length
@@ -38,10 +38,10 @@ const resolveIdle = (report: ShippingCiWorkflowReport): StepFooterParts | null =
   return { ok: true, detail: WORK2_IDLE_STEPS_DETAIL }
 }
 
-export const hasWork2Step2ComparableSuccess = (report: ShippingCiWorkflowReport): boolean =>
+const hasWork2Step2ComparableSuccess = (report: ShippingCiWorkflowReport): boolean =>
   pipelineAttempted(report).some((f) => f.analysisOk === true)
 
-export const getWork2Step2FooterParts = (
+const getWork2Step2FooterParts = (
   report: ShippingCiWorkflowReport,
   workflowError?: string
 ): StepFooterParts => {
@@ -80,7 +80,7 @@ export const getWork2Step2FooterParts = (
   }
 }
 
-export const formatWork2Step2ExtraLines = (report: ShippingCiWorkflowReport): string[] => {
+const formatWork2Step2ExtraLines = (report: ShippingCiWorkflowReport): string[] => {
   const table = formatWork2Step2MismatchTableHtml(report.files)
   if (table.length === 0) {
     return []
@@ -88,7 +88,7 @@ export const formatWork2Step2ExtraLines = (report: ShippingCiWorkflowReport): st
   return ['', '**对照差异明细**', '', ...table]
 }
 
-export const getWork2Step3FooterParts = (
+const getWork2Step3FooterParts = (
   report: ShippingCiWorkflowReport,
   workflowError?: string
 ): StepFooterParts => {
@@ -107,7 +107,7 @@ export const getWork2Step3FooterParts = (
   }
 }
 
-export const getWork2Step4FooterParts = (
+const getWork2Step4FooterParts = (
   report: ShippingCiWorkflowReport,
   workflowError?: string
 ): StepFooterParts => {
@@ -125,7 +125,7 @@ export const getWork2Step4FooterParts = (
   }
 }
 
-export const getWork2Step5FooterParts = (
+const getWork2Step5FooterParts = (
   report: ShippingCiWorkflowReport,
   workflowError?: string
 ): StepFooterParts => {
@@ -145,7 +145,7 @@ export const getWork2Step5FooterParts = (
   }
 }
 
-export const getWork2WorkflowStepFooterParts = (
+const getWork2WorkflowStepFooterParts = (
   stepNum: 1 | 2 | 3 | 4 | 5,
   report: ShippingCiWorkflowReport,
   workflowError?: string
@@ -166,13 +166,13 @@ export const getWork2WorkflowStepFooterParts = (
   }
 }
 
-export const formatWork2Step5OutputFilesMarkdown = (report: ShippingCiWorkflowReport): string[] => {
+const formatWork2Step5OutputFilesMarkdown = (report: ShippingCiWorkflowReport): string[] => {
   const paths = report.outputPaths.map((p) => p.trim()).filter(Boolean)
   if (paths.length === 0) return []
   return paths.map((path) => `- \`${path}\``)
 }
 
-export const formatWork2WorkflowStepFooterMarkdown = (
+const formatWork2WorkflowStepFooterMarkdown = (
   stepNum: 1 | 2 | 3 | 4 | 5,
   report: ShippingCiWorkflowReport,
   workflowError?: string

@@ -1,6 +1,6 @@
 /** Switch, socket, and pipe layout written into design_model.mep. */
 
-export interface MepDevice {
+interface MepDevice {
   id: string
   kind: 'switch' | 'socket' | 'light' | 'water' | 'drain'
   name: string
@@ -10,7 +10,7 @@ export interface MepDevice {
   inferred: boolean
 }
 
-export interface MepPipe {
+interface MepPipe {
   id: string
   kind: 'power' | 'water' | 'drain'
   name: string
@@ -20,7 +20,7 @@ export interface MepPipe {
   inferred: boolean
 }
 
-export interface MepLayout {
+interface MepLayout {
   devices: Record<string, MepDevice>
   pipes: Record<string, MepPipe>
   pending_confirmation: string[]

@@ -9,7 +9,7 @@ import {
 import { eq, isNull } from 'drizzle-orm'
 import { getDatabase } from '../../bootstrap/database'
 
-export const NON_CHAT_MODEL = /bge|embed|nomic/i
+const NON_CHAT_MODEL = /bge|embed|nomic/i
 
 export function isChatModelId(modelId: string): boolean {
   return !NON_CHAT_MODEL.test(modelId)
@@ -62,7 +62,7 @@ export function providerHasApiKey(row: typeof providers.$inferSelect): boolean {
   return Boolean(resolveApiKey(row))
 }
 
-export function stripLegacyApiKey(config: Record<string, unknown>): Record<string, unknown> {
+function stripLegacyApiKey(config: Record<string, unknown>): Record<string, unknown> {
   const next = { ...config }
   delete next._apiKey
   return next
@@ -101,6 +101,27 @@ export function mergePresetModels(
     )
   }
   return [...merged.values()]
+}
+
+/** Keep the saved model order. Newly fetched models stay behind the ones already listed. */
+export function preserveModelOrder(
+  existing: ReadonlyArray<{ id: string }>,
+  next: ProviderModel[],
+): ProviderModel[] {
+  const remaining = new Map(next.map((model) => [model.id, model]))
+  const ordered: ProviderModel[] = []
+  for (const model of existing) {
+    const found = remaining.get(model.id)
+    if (!found) continue
+    ordered.push(found)
+    remaining.delete(model.id)
+  }
+  for (const model of next) {
+    if (!remaining.has(model.id)) continue
+    ordered.push(model)
+    remaining.delete(model.id)
+  }
+  return ordered
 }
 
 /** 将 config_json 中的明文 _apiKey 迁移到系统 Keychain（api_key_ref） */

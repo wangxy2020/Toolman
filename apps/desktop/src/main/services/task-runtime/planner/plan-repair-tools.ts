@@ -7,7 +7,6 @@ export {
   stringifyToolArgs,
 } from './plan-repair-tools-builders.js'
 export {
-  buildDirectoryListingWriteTool,
   buildExportToolForGoal,
   isDirectoryExportStep,
   isDirectoryListingBashCommand,

@@ -21,9 +21,9 @@ const PROVISION_TIMEOUT_MS = 45 * 60 * 1000
 const STOP_GRACE_MS = 5_000
 const RAPID_OCR_INSTALL_TIMEOUT_MS = 10 * 60 * 1000
 
-export type OdlHybridOcrEngine = 'ocrmac' | 'rapidocr' | 'easyocr'
+type OdlHybridOcrEngine = 'ocrmac' | 'rapidocr' | 'easyocr'
 
-export type OdlHybridOcrChoice = {
+type OdlHybridOcrChoice = {
   engine: OdlHybridOcrEngine
   lang: string
   device?: 'mps' | 'cpu'
@@ -43,7 +43,7 @@ export const RAPID_ODL_HYBRID_OCR: OdlHybridOcrChoice = {
 }
 /** EasyOCR Simplified Chinese. Last resort — default EasyOCR is English-only. */
 export const FALLBACK_ODL_HYBRID_OCR: OdlHybridOcrChoice = { engine: 'easyocr', lang: 'ch_sim,en' }
-export const PREFERRED_ODL_HYBRID_OCR: OdlHybridOcrChoice =
+const PREFERRED_ODL_HYBRID_OCR: OdlHybridOcrChoice =
   process.platform === 'darwin' ? MAC_VISION_ODL_HYBRID_OCR : RAPID_ODL_HYBRID_OCR
 
 let managedChild: ChildProcess | null = null
@@ -234,7 +234,7 @@ export function buildOdlHybridServerArgs(
   return args
 }
 
-export async function listHybridOcrAttempts(hybridBin: string): Promise<OdlHybridOcrChoice[]> {
+async function listHybridOcrAttempts(hybridBin: string): Promise<OdlHybridOcrChoice[]> {
   const python = pythonBesideHybrid(hybridBin)
   const attempts: OdlHybridOcrChoice[] = []
   if (await pathExists(python)) {
@@ -388,7 +388,7 @@ async function spawnManagedHybridServer(url: string, executable: string): Promis
   return false
 }
 
-export async function stopManagedOdlHybridServer(): Promise<void> {
+async function stopManagedOdlHybridServer(): Promise<void> {
   startInflight = null
   await killManagedChild()
 }

@@ -7,7 +7,7 @@ import type { TranslateFn } from '../../i18n/I18nProvider'
 import { decodeModelRef, encodeModelRef } from './useKnowledgeSettingsModels'
 import { DEFAULT_SCORE_THRESHOLD, type SettingsTab } from './knowledge-base-settings-types'
 
-export function formatOptionalNumber(value: number, defaultValue: number): string {
+function formatOptionalNumber(value: number, defaultValue: number): string {
   return value === defaultValue ? '' : String(value)
 }
 
@@ -101,7 +101,7 @@ export function resolveEmbeddingSelection(
   return null
 }
 
-export function formatMemoryBadge(count: number): string | undefined {
+function formatMemoryBadge(count: number): string | undefined {
   if (count <= 0) return undefined
   return count > 9 ? '9+' : String(count)
 }

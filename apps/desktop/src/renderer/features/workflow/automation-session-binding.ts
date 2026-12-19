@@ -10,7 +10,7 @@ type ChatLike = {
   deleteSession?: (id: string) => Promise<unknown>
 }
 
-export function isAutomationOwnedSession(
+function isAutomationOwnedSession(
   session: Session | null | undefined,
   automationAssistantId: string | undefined,
 ): boolean {

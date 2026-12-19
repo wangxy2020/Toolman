@@ -149,7 +149,7 @@ export function reindexResourceRows(rows: PmResourceRow[]): PmResourceRow[] {
   return rows.map((row, index) => ({ ...row, sortOrder: index }))
 }
 
-export function resourceTypeMenuRank(type: PmResourceType): number {
+function resourceTypeMenuRank(type: PmResourceType): number {
   const index = PM_RESOURCE_TYPES.indexOf(type)
   return index >= 0 ? index : PM_RESOURCE_TYPES.length
 }

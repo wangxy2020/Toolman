@@ -76,6 +76,25 @@ def run(ctx: dict) -> None:
     win_marks = ctx['win_marks']
     win_openings = ctx['win_openings']
     written_interp = ctx['written_interp']
+    from .plan_region import plan_containing, plan_region_from_env
+
+    plan_focus = plan_region_from_env("PLAN_FOCUS")
+    plan_candidates = ctx.get("plan_candidates") or []
+    chosen_scheme = ctx.get("chosen_scheme") or {}
+    furniture_plan = (
+        plan_containing(plan_candidates, chosen_scheme["cx"] * cad_to_mm, chosen_scheme["cy"] * cad_to_mm)
+        if chosen_scheme.get("cx") is not None
+        else None
+    )
+    registered = ctx.get("scheme_registration") is not None
+    for plan in plan_candidates:
+        roles = []
+        if plan.get("selected"):
+            roles.append("walls")
+        if plan["id"] == furniture_plan:
+            roles.append("furniture_registered_onto_walls" if registered and not plan.get("selected") else "furniture")
+        if roles:
+            plan["used_for"] = roles
     payload = {
         "source_kind": "vector",
         "parse_level": "vector_geometry",
@@ -104,6 +123,9 @@ def run(ctx: dict) -> None:
         },
         "extent": extent,
         "wall_cluster_selection": wall_cluster_selection,
+        "plan_candidates": ctx.get("plan_candidates") or [],
+        "plan_region": ",".join(str(value) for value in ctx["plan_region"]) if ctx.get("plan_region") else None,
+        "plan_focus": ",".join(str(value) for value in plan_focus) if plan_focus else None,
         "north_arrow": {
             "status": north_status,
             "confidence": north_confidence,
@@ -171,6 +193,14 @@ def run(ctx: dict) -> None:
             else f"- 墙体识别叠加图：生成失败（{wall_overlay_error or '未知原因'}）"
         ),
         f"- 墙体方案选择：`{wall_cluster_selection}`",
+        *[
+            f"- 平面候选 {plan['id']}（{plan['position']}）：墙段 {plan['wall_segment_count']}，"
+            f"外包 {plan['size_mm'][0]}×{plan['size_mm'][1]} mm"
+            f"{'，墙体取自此图' if plan['selected'] else ''}"
+            f"{'，与墙体所取平面布局相同' if plan.get('same_layout_as_selected') else ''}"
+            f"{'，家具取自此图' if plan.get('used_for') and any('furniture' in r for r in plan['used_for']) else ''}"
+            for plan in plan_candidates
+        ],
         f"- 指北针：`{north_status}`，源北向={north_vector}，旋转={math.degrees(north_rotation_rad):.3f}°",
         f"- 宿主洞口：{len(hosted_openings)}（投影+方向匹配；歧义 {len(ambiguous_openings)} 条待确认）",
         f"- 家具条目：{len(furniture_items)} · 水电点位：{len(mep_items)}",
@@ -281,8 +311,8 @@ def run(ctx: dict) -> None:
                 lines.append(f"  - 图上为双扇门（每扇约 {o['drawn_leaf_mm']:.0f}mm），暂按单扇整宽建模")
             elif o.get("drawn_leaf_mm"):
                 lines.append(f"  - 图上门扇约 {o['drawn_leaf_mm']:.0f}mm，窄于洞口，按单扇整宽建模")
-            if o.get("leaf_thickness_mm"):
-                lines.append(f"  - 门扇厚度 {o['leaf_thickness_mm']:.0f}mm（读自图上平行门扇线）")
+            if o.get("drawn_leaf_thickness_mm"):
+                lines.append(f"  - 图上门扇厚度约 {o['drawn_leaf_thickness_mm']:.0f}mm，门扇统一按 45mm 建模")
         else:
             lines.append(f"- 开门 {o['name']} · {wall_names.get(o['host_wall'], o['host_wall'])} · 图上无开启弧线（可能是推拉门），按默认方向待确认")
     lines += ["", "## 窗洞（上/中/下成组，归属为最近房间名）", ""]

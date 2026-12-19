@@ -5,8 +5,6 @@ import {
 import { useProjectUi } from './useProjectPanes'
 import { ProjectCustomizePanel, ProjectDomainPanel } from './ProjectPanesPanels'
 
-export { getProjectMenu } from './projectSidebar'
-export { ProjectUiProvider, useOptionalProjectUi } from './useProjectPanes'
 
 export function ProjectRightPane() {
   const { activeTab } = useProjectUi()

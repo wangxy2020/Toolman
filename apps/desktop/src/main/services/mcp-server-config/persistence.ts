@@ -7,7 +7,7 @@ import { mergeWithDefaultServers } from './merge'
 
 const CONFIG_FILE = 'mcp-servers.json'
 
-export function configPath(): string {
+function configPath(): string {
   const path = resolveAccountScopedFileWithLegacyAdopt([CONFIG_FILE], [CONFIG_FILE])
   mkdirSync(dirname(path), { recursive: true })
   return path

@@ -131,7 +131,7 @@ function odlPreviewCacheCoversDocument(cached: DocumentParseResult, totalPagesHi
   return true
 }
 
-export async function getOdlPreviewDocument(
+async function getOdlPreviewDocument(
   request: PdfDocumentParseRequest,
   timeoutMs: number,
   forceRefresh = false,

@@ -12,7 +12,7 @@ export interface ParsedCnAuthAccount {
   email?: string
 }
 
-export function isCnAuthEmail(input: string): boolean {
+function isCnAuthEmail(input: string): boolean {
   return input.trim().includes('@')
 }
 

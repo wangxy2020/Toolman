@@ -42,27 +42,6 @@ export function CommunityPublishButton(props: {
   )
 }
 
-export function CommunitySecondaryButton(props: {
-  label: string
-  disabled?: boolean
-  onPress?: () => void
-}) {
-  return (
-    <Pressable
-      disabled={props.disabled}
-      onPress={props.onPress}
-      style={({ pressed }) => [
-        uiStyles.secondaryBtn,
-        props.disabled && uiStyles.btnDisabled,
-        pressed && !props.disabled ? uiStyles.secondaryBtnPressed : null,
-      ]}
-      accessibilityLabel={props.label}
-    >
-      <Text style={uiStyles.secondaryBtnText}>{props.label}</Text>
-    </Pressable>
-  )
-}
-
 export function CommunityRefreshButton(props: {
   loading?: boolean
   disabled?: boolean

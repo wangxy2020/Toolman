@@ -37,7 +37,7 @@ const RESOURCE_ICONS: Partial<Record<CommunityResourceType, ReactNode>> = {
 
 type ReviewAction = 'download' | 'view' | null
 
-export function ReviewActionButton({
+function ReviewActionButton({
   label,
   disabled,
   active,
@@ -72,7 +72,7 @@ export function ReviewActionButton({
   )
 }
 
-export function ReviewItemIcon({ children }: { children: ReactNode }) {
+function ReviewItemIcon({ children }: { children: ReactNode }) {
   return <div className="tm-community-moderation-review-icon">{children}</div>
 }
 

@@ -38,7 +38,7 @@ export type CostImportHeaderField = keyof Pick<
   | 'note'
 >
 
-export const HEADER_ALIASES: Record<CostImportHeaderField, readonly string[]> = {
+const HEADER_ALIASES: Record<CostImportHeaderField, readonly string[]> = {
   code: ['编码', '项目编码', '清单编码', '定额编码', 'code', 'itemcode', 'item_code', 'no'],
   name: [
     '名称',
@@ -136,7 +136,7 @@ export function detectCostImportFormat(fileName: string): CostImportFormat {
   return 'unknown'
 }
 
-export function normalizeImportHeader(value: string): string {
+function normalizeImportHeader(value: string): string {
   return value
     .trim()
     .toLowerCase()

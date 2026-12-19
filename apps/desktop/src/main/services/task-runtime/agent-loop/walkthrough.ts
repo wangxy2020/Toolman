@@ -1,6 +1,6 @@
 /** Camera path for a room walkthrough. */
 
-export interface WalkFrame {
+interface WalkFrame {
   eye: [number, number, number]
   target: [number, number, number]
 }

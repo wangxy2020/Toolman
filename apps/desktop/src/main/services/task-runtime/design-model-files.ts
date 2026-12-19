@@ -92,7 +92,7 @@ function attachImportSessions(
   return model
 }
 
-export function composeDesignModel(raw: unknown, projectRoot: string): Record<string, unknown> | null {
+function composeDesignModel(raw: unknown, projectRoot: string): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object') return null
   const data = { ...(raw as Record<string, unknown>) }
   if (!isIndex(data)) return attachImportSessions(data, projectRoot, false)

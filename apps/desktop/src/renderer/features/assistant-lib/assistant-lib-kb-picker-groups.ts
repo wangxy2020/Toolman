@@ -9,7 +9,7 @@ import { groupAgentBindableKnowledgeBases } from '../knowledge/agent-knowledge-b
 import { SYSTEM_DEFAULT_FOLDER_KB_NAMES } from '../knowledge/knowledge-sidebar-types'
 import type { GroupPickerGroup, GroupPickerItem } from '../group/group-resource-picker-types'
 
-export function resolveClassroomKbFolderLabel(kb: KnowledgeBase, t: TranslateFn): string {
+function resolveClassroomKbFolderLabel(kb: KnowledgeBase, t: TranslateFn): string {
   if (SYSTEM_DEFAULT_FOLDER_KB_NAMES.has(kb.name)) {
     return translateKnowledgeFolderName(kb.name, t)
   }

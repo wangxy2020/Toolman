@@ -21,7 +21,7 @@ import {
 import type { OfficeConversionCapabilities, OfficeToDocxMethod } from './types'
 import { OfficeToDocxError } from './types'
 
-export async function detectOfficeConversionCapabilities(): Promise<OfficeConversionCapabilities> {
+async function detectOfficeConversionCapabilities(): Promise<OfficeConversionCapabilities> {
   return {
     libreOffice: (await findLibreOfficeBinary()) != null,
     microsoftWordMac: await findMicrosoftWordMac(),

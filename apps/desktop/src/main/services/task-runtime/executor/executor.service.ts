@@ -33,7 +33,7 @@ import {
 } from './executor-helpers'
 import { ExecutorError, type TaskExecutorOptions } from './executor-types'
 
-export { ExecutorError, type TaskExecutorOptions } from './executor-types'
+export { ExecutorError } from './executor-types'
 
 export async function runTaskExecutor(input: unknown, options: TaskExecutorOptions = {}): Promise<AgentTask> {
   const data = TaskExecuteInputSchema.parse(input)

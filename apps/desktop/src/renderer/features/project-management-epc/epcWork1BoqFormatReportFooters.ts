@@ -12,7 +12,7 @@ import {
 const actionablePipelineFiles = (report: BoqFormatWorkflowReport): BoqFormatFileResult[] =>
   report.files.filter((f) => f.status === 'success' || f.status === 'failed')
 
-export const isWork1NoPendingIdleRun = (report: BoqFormatWorkflowReport): boolean => {
+const isWork1NoPendingIdleRun = (report: BoqFormatWorkflowReport): boolean => {
   if (report.failedCount > 0) {
     return false
   }
@@ -56,7 +56,7 @@ const formatSheetChecks = (file: BoqFormatFileResult): string => {
     .join('\n')
 }
 
-export const getWork1Step2FooterParts = (
+const getWork1Step2FooterParts = (
   report: BoqFormatWorkflowReport,
   workflowError?: string
 ): StepFooterParts => {
@@ -85,7 +85,7 @@ export const getWork1Step2FooterParts = (
   }
 }
 
-export const getWork1Step3FooterParts = (report: BoqFormatWorkflowReport, workflowError?: string): StepFooterParts => {
+const getWork1Step3FooterParts = (report: BoqFormatWorkflowReport, workflowError?: string): StepFooterParts => {
   const idle = resolveWork1IdleSteps2to5(report)
   if (idle) {
     return idle
@@ -103,7 +103,7 @@ export const getWork1Step3FooterParts = (report: BoqFormatWorkflowReport, workfl
 const isWork1BoqCsvOutputPath = (path: string): boolean => /\.csv$/i.test(path.trim())
 
 /** 步骤 5 仅列出 BOQ.xlsx（不含同批写出的 .csv） */
-export const getWork1Step5OutputPaths = (report: BoqFormatWorkflowReport): string[] => {
+const getWork1Step5OutputPaths = (report: BoqFormatWorkflowReport): string[] => {
   const seen = new Set<string>()
   const paths: string[] = []
   for (const raw of report.outputPaths) {
@@ -125,7 +125,7 @@ export const getWork1Step5OutputPaths = (report: BoqFormatWorkflowReport): strin
   return paths
 }
 
-export const getWork1Step4FooterParts = (report: BoqFormatWorkflowReport, workflowError?: string): StepFooterParts => {
+const getWork1Step4FooterParts = (report: BoqFormatWorkflowReport, workflowError?: string): StepFooterParts => {
   const idle = resolveWork1IdleSteps2to5(report)
   if (idle) {
     return idle
@@ -146,7 +146,7 @@ export const getWork1Step4FooterParts = (report: BoqFormatWorkflowReport, workfl
   return { ok, detail }
 }
 
-export const getWork1Step5FooterParts = (
+const getWork1Step5FooterParts = (
   report: BoqFormatWorkflowReport,
   workflowError?: string
 ): StepFooterParts => {
@@ -172,7 +172,7 @@ export const getWork1Step5FooterParts = (
   }
 }
 
-export const getWork1WorkflowStepFooterParts = (
+const getWork1WorkflowStepFooterParts = (
   stepNum: 1 | 2 | 3 | 4 | 5,
   report: BoqFormatWorkflowReport,
   workflowError?: string
@@ -193,7 +193,7 @@ export const getWork1WorkflowStepFooterParts = (
   }
 }
 
-export const formatWork1Step5OutputFilesMarkdown = (report: BoqFormatWorkflowReport): string[] => {
+const formatWork1Step5OutputFilesMarkdown = (report: BoqFormatWorkflowReport): string[] => {
   const paths = getWork1Step5OutputPaths(report)
   if (paths.length === 0) {
     return []
@@ -201,7 +201,7 @@ export const formatWork1Step5OutputFilesMarkdown = (report: BoqFormatWorkflowRep
   return paths.map((path) => `- \`${path}\``)
 }
 
-export const formatWork1WorkflowStepFooterMarkdown = (
+const formatWork1WorkflowStepFooterMarkdown = (
   stepNum: 1 | 2 | 3 | 4 | 5,
   report: BoqFormatWorkflowReport,
   workflowError?: string

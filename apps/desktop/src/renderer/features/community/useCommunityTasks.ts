@@ -5,7 +5,7 @@ import { type CommunityTaskItem, type CommunityTaskListInput } from '@toolman/sh
 import { getCommunityTask, listCommunityTasks } from './community-api.client'
 import { getUiMockTask, withUiMockItem } from './community-ui-mock'
 
-export interface UseCommunityTasksOptions {
+interface UseCommunityTasksOptions {
   query?: CommunityTaskListInput
   autoLoad?: boolean
 }

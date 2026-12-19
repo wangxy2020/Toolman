@@ -1,4 +1,3 @@
-export type { ToolDisplayMeta } from './tool-display-meta-types'
 import type { ToolDisplayMeta } from './tool-display-meta-types'
 import { COMMAND_STYLE_TOOLS, TOOL_META } from './tool-display-meta-registry'
 

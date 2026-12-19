@@ -10,7 +10,7 @@ export function toFileUrl(filePath: string): string {
   return `file:///${filePath.replace(/\\/g, '/')}`
 }
 
-export function filePathFromFileUrl(url: string): string | null {
+function filePathFromFileUrl(url: string): string | null {
   if (!url.startsWith('file://')) return null
   try {
     const parsed = new URL(url)

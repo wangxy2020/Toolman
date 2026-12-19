@@ -13,7 +13,7 @@ export interface NotesEditorSettings {
   showOutline: boolean
 }
 
-export const DEFAULT_NOTES_EDITOR_SETTINGS: NotesEditorSettings = {
+const DEFAULT_NOTES_EDITOR_SETTINGS: NotesEditorSettings = {
   defaultView: 'edit',
   defaultEditView: 'edit',
   narrowColumn: false,

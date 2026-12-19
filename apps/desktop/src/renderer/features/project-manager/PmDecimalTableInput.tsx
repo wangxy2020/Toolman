@@ -36,7 +36,7 @@ export function parsePmDecimalInput(raw: string): number | null {
   return Number.isFinite(value) ? value : null
 }
 
-export type PmDecimalFormatOptions = {
+type PmDecimalFormatOptions = {
   /** Cost quantity / unit-price cells hide a stored 0. */
   blankZero?: boolean
 }

@@ -58,12 +58,14 @@ export function wasSketchUpOrganizeEffective(step: TaskStepRecord): boolean {
   if (!text.trim()) return false
   if (looksLikeMcpSoftToolFailure(text)) return false
   try {
-    const parsed = JSON.parse(text) as {
+    // Stored results may be compacted: a pointer line follows the JSON and long fields are dropped.
+    const parsed = JSON.parse(text.split('\n…')[0]!) as {
       status?: string
       executed_batches?: number
+      organization?: { leaf_count?: number }
     }
     if (parsed.status === 'success' || parsed.status === 'partial') {
-      return (parsed.executed_batches ?? 0) > 0
+      return (parsed.executed_batches ?? 0) > 0 || (parsed.organization?.leaf_count ?? 0) > 0
     }
     return false
   } catch {

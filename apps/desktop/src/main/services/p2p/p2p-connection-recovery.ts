@@ -25,7 +25,7 @@ const PEER_RECONNECT_GIVE_UP_COOLDOWN_MS = 5 * 60_000
 
 const reconnectGiveUpCooldowns = new Map<string, ReturnType<typeof setTimeout>>()
 
-export function cancelPendingPeerRecovery(peerDeviceId: string): void {
+function cancelPendingPeerRecovery(peerDeviceId: string): void {
   const timer = reconnectTimers.get(peerDeviceId)
   if (timer) {
     clearTimeout(timer)
@@ -60,7 +60,7 @@ export async function resetStalePeerConnection(peerDeviceId: string): Promise<vo
   await disconnectP2pPeer(peerDeviceId)
 }
 
-export function schedulePeerReconnect(
+function schedulePeerReconnect(
   peerDeviceId: string,
   workspaceId: string,
   connectP2pPeer: (peerDeviceId: string, workspaceId?: string) => Promise<P2pConnectionState>,
@@ -107,7 +107,7 @@ export function schedulePeerReconnect(
   reconnectTimers.set(peerDeviceId, timer)
 }
 
-export async function tryIceRestartBeforeReconnect(
+async function tryIceRestartBeforeReconnect(
   peerDeviceId: string,
   workspaceId: string,
   connectP2pPeer: (peerDeviceId: string, workspaceId?: string) => Promise<P2pConnectionState>,

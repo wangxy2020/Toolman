@@ -12,7 +12,7 @@ import {
   trialLlmPrefersStream,
 } from './trialLlm'
 
-export type StreamHandlers = {
+type StreamHandlers = {
   onDelta: (text: string) => void
   onDone: () => void
   onError: (message: string) => void

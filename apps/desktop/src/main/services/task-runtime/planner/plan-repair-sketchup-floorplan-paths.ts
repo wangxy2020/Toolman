@@ -37,6 +37,7 @@ const SKIP_FLOORPLAN_DIRS = new Set([
   '.cursor',
   'vendor',
   'skills',
+  'su_phases',
 ])
 
 const CAD_EXTS = new Set(['.dwg', '.dxf'])
@@ -75,6 +76,7 @@ function walkFloorplanFiles(
         continue
       }
       const ext = extname(name).toLowerCase()
+      if (isGeneratedFloorplanArtifact(name)) continue
       if (cadOnly ? CAD_EXTS.has(ext) : FLOORPLAN_EXTS.has(ext)) {
         found.push(full)
       }
@@ -96,7 +98,7 @@ function rankFloorplanPath(path: string): number {
 }
 
 /** Drawing name written in the user message, including names that contain spaces. */
-export function requestedFloorplanHintFromText(text: string | undefined): string {
+function requestedFloorplanHintFromText(text: string | undefined): string {
   const raw = text ?? ''
   const extMatch = raw.match(/\.(?:dwg|dxf|pdf|png|jpe?g|webp|tiff?|bmp)\b/i)
   if (!extMatch || extMatch.index == null) return ''
@@ -108,6 +110,12 @@ export function requestedFloorplanHintFromText(text: string | undefined): string
 
 function messageAsksForRaster(text: string): boolean {
   return /图片|扫描|手绘|草图|\.png|\.jpe?g|\.webp/i.test(text)
+}
+
+/** Captures and previews written by modeling are not the drawing. */
+function isGeneratedFloorplanArtifact(path: string): boolean {
+  const base = path.split(/[/\\]/).pop() ?? path
+  return /^(?:final_floorplan_|model_capture)|snapshot|wall_overlay|surface_preview/i.test(base)
 }
 
 function projectDrawings(workspaceRoot: string): string[] {
@@ -176,7 +184,7 @@ function findProjectRasterRelativePath(workspaceRoot: string): string | null {
   return relativeDrawing(workspaceRoot, rasters[0]!)
 }
 
-export function findFirstFloorplanRelativePath(workspaceRoot: string): string | null {
+function findFirstFloorplanRelativePath(workspaceRoot: string): string | null {
   const root = workspaceRoot.trim()
   if (!root || !existsSync(root)) return null
   // Pass 1: CAD only (avoid skill PNGs exhausting the walk budget).
@@ -211,6 +219,27 @@ function findImportSessionSourceRelativePath(workspaceRoot: string): string | nu
 }
 
 /** Search assistant WD, resolved WD, and parent of `.toolman/tasks/…` for drawings. */
+/**
+ * A DWG task must not parse a preview image just because the model named one.
+ * An image named in the user message is still the requested drawing.
+ */
+export function resolveFloorplanParseSource(
+  task: TaskPlanContext | undefined,
+  requested: string,
+): string {
+  const asked = requested.trim()
+  const text = `${task?.goal ?? ''} ${task?.title ?? ''}`
+  const userNamedThis =
+    Boolean(asked) && text.toLowerCase().includes(asked.split(/[/\\]/).pop()!.toLowerCase())
+  const userAskedRaster = messageAsksForRaster(text)
+  const requestedRaster = /\.(?:png|jpe?g|webp|bmp|tiff?|pdf)$/i.test(asked)
+  if (asked && (userNamedThis || userAskedRaster) && !isGeneratedFloorplanArtifact(asked)) return asked
+  if (asked && !requestedRaster && !isGeneratedFloorplanArtifact(asked)) return asked
+  const discovered = findFloorplanRelativePathForTask(task)
+  if (discovered && /\.(?:dwg|dxf)$/i.test(discovered)) return discovered
+  return asked || discovered || ''
+}
+
 export function findFloorplanRelativePathForTask(task?: TaskPlanContext): string | null {
   if (!task) return null
   const roots: string[] = []

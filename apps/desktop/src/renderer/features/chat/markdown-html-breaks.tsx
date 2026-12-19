@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react'
 
-export const MARKDOWN_HTML_BR_RE = /<br\s*\/?>/gi
+const MARKDOWN_HTML_BR_RE = /<br\s*\/?>/gi
 
 /** Outside GFM tables, convert model-emitted <br> to markdown hard breaks. */
 export function normalizeMarkdownHtmlLineBreaksOutsideTables(text: string): string {

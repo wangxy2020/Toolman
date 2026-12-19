@@ -1,6 +1,6 @@
 import type { CommunityCommentTargetType } from '@toolman/shared'
 
-export const COMMUNITY_BOARD_MAIN_ID = 'main'
+const COMMUNITY_BOARD_MAIN_ID = 'main'
 
 export interface CommunityCommentTarget {
   targetType: CommunityCommentTargetType

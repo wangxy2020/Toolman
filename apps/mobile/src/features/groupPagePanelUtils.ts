@@ -11,7 +11,7 @@ function visibleGroupMembers(members: GroupMember[]): GroupMember[] {
   return members.filter((member) => member.status === 'active' || member.status === 'invited')
 }
 
-export type GroupedGroupMember = {
+type GroupedGroupMember = {
   key: string
   identityId?: string
   displayName: string
@@ -59,7 +59,7 @@ export function resolveSelfMemberRole(
   return members.find((member) => isSelfGroupMember(member, self))?.role
 }
 
-export function canManageTargetMember(
+function canManageTargetMember(
   actorRole: GroupMemberRole | undefined,
   target: Pick<GroupMember, 'id' | 'identityId' | 'deviceId' | 'role'>,
   self: { identityId?: string | null; deviceId?: string | null },
@@ -104,7 +104,7 @@ export function memberAvatarInitial(displayName: string): string {
   return (displayName.trim().slice(0, 1) || '?').toUpperCase()
 }
 
-export function memberOnlineLabel(online: boolean): string {
+function memberOnlineLabel(online: boolean): string {
   return online ? '在线' : '离线'
 }
 

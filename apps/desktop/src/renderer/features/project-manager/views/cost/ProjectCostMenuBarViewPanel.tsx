@@ -10,7 +10,7 @@ import {
   type CostViewMenuVariant,
 } from './project-cost-menu-bar-types'
 
-export interface ProjectCostMenuBarViewPanelProps {
+interface ProjectCostMenuBarViewPanelProps {
   pos: { top: number; left: number } | null
   viewMenuVariant?: CostViewMenuVariant
   viewFilter: CostViewFilter

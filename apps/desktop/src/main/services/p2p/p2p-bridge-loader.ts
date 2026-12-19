@@ -4,7 +4,7 @@ import type { P2pNativeModule } from './p2p-bridge-types'
 
 let cachedNative: P2pNativeModule | null = null
 
-export function resolveNativeModulePath(): string {
+function resolveNativeModulePath(): string {
   return resolveNativeAddonPath('toolman-p2p', __dirname, 'pnpm build:p2p')
 }
 

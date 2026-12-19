@@ -130,6 +130,22 @@ module SuBridge
           cursor = opening_end
         end
 
+        segment_base = options["wall_segment_id"] || options["wall_id"]
+        first = normalized_openings.first
+        last = normalized_openings.last
+        if first && first[:offset] <= MIN_PIECE_LENGTH
+          wedge = create_cut_end_wedge(
+            p1, direction, "start", first, wall_cuts, length, thickness, alignment, options, "#{segment_base}_solid_start_wedge"
+          )
+          wall_groups << wedge if wedge
+        end
+        if last && cursor >= length - MIN_PIECE_LENGTH
+          wedge = create_cut_end_wedge(
+            p1, direction, "end", last, wall_cuts, length, thickness, alignment, options, "#{segment_base}_solid_end_wedge"
+          )
+          wall_groups << wedge if wedge
+        end
+
         after_group = create_wall_piece(
           p1,
           direction,
@@ -472,11 +488,8 @@ module SuBridge
         start = point_at(origin, direction, start_distance, base_z)
         end_point = point_at(origin, direction, end_distance, base_z)
         piece_name = piece_display_name(segment_id, options, opening: opening)
-        layer = if opening && %w[door window].include?(opening[:type].to_s)
-                  opening[:type].to_s == "window" ? (opening[:layer] || "Windows") : (opening[:layer] || "Doors")
-                else
-                  options["layer"] || "Walls"
-                end
+        # Sill and header are wall masonry; the opening's layer belongs to the leaf/pane only.
+        layer = options["layer"] || "Walls"
         # Fresh options — do not inherit parent wall name into leaf labels.
         # Keep Toolman attrs so generation cleanup / idempotent skip cover pieces.
         parent_wall_id = options["toolman_wall_id"] || options["wall_segment_id"] || options["wall_id"]
@@ -503,6 +516,54 @@ module SuBridge
             "toolman_geometry_hash" => options["toolman_geometry_hash"] || options["geometry_hash"],
             "end_cuts" => piece_end_cuts(wall_cuts, start_distance, end_distance, wall_length),
           }.compact
+        )
+      end
+
+      # An opening that runs to an oblique (cut) wall end leaves a wedge between
+      # its square side and the cut face. Sill and header take the cut, so the
+      # wedge is filled only over the opening's own height.
+      def self.create_cut_end_wedge(origin, direction, key, opening, wall_cuts, wall_length, thickness, alignment, options, segment_id)
+        return nil unless wall_cuts.is_a?(Hash)
+
+        corners = wall_cuts[key] || wall_cuts[key.to_sym]
+        return nil unless corners.is_a?(Array) && corners.length == 2
+
+        alongs = corners.map do |corner|
+          next nil unless corner.is_a?(Array) && corner.length >= 2
+
+          (Float(corner[0]) - origin.x) * direction.x + (Float(corner[1]) - origin.y) * direction.y
+        rescue ArgumentError, TypeError
+          nil
+        end
+        return nil if alongs.any?(&:nil?)
+
+        # A corner level with the opening side would collapse a face, so the
+        # wedge then starts just inside the opening.
+        stub = MIN_PIECE_LENGTH * 2
+        if key == "end"
+          return nil unless alongs.max > wall_length + MIN_PIECE_LENGTH
+
+          start_distance = [wall_length, alongs.min - stub].min
+          end_distance = start_distance + stub
+        else
+          return nil unless alongs.min < -MIN_PIECE_LENGTH
+
+          end_distance = [0.0, alongs.max + stub].max
+          start_distance = end_distance - stub
+        end
+        create_wall_piece(
+          origin,
+          direction,
+          start_distance,
+          end_distance,
+          opening[:sill_height],
+          opening[:height],
+          thickness,
+          alignment,
+          options,
+          segment_id,
+          wall_cuts: { key => corners },
+          wall_length: wall_length
         )
       end
 
@@ -675,6 +736,8 @@ module SuBridge
         if raw.end_with?("_solid_after")
           return "#{wall_base}_右段"
         end
+        return "#{wall_base}_左端头" if raw.end_with?("_solid_start_wedge")
+        return "#{wall_base}_右端头" if raw.end_with?("_solid_end_wedge")
         # Every solid before an opening used to share「左段」. A wall with two or
         # more openings then produced several groups with the same Outliner name.
         if raw =~ /_solid_(\d+)_before\z/

@@ -1,9 +1,6 @@
 import { memo, useCallback } from 'react'
 import { useI18n } from '../../i18n/useI18n'
-import {
-  DOCUMENT_PAGE_FIT_TABLE_CAPS,
-  type DocumentPageFitRecord,
-} from './document-page-fit'
+import type { DocumentPageFitRecord } from './document-page-fit'
 import {
   resolveDocumentPageCardMode,
   resolveDocumentPageCardView,
@@ -35,11 +32,9 @@ const DocumentPageCard = memo(function DocumentPageCard({
   parseArmed,
   translationArmed = false,
   heavyContent,
-  fitToPage = false,
   clipToPage = false,
   savedFit = null,
   onFitPersist,
-  deferFit = false,
   onRetryTranslate,
   documentId = null,
 }: {
@@ -50,19 +45,15 @@ const DocumentPageCard = memo(function DocumentPageCard({
   translationArmed?: boolean
   /** Rich markdown/HTML for the final parse/translate layout. */
   heavyContent: boolean
-  /** Lock text into the PDF page box — 字号 + scale fit; never in-page scrollbars. */
-  fitToPage?: boolean
-  /** Clip to the PDF page box without live font-fit (stable while flipping). */
+  /** Keep text inside the PDF page box — width-tied 字号 + per-page scale; never scrollbars. */
   clipToPage?: boolean
   savedFit?: DocumentPageFitRecord | null
   onFitPersist?: (pageNumber: number, fit: DocumentPageFitRecord) => void
-  /** Neighbor / mid-fling rows wait so the focused page paints first. */
-  deferFit?: boolean
   onRetryTranslate?: (pageNumber: number) => void
-  /** Document id for shared 字号 across pages. */
+  /** Document id for the per-page fit cache. */
   documentId?: string | null
 }) {
-  const pageClip = fitToPage || clipToPage
+  const pageClip = clipToPage
   const { t } = useI18n()
   const mode = resolveDocumentPageCardMode(parseArmed, translationArmed)
   const { displayText, showRich, fitTable, isTranslated, isTranslating } =
@@ -72,18 +63,12 @@ const DocumentPageCard = memo(function DocumentPageCard({
     [onFitPersist, page.pageNumber],
   )
   const { boxRef: fitBoxRef, fitStyle } = useFitDocumentPageContent(
-    // Fit only after scroll settles on the focused page — never mid-fling.
-    fitToPage && heavyContent && !deferFit && Boolean(displayText),
-    // Kind/mode only — never page text length. 字号 locks to the window bucket;
-    // flips must not remasure.
-    `${fitTable ? 'table' : 'prose'}:${isTranslated ? 'zh' : 'src'}`,
+    pageClip && Boolean(displayText),
+    `${fitTable ? 'table' : 'prose'}:${isTranslated ? 'zh' : 'src'}:${showRich ? 'rich' : 'plain'}:${displayText.length}`,
     savedFit,
     persistFit,
-    fitTable ? DOCUMENT_PAGE_FIT_TABLE_CAPS : undefined,
-    deferFit,
     documentId,
     page.pageNumber,
-    fitTable ? 'table' : 'prose',
   )
   const statusLabel =
     page.status === 'parsing'

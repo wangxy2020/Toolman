@@ -3,12 +3,12 @@ import type { FC, ReactNode } from 'react'
 import type { TranslateFn } from '../../../../i18n/I18nProvider'
 import { formatDateTime } from './pm-project-info-dialog-utils'
 
-export interface SaveHistoryColumn<T> {
+interface SaveHistoryColumn<T> {
   header: string
   render: (entry: T) => ReactNode
 }
 
-export interface SaveHistoryTableProps<T extends { version: number; savedAt: number }> {
+interface SaveHistoryTableProps<T extends { version: number; savedAt: number }> {
   t: TranslateFn
   dateInputLang: string
   rows: T[]

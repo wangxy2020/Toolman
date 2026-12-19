@@ -2,7 +2,7 @@ import type { AgentTask } from '@toolman/shared'
 import { getStoredWorkflow, listStoredWorkflows } from '../community/workflow-store.service'
 import { updateAgentTaskRecord } from './store'
 
-export type WorkflowTaskCriteria = {
+type WorkflowTaskCriteria = {
   completionCriteria?: string
   deliverables?: string
   constraints?: string
@@ -25,7 +25,7 @@ export function findWorkflowCriteriaForSession(sessionId: string | undefined): W
   }
 }
 
-export function findWorkflowCriteriaById(workflowId: string | undefined): WorkflowTaskCriteria | null {
+function findWorkflowCriteriaById(workflowId: string | undefined): WorkflowTaskCriteria | null {
   if (!workflowId) return null
   const match = getStoredWorkflow(workflowId)
   if (!match) return null
@@ -39,7 +39,7 @@ export function findWorkflowCriteriaById(workflowId: string | undefined): Workfl
   }
 }
 
-export function readTaskCriteria(task: AgentTask): WorkflowTaskCriteria {
+function readTaskCriteria(task: AgentTask): WorkflowTaskCriteria {
   const meta = task.metadata ?? {}
   return {
     completionCriteria:

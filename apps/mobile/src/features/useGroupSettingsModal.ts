@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { GroupWorkspace } from '../storage/groupChat'
 
-export type GroupSettingsTab = 'general' | 'storage' | 'danger'
+type GroupSettingsTab = 'general' | 'storage' | 'danger'
 
 export const GROUP_SETTINGS_TABS: Array<{ id: GroupSettingsTab; label: string }> = [
   { id: 'general', label: '基本信息' },

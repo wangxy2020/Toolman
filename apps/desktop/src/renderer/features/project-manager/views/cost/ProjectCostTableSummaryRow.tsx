@@ -13,7 +13,7 @@ import type { ProjectCostTablePanelState } from './useProjectCostTablePanel'
 
 type CostDisplayEntry = ProjectCostTablePanelState['displayEntries'][number]
 
-export interface ProjectCostTableSummaryRowProps {
+interface ProjectCostTableSummaryRowProps {
   entry: Extract<CostDisplayEntry, { kind: 'summary' | 'section' }>
   entryIndex: number
   state: ProjectCostTablePanelState
