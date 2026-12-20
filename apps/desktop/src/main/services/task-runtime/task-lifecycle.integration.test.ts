@@ -10,6 +10,7 @@ import {
 
 const DEFAULT_WORKSPACE_ID = '00000000-0000-0000-0000-000000000002'
 const DEFAULT_ASSISTANT_ID = '00000000-0000-0000-0000-000000000003'
+const SKETCHUP_ASSISTANT_ID = '00000000-0000-0000-0000-000000000005'
 
 const harness = vi.hoisted(() => ({
   tempUserData: '',
@@ -80,7 +81,10 @@ vi.mock('../assistant.service', () => ({
     id: assistantId,
     workspaceId: DEFAULT_WORKSPACE_ID,
     modelId: '00000000-0000-0000-0000-000000000004:gemma4:latest',
-    parametersJson: JSON.stringify({ workingDirectory: harness.tempUserData }),
+    parametersJson: JSON.stringify({
+      workingDirectory: harness.tempUserData,
+      ...(assistantId === SKETCHUP_ASSISTANT_ID ? { mcpServerIds: ['sketchup-mcp-server'] } : {}),
+    }),
   })),
 }))
 
@@ -247,7 +251,7 @@ describe('task lifecycle integration', () => {
     const { runTaskOrchestrator } = await import('./orchestrator/orchestrator.service')
     const task = createAgentTaskRecord({
       workspaceId: DEFAULT_WORKSPACE_ID,
-      assistantId: DEFAULT_ASSISTANT_ID,
+      assistantId: SKETCHUP_ASSISTANT_ID,
       title: '解析图纸',
       goal: '解析这张平面图并写识别报告',
       plannerModelId: '00000000-0000-0000-0000-000000000004:gemma4:latest',
