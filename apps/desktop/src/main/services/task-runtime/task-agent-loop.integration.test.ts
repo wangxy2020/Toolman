@@ -87,7 +87,10 @@ vi.mock('../assistant.service', () => ({
     id: assistantId,
     workspaceId: DEFAULT_WORKSPACE_ID,
     modelId: '00000000-0000-0000-0000-000000000004:gemma4:latest',
-    parametersJson: JSON.stringify({ workingDirectory: harness.workDir }),
+    parametersJson: JSON.stringify({
+      workingDirectory: harness.workDir,
+      mcpServerIds: ['sketchup-mcp-server'],
+    }),
   })),
 }))
 
@@ -280,7 +283,7 @@ describe('SketchUp agent loop integration', () => {
         name: 'toolman_correct_interpretation',
         arguments: '{"corrections":[{"op":"accept_issue","match":{"code":"furniture"},"note":"图上没有家具"}]}',
       },
-      { name: 'toolman_finish_task', arguments: '{"summary":"识别完成，等待确认"}' },
+      { name: 'toolman_finish_task', arguments: '{"summary":"识别完成，等待确认","awaiting_confirmation":true}' },
     ]
 
     const parseTask = createAgentTaskRecord({
