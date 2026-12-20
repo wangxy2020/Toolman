@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import {
   isAssistantLibAssistantName,
+  isAutomationAssistantName,
   isLegacyPerCourseTeachingAssistant,
+  PROJECT_MANAGEMENT_ASSISTANT_NAME,
   resolveCanonicalAssistantLibAssistant,
   type Assistant,
 } from '@toolman/shared'
 import { messageFontSizePx } from './message-settings'
 import {
+  isGroupProxyAssistant,
   isGroupProxyReadOnlySession,
   isGroupProxySession,
   isGroupSharedMirrorAssistant,
@@ -50,12 +53,28 @@ export function useChatPageAssistant(
 
   const sidebarAssistants = useMemo(() => {
     const classroomId = canonicalClassroom?.id
-    return chat.assistants.filter((assistant) => {
+    const filtered = chat.assistants.filter((assistant) => {
       if (isGroupSharedMirrorAssistant(assistant)) return false
       if (isLegacyPerCourseTeachingAssistant(assistant)) return false
       if (!isAssistantLibAssistantName(assistant.name)) return true
       return Boolean(classroomId && assistant.id === classroomId)
     })
+    const isModuleAssistant = (assistant: Assistant): boolean => {
+      const name = assistant.name.trim()
+      return (
+        name === PROJECT_MANAGEMENT_ASSISTANT_NAME ||
+        isAssistantLibAssistantName(name) ||
+        isAutomationAssistantName(name) ||
+        isGroupProxyAssistant(assistant)
+      )
+    }
+    const primary: Assistant[] = []
+    const moduleScoped: Assistant[] = []
+    for (const assistant of filtered) {
+      if (isModuleAssistant(assistant)) moduleScoped.push(assistant)
+      else primary.push(assistant)
+    }
+    return [...primary, ...moduleScoped]
   }, [canonicalClassroom?.id, chat.assistants])
 
   const groupProxyMode = useMemo(

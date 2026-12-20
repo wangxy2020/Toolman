@@ -5,9 +5,9 @@ export const TOOLMAN_BUILD_PROVENANCE = {
   "copyrightNotice": "Copyright (C) 2024–2026 Toolman Contributors",
   "license": "AGPL-3.0-or-later",
   "repository": "https://github.com/wangxy2020/Toolman",
-  "gitCommit": "6ef62c15419abdc8c4c9ced34754defd26c1bf06",
+  "gitCommit": "a890e3881ea79cecee833b434b25f186ac9ded87",
   "gitDirty": true,
-  "builtAt": "2026-12-20T06:03:08.556Z",
-  "buildId": "a38589271585480b",
-  "buildFingerprint": "a38589271585480bb950770b98d356fd753d5db6e90fcfab891c591f62dc235e"
+  "builtAt": "2026-12-20T16:51:36.914Z",
+  "buildId": "0946750efa69bf57",
+  "buildFingerprint": "0946750efa69bf5724f0150342e23cf89ea45c7015ac07b8892d2654e7d6562d"
 } as const

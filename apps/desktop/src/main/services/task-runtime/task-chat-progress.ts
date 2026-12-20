@@ -57,6 +57,8 @@ export function createTaskChatProgressPublisher(options: {
   assistantMessageId: string
   modelId: string
   taskId?: string
+  /** Task's cumulative token total before this turn started, so the bubble shows only this turn's delta. */
+  baselineTokens?: number
   /** Prefer macro/slot path label over generic「正在规划」. */
   initialThinkingLine?: string
 }) {
@@ -99,9 +101,10 @@ export function createTaskChatProgressPublisher(options: {
   const cumulativeTokenUsage = () => {
     if (!options.taskId) return null
     const total = getAgentTask(options.taskId)?.budget.used.total ?? 0
-    if (!Number.isFinite(total) || total <= 0) return null
+    const delta = total - (options.baselineTokens ?? 0)
+    if (!Number.isFinite(delta) || delta <= 0) return null
     // Agent-loop only accumulates a running total; prompt/completion split is unavailable.
-    return { prompt: 0, completion: 0, total: Math.round(total) }
+    return { prompt: 0, completion: 0, total: Math.round(delta) }
   }
 
   const publishNow = () => {

@@ -741,25 +741,14 @@ export function agentTools(tools: ToolDefinition[]): ToolDefinition[] {
 
 export const LOAD_TOOLS_NAME = 'toolman_load_tools'
 
-/** Reading and editing what is already in the scene: any request may need these. */
+/** Core scene inspection & common edit tools sent every round; all other tools load on demand via toolman_load_tools (and stay directly callable). */
 const SCENE_TOOLS = new Set([
   'get_scene_info',
-  'get_selection_info',
-  'get_bridge_info',
-  'launch_sketchup_bridge',
   'query_entities',
-  'resolve_entities',
   'create_group',
   'move_into_group',
-  'explode_group',
   'delete_entity',
-  'rename_entity',
-  'set_layer',
   'apply_material',
-  'move_entity',
-  'rotate_entity',
-  'scale_entity',
-  'copy_entity',
   'create_box',
   'search_components',
   'place_component',
@@ -773,31 +762,12 @@ const ALWAYS_SENT_LOCAL_TOOLS = new Set<string>([
   'fs_list',
 ])
 
-/** Tools the floorplan stages name in skills and gaps; sent while the task has floorplan work open. */
+/** High-level floorplan pipeline/verification tools sent while floorplan work is open; primitives load on demand. */
 const FLOORPLAN_SKETCHUP_TOOLS = new Set([
   'execute_project_model',
   'verify_scene_against_design_model',
   'organize_project_entities',
   'capture_design',
-  'create_wall',
-  'create_door',
-  'create_window',
-  'create_box',
-  'create_stairs',
-  'create_rectangular_room',
-  'build_and_execute_rectangular_space',
-  'create_line',
-  'create_face',
-  'push_pull',
-  'boolean_operation',
-  'search_components',
-  'place_component',
-  'place_lighting',
-  'execute_bridge_operation_batch',
-  'apply_design_model_correction',
-  'get_import_summary',
-  'set_camera_view',
-  'cleanup_model',
 ])
 
 /**

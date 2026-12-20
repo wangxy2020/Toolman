@@ -63,8 +63,10 @@ describe('skill prompt', () => {
     expect(parse).not.toContain('桌面技能正文')
   })
 
-  it('inlines the sketchup skill while floorplan work is open', () => {
-    expect(buildSkillPrompt(task('按解析结果建模'), ['还没有落模'])).toContain('桌面技能正文')
+  it('keeps the prompt to the skill index even while floorplan work is open', () => {
+    const prompt = buildSkillPrompt(task('按解析结果建模'), ['还没有落模'])
+    expect(prompt).toContain('- sketchup：桌面技能说明')
+    expect(prompt).not.toContain('桌面技能正文')
   })
 
   it('reads any listed skill in full', () => {

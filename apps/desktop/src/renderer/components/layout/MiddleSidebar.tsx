@@ -52,7 +52,11 @@ function normalizeTitle(next: string, fallback: string): string {
 }
 
 function canRenameAssistant(assistant: Assistant): boolean {
-  return !isGroupProxyAssistant(assistant) && !isAutomationAssistantName(assistant.name)
+  return (
+    !isGroupProxyAssistant(assistant) &&
+    !isAutomationAssistantName(assistant.name) &&
+    assistant.name.trim() !== PROJECT_MANAGEMENT_ASSISTANT_NAME
+  )
 }
 
 function canDeleteAssistant(assistant: Assistant): boolean {
@@ -340,7 +344,8 @@ export function MiddleSidebar({
                   <div className="tm-assistant-actions">
                     {!isGroupProxyAssistant(assistant) &&
                     !isAutomationAssistantName(assistant.name) &&
-                    !isAssistantLibAssistantName(assistant.name) ? (
+                    !isAssistantLibAssistantName(assistant.name) &&
+                    assistant.name.trim() !== PROJECT_MANAGEMENT_ASSISTANT_NAME ? (
                       <button
                         type="button"
                         className="tm-assistant-action-btn"

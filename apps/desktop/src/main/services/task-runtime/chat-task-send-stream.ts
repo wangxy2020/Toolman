@@ -17,11 +17,15 @@ import {
 import { prepareTaskForChatSend } from './chat-task-send-prepare'
 import { prepareTaskToolRuntime } from './task-runtime-tool-context'
 
-function taskTokenUsage(taskId?: string): { prompt: number; completion: number; total: number } | null {
+function taskTokenUsage(
+  taskId?: string,
+  baselineTokens = 0,
+): { prompt: number; completion: number; total: number } | null {
   if (!taskId) return null
   const total = getAgentTask(taskId)?.budget.used.total ?? 0
-  if (!Number.isFinite(total) || total <= 0) return null
-  return { prompt: 0, completion: 0, total: Math.round(total) }
+  const delta = total - baselineTokens
+  if (!Number.isFinite(delta) || delta <= 0) return null
+  return { prompt: 0, completion: 0, total: Math.round(delta) }
 }
 
 function finalizeAssistantMessage(options: {
@@ -177,6 +181,7 @@ async function runTaskOrchestrationWithChat(options: {
   options.abortControllers.set(options.assistantMessageId, controller)
   const startedAt = Date.now()
   let thinkingText = ''
+  let baselineTokens = 0
 
   try {
     if (typeof options.userText === 'string') {
@@ -209,6 +214,7 @@ async function runTaskOrchestrationWithChat(options: {
       `${options.logLabel} started: taskId=${prepared.id} sessionId=${options.sessionId}`,
     )
 
+    baselineTokens = prepared.budget.used.total ?? 0
     const macroSummary =
       typeof prepared.metadata?.branchMacroSummary === 'string'
         ? prepared.metadata.branchMacroSummary.trim()
@@ -218,6 +224,7 @@ async function runTaskOrchestrationWithChat(options: {
       assistantMessageId: options.assistantMessageId,
       modelId: options.modelId,
       taskId: prepared.id,
+      baselineTokens,
       initialThinkingLine: macroSummary
         ? `· ${macroSummary}（跳过规划模型）`
         : undefined,
@@ -256,7 +263,7 @@ async function runTaskOrchestrationWithChat(options: {
         ]
       }
     }
-    const tokenUsage = progress.getTokenUsage() ?? taskTokenUsage(task.id)
+    const tokenUsage = progress.getTokenUsage() ?? taskTokenUsage(task.id, baselineTokens)
     if (task.status === 'failed') {
       const reason = readTaskFailureReason(task) ?? '任务失败'
       finalizeAssistantMessage({
@@ -291,7 +298,7 @@ async function runTaskOrchestrationWithChat(options: {
           assistantMessageId: options.assistantMessageId,
           modelId: options.modelId,
           contentBlocks: buildTaskAssistantContentBlocks(task, thinkingText),
-          tokenUsage: taskTokenUsage(task.id),
+          tokenUsage: taskTokenUsage(task.id, baselineTokens),
         })
         return
       }
