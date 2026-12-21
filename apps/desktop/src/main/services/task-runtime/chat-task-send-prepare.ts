@@ -96,6 +96,7 @@ function startAgentTurn(task: AgentTask, userText: string): AgentTask {
       userTurns: turns,
       turnHistoryStart: history.length,
       turnStartedAt: Date.now(),
+      turnTokenBaseline: task.budget.used.total,
     },
   })
   if (!freshTask) clearTaskEventLog(next)

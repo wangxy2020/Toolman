@@ -46,7 +46,7 @@ pnpm --filter @toolman/desktop dev
 | `pnpm dev` | Turbo 并行 watch |
 | `pnpm build` | 构建所有包 |
 | `pnpm typecheck` / `pnpm test` | 类型检查 / 单元测试 |
-| `pnpm rc1:preflight` | RC 发布前自动化门禁 |
+| `pnpm smoke` | 关键路径冒烟测试（发布前门禁） |
 | `pnpm --filter @toolman/desktop dev:p2p:a` / `dev:p2p:b` | 双实例 P2P 联调 |
 | `pnpm db:generate` / `pnpm db:migrate` | Drizzle migration |
 
@@ -57,7 +57,6 @@ pnpm --filter @toolman/desktop dev
 | P2P 架构与联调 | [docs/p2p/](docs/p2p/) |
 | 社区 Hub | [docs/community/](docs/community/) |
 | 账户与认证 | [docs/auth/](docs/auth/) |
-| RC1 内测 | [docs/engineering/RC1_DOGFOOD.md](docs/engineering/RC1_DOGFOOD.md) |
 | OpenDataLoader PDF | [docs/engineering/OPENDATALOADER_PDF.md](docs/engineering/OPENDATALOADER_PDF.md) |
 | 发布与 OTA | [docs/engineering/](docs/engineering/) |
 | 移动端（iOS/Android） | [docs/mobile/](docs/mobile/) |

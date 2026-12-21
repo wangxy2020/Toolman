@@ -39,6 +39,9 @@ const LEAD_NUM_RE = new RegExp(
 )
 const MID_NUM_RE = new RegExp(String.raw`^([\s\S]{1,90}?)\s+(${NUM_SRC})\.?\s+(\S[\s\S]*)$`)
 const TRAIL_NUM_RE = new RegExp(String.raw`^([\s\S]*?\S)\s*(${NUM_SRC})$`)
+const DEFINITION_TITLE_RE = /^([^\-—–]{1,60}?)\s*[-—–]\s*([\u3400-\u9fffA-Z“"][\s\S]*)$/
+/** `-Term 指…` / `—Term means…` definition markers at a sentence boundary. */
+const DEFINITION_MARK_RE = /(^|[。；;）)\]］.]\s*|\s)[-—–]\s*(?=[\u3400-\u9fffA-Z“"])/g
 const PIPE_SEP_RE = /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?$/
 const LIST_MARKER_RE = /[（(]\s*([a-z]{1,4}|\d{1,2})\s*[）)]/gi
 const CJK_RE = /[\u3400-\u9fff]/
@@ -73,8 +76,16 @@ function tokenizePart(part: string, allowTitleSplit: boolean): ClauseToken[] {
   const lead = LEAD_NUM_RE.exec(rest)
   if (lead) {
     section = lead[1]!
-    tokens.push({ kind: 'num', value: section })
     rest = lead[2]!.trim()
+    // `1.1.3 日期、测试、期限和完工 -基础日期是指…` — titled definitions group.
+    const titled = DEFINITION_TITLE_RE.exec(rest)
+    if (titled && isTitleLike(titled[1]!)) {
+      return [
+        { kind: 'text', value: `${section} ${titled[1]!.trim()}` },
+        { kind: 'text', value: `-${titled[2]!.trim()}` },
+      ]
+    }
+    tokens.push({ kind: 'num', value: section })
   }
   if (allowTitleSplit || section) {
     const childOf = (value: string) =>
@@ -147,7 +158,13 @@ function draftFromPipeRow(line: string): ClauseDraft {
   if (!draft.number && !draft.body && textTokens >= 2 && tokens[0]?.kind !== 'num') {
     return { ...draft, foreign: true }
   }
-  if (!draft.number && draft.heading && draft.body && tokens[0]?.kind !== 'num') {
+  if (
+    !draft.number &&
+    draft.heading &&
+    draft.body &&
+    tokens[0]?.kind !== 'num' &&
+    !/^\d/.test(draft.heading)
+  ) {
     return { ...draft, foreign: true }
   }
   return draft
@@ -251,9 +268,32 @@ function continuesLatinWrap(prev: string, line: string): boolean {
   return /[A-Za-z,]$/.test(prev.trim()) && /^[A-Za-z(]/.test(line.trim())
 }
 
+/**
+ * `-投标文档 指…。-工程量清单…` → one definition per line, dash removed. Only
+ * splits when the line opens with a marker or carries several of them, so
+ * hyphenated words (`C-ESMP`) stay intact.
+ */
+export function splitDefinitionItems(line: string): string[] {
+  const text = line.trim()
+  const cuts: number[] = []
+  for (const match of text.matchAll(DEFINITION_MARK_RE)) {
+    cuts.push(match.index! + match[1]!.length)
+  }
+  const opensWithMark = cuts[0] === 0
+  const afterSentence = cuts.some((cut) => /[。；;]\s*$/.test(text.slice(0, cut)))
+  if (cuts.length === 0 || (!opensWithMark && cuts.length < 2 && !afterSentence)) return [text]
+  const out: string[] = []
+  if (!opensWithMark) out.push(text.slice(0, cuts[0]).trim())
+  cuts.forEach((cut, index) => {
+    const piece = text.slice(cut, cuts[index + 1] ?? text.length).trim()
+    out.push(piece.replace(/^[-—–]\s*/, ''))
+  })
+  return out.filter(Boolean)
+}
+
 function appendBodyText(body: string[], text: string, newParagraph = false) {
   let fresh = newParagraph
-  for (const raw of text.split('\n')) {
+  for (const raw of text.split('\n').flatMap(splitDefinitionItems)) {
     for (const line of splitJammedListMarkers(raw)) {
       if (!line) continue
       const prev = body[body.length - 1]
@@ -342,7 +382,7 @@ export function parseClauseDocument(
     for (const piece of splitJammedClauseNumbers(unbulleted)) {
       const tokens = tokenizePart(piece, false)
       // An unnumbered prose line is always body text (list items, wraps, `或`).
-      const draft: ClauseDraft = tokens.some((token) => token.kind === 'num')
+      const draft: ClauseDraft = tokens.some((token) => token.kind === 'num') || LEAD_NUM_RE.test(piece)
         ? draftFromTokens(tokens)
         : { body: piece }
       units.push({ raw: piece, draft, pipe: false })
@@ -365,12 +405,13 @@ export function parseClauseDocument(
     unit.draft = { number: section, body: draft.heading.slice(section.length).trim() }
   })
 
-  const isClauseStart = (draft: ClauseDraft) =>
-    Boolean(draft.number) || Boolean(draft.heading && /^\d/.test(draft.heading) && !draft.body)
+  const numberedHeading = (draft: ClauseDraft) => Boolean(draft.heading && /^\d/.test(draft.heading))
+  const isClauseStart = (draft: ClauseDraft) => Boolean(draft.number) || numberedHeading(draft)
   const pipeUnits = units.filter((unit) => unit.pipe)
   if (pipeUnits.some((unit) => unit.draft.foreign)) return null
   const numbered = units.filter(
-    ({ draft }) => draft.number && charLength(draft.body ?? '') >= 8,
+    ({ draft }) =>
+      (draft.number || numberedHeading(draft)) && charLength(draft.body ?? '') >= 8,
   ).length
   const minNumbered = options?.allowSingleClause ? 1 : 2
   if (numbered < minNumbered) {
@@ -394,13 +435,19 @@ export function parseClauseDocument(
 
   // Pipe rows before the first number continue the previous page's clause.
   const firstStart = units.findIndex(({ draft, pipe }) => pipe || isClauseStart(draft))
-  const intro = units
-    .slice(0, firstStart)
-    .map((unit) => unit.raw)
-    .join('\n')
+  const leading = units.slice(0, firstStart)
   const clauseUnits = units.slice(firstStart)
 
   const rows: TranslationClauseRow[] = []
+  let intro = leading.map((unit) => unit.raw).join('\n')
+  // Inside a clause document, text before the first number continues the
+  // previous page's clause — align it in the body column, not full width.
+  if (options?.allowContinuation && leading.length > 0 && !leading.some((unit) => unit.draft.title)) {
+    const body: string[] = []
+    for (const unit of leading) appendBodyText(body, unit.raw, true)
+    if (body.length > 0) rows.push({ body })
+    intro = ''
+  }
   let pendingHeading: string | undefined
   const flushPending = () => {
     if (pendingHeading) rows.push({ heading: pendingHeading, body: [] })

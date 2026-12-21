@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   reflowTranslationDisplayLines,
-  splitContrastParagraphs,
   splitTranslationDisplayParagraphs,
   withHtmlTextLineBreaks,
   withMarkdownHardLineBreaks,
@@ -272,38 +271,6 @@ describe('withMarkdownHardLineBreaks', () => {
 
   it('leaves a single paragraph break, not stacked blank lines', () => {
     expect(withMarkdownHardLineBreaks('合同形式\n\n\n正文段落')).toBe('合同形式\n\n正文段落')
-  })
-})
-
-describe('splitContrastParagraphs', () => {
-  it('splits wrapped English letter paragraphs instead of keeping the whole page as one block', () => {
-    const source = [
-      'We refer to your Letter Ref. TBEA/TTGRUP/LOT1/2026076',
-      'dated 8 September 2026 regarding your request for',
-      'additional installation items and corresponding',
-      'adjustment of the Contract Price for certain equipment at',
-      'Same and Bukoba Substations.',
-      'The Consultant has reviewed your submission and the',
-      'contractual basis stated therein.',
-      'Your submission identifies the following installation',
-      'activities for which you state that no separate installation',
-      'items are provided under Schedule No. 4:',
-    ].join('\n')
-    const parts = splitContrastParagraphs(source)
-    expect(parts.length).toBeGreaterThanOrEqual(3)
-    expect(parts[0]).toContain('We refer to your Letter')
-    expect(parts[0]).toContain('Bukoba Substations.')
-    expect(parts.some((part) => part.startsWith('The Consultant has reviewed'))).toBe(true)
-    expect(parts.some((part) => part.startsWith('Your submission identifies'))).toBe(true)
-  })
-
-  it('keeps Chinese body sentences from being glued across a period + new paragraph', () => {
-    const parts = splitContrastParagraphs(
-      '我们参考了您于2026年9月8日发出的事由函件。\n顾问已审阅了您的提交材料以及其中所述的合同依据。',
-    )
-    expect(parts.length).toBeGreaterThanOrEqual(2)
-    expect(parts[0]).toContain('事由函件')
-    expect(parts.some((part) => part.startsWith('顾问已审阅'))).toBe(true)
   })
 })
 

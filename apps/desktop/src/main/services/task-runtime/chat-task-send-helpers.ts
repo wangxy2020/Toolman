@@ -204,7 +204,13 @@ export function buildTaskAssistantReply(task: NonNullable<ReturnType<typeof getA
   }
 
   if (task.status === 'paused') {
-    return [digest, '任务已暂停。恢复后可继续执行。'].filter(Boolean).join('\n\n')
+    const roundLimitPause =
+      typeof task.metadata?.roundLimitPause === 'string' ? task.metadata.roundLimitPause.trim() : ''
+    const narration =
+      roundLimitPause && typeof task.metadata?.agentNarration === 'string' ? task.metadata.agentNarration.trim() : ''
+    return [digest, narration, modeling, roundLimitPause ? `⏸ ${roundLimitPause}。` : '任务已暂停。恢复后可继续执行。']
+      .filter(Boolean)
+      .join('\n\n')
   }
 
   if (task.status === 'cancelled') {

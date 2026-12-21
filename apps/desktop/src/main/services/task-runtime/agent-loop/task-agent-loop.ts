@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative } from 'node:path'
 
 import {
@@ -43,10 +44,11 @@ import {
   tryAcquireAgentTaskLock,
   updateAgentTaskRecord,
 } from '../store'
-import { isTerminalTaskStatus } from '../state-machine'
+import { isTerminalTaskStatus, TASK_PAUSED_FROM_STATUS_KEY } from '../state-machine'
 import { registerTaskArtifact } from '../artifact.service'
 import {
   emitTaskFinished,
+  emitTaskPaused,
   emitTaskReflection,
   emitTaskStepStarted,
   emitTaskToolFinished,
@@ -126,6 +128,13 @@ const UNCHANGED_GAP_OUTER_LIMIT = 3
 const MODEL_PIPELINE_ATTEMPT_LIMIT = 2
 const toolCallingCache = new Map<string, true>()
 
+/** The assistant's token cap applies per user turn; a conversation task keeps adding turns. */
+function turnBudgetExhausted(task: AgentTask): boolean {
+  const baseline = Number(task.metadata?.turnTokenBaseline ?? 0)
+  const used = Math.max(0, task.budget.used.total - (Number.isFinite(baseline) ? baseline : 0))
+  return isTaskBudgetExhausted({ ...task.budget, used: { ...task.budget.used, total: used } })
+}
+
 export function maxRoundsFor(task: AgentTask): number {
   const steps = task.budget.maxSteps || 32
   // Local models: short inner loop; unbounded rounds were the main 2M+ token driver.
@@ -145,16 +154,24 @@ function recordModelRound(
   task: AgentTask,
   entry: { model: string; round: number; messages: ChatMessage[]; tools: ToolDefinition[]; text: string; thinking: string; toolCalls: unknown[] },
 ): void {
+  const warn = (error: unknown) =>
+    logStructured('task-runtime', 'warn', `model round not recorded: ${error instanceof Error ? error.message : String(error)}`)
   try {
     const dir = join(getTaskWorkspacePaths(task).taskRoot, 'logs', 'model-rounds')
-    mkdirSync(dir, { recursive: true })
     const { tools, ...rest } = entry
     const name = `${Date.now()}-r${String(entry.round).padStart(2, '0')}.json`
-    writeFileSync(join(dir, name), JSON.stringify({ ...rest, tools }, null, 1))
-    const files = readdirSync(dir).filter((file) => file.endsWith('.json')).sort()
-    for (const old of files.slice(0, Math.max(0, files.length - KEPT_MODEL_ROUNDS))) rmSync(join(dir, old), { force: true })
+    const body = JSON.stringify({ ...rest, tools }, null, 1)
+    // Late-round requests run to megabytes; a sync write here stalls the main process UI.
+    void (async () => {
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, name), body)
+      const files = (await readdir(dir)).filter((file) => file.endsWith('.json')).sort()
+      await Promise.all(
+        files.slice(0, Math.max(0, files.length - KEPT_MODEL_ROUNDS)).map((old) => rm(join(dir, old), { force: true })),
+      )
+    })().catch(warn)
   } catch (error) {
-    logStructured('task-runtime', 'warn', `model round not recorded: ${error instanceof Error ? error.message : String(error)}`)
+    warn(error)
   }
 }
 
@@ -515,7 +532,8 @@ function rebuildMessages(task: AgentTask, workingDirectory: string): ChatMessage
   // Floorplan memory and drawing refs describe open floorplan work; for anything else they are noise.
   const floorplanOpen = evaluateCompletionGate(task).gaps.length > 0
   const memory = task.metadata?.floorplanWorkMemory
-  if (floorplanOpen && memory && typeof memory === 'object') {
+  const memoryShown = Boolean(floorplanOpen && memory && typeof memory === 'object')
+  if (memoryShown) {
     // lastStatus repeats a tool result that is already in the conversation.
     const { lastStatus: _lastStatus, lastTool: _lastTool, ...facts } = memory as Record<string, unknown>
     messages.push({
@@ -542,7 +560,9 @@ function rebuildMessages(task: AgentTask, workingDirectory: string): ChatMessage
   if (recentStart > 0) {
     messages.push({
       role: 'user',
-      content: `此前已执行 ${recentStart} 步。下面保留最近 ${RECENT_TOOL_RESULTS} 次工具结果，完整 JSON 在任务文件里。更早的核对结论在工作记忆里。`,
+      content: `此前已执行 ${recentStart} 步。下面保留最近 ${RECENT_TOOL_RESULTS} 次工具结果，完整 JSON 在任务文件里。${
+        memoryShown ? '更早的核对结论在工作记忆里。' : '需要更早的结果时，重新调用对应工具查看。'
+      }`,
     })
   }
   const turns = readAgentUserTurns(task)
@@ -793,15 +813,19 @@ export function toolsToSend(
     else rest.push(tool)
   }
   if (rest.length === 0) return sent
+  const { groups, ungrouped } = catalogGroups(rest)
+  const groupText = [...groups].map(([label, members]) => `${label}（${members.length} 个）`).join('、')
   sent.push({
     type: 'function',
     function: {
       name: LOAD_TOOLS_NAME,
-      description: `加载更多工具的完整参数说明，加载后下一轮即可调用（也可以直接调用）。可加载：${rest.map((tool) => shortToolName(tool.function.name)).join('、')}`,
+      description:
+        `加载更多工具的完整参数说明，加载后下一轮即可调用（也可以直接调用）。可加载：${ungrouped.map((tool) => shortToolName(tool.function.name)).join('、')}` +
+        (groupText ? `。另有按类别的工具，names 填类别名可列出其中的工具：${groupText}` : ''),
       parameters: {
         type: 'object',
         properties: {
-          names: { type: 'array', items: { type: 'string' }, description: '要加载的工具名' },
+          names: { type: 'array', items: { type: 'string' }, description: '要加载的工具名或类别名' },
         },
         required: ['names'],
       },
@@ -810,18 +834,58 @@ export function toolsToSend(
   return sent
 }
 
-/** Resolve loader names (short or full) to allowed tool names. */
-export function resolveLoadToolNames(names: unknown, allowed: ToolDefinition[]): { loaded: string[]; unknown: string[] } {
+/** Narrow tool families shown in the loader as one category each, listed on request. */
+const TOOL_CATALOG_GROUPS: Array<[label: string, pattern: RegExp]> = [
+  [
+    '户型导入与修复',
+    /imported|^(register_import_source|prepare_import_source|extract_floorplan_source|generate_source_interpretation|record_import_stage_timing|import_source_pipeline|import_floorplan_to_model|get_import_summary|validate_import_source_constraints|list_import_sessions|review_model_against_import_source|review_import_stages|record_import_correction|merge_sheet_into_design_model|apply_design_model_correction)$/,
+  ],
+  [
+    '设计规则与设计师档案',
+    /designer_profile|^(get_design_rules|set_design_clearance|set_fixture_dimension|set_design_preference)$/,
+  ],
+  ['版本与报告', /version|report$/],
+  ['渲染与视觉反馈', /visual_feedback|render_|^(capture_project_snapshot|compare_floorplan_to_screenshot)$/],
+  ['在线模型库', /sketchfab|warehouse/],
+]
+
+function catalogGroups(tools: ToolDefinition[]): {
+  groups: Map<string, ToolDefinition[]>
+  ungrouped: ToolDefinition[]
+} {
+  const members = new Map<string, ToolDefinition[]>()
+  for (const tool of tools) {
+    const label = TOOL_CATALOG_GROUPS.find(([, pattern]) => pattern.test(shortToolName(tool.function.name)))?.[0]
+    if (label) members.set(label, [...(members.get(label) ?? []), tool])
+  }
+  const groups = new Map([...members].filter(([, list]) => list.length >= 2))
+  const grouped = new Set([...groups.values()].flat())
+  return { groups, ungrouped: tools.filter((tool) => !grouped.has(tool)) }
+}
+
+/** Resolve loader names (short or full) to allowed tool names; a category name lists its tools. */
+export function resolveLoadToolNames(
+  names: unknown,
+  allowed: ToolDefinition[],
+): { loaded: string[]; unknown: string[]; groups: Record<string, string[]> } {
   const loaded: string[] = []
   const unknown: string[] = []
+  const groups: Record<string, string[]> = {}
+  const catalog = catalogGroups(allowed).groups
   for (const raw of Array.isArray(names) ? names : [names]) {
     const name = String(raw ?? '').trim()
     if (!name) continue
     const resolved = resolveChosenToolName(name, allowed)
+    const members = catalog.get(name.replace(/（.*$/, ''))
     if (allowed.some((tool) => tool.function.name === resolved)) loaded.push(resolved)
-    else unknown.push(name)
+    else if (members) {
+      groups[name] = members.map((tool) => {
+        const first = (tool.function.description ?? '').replace(/^\[[^\]]*\]\s*/, '').split(/[\n。.]/)[0].trim()
+        return first ? `${shortToolName(tool.function.name)}：${first.slice(0, 60)}` : shortToolName(tool.function.name)
+      })
+    } else unknown.push(name)
   }
-  return { loaded, unknown }
+  return { loaded, unknown, groups }
 }
 
 /** Parse passed: tell the user what still needs their eyes before modeling. */
@@ -1268,11 +1332,12 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
   if (!tryAcquireAgentTaskLock(task.id, workerId)) throw new TaskAgentLoopError('已有任务正在执行', 'LOCK_HELD')
 
   try {
-    task = updateAgentTaskRecord(task.id, { status: 'executing' })
+    const { roundLimitPause: _roundLimitPause, ...runMetadata } = task.metadata ?? {}
+    task = updateAgentTaskRecord(task.id, { status: 'executing', metadata: runMetadata })
     task = syncTaskTokenLimitFromAssistant(task)
     const assistant = task.assistantId ? getAssistantRow(task.assistantId) : null
     const runtime = parseAssistantRuntime(assistant, task.workspaceId)
-    const context = buildToolContext(task)
+    const context = { ...buildToolContext(task), signal: options.signal }
 
     const mcpTools = await resolveToolDefinitions(runtime.mcpServerIds, {
       notesEnabled: true,
@@ -1311,16 +1376,22 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
       const notice = destructiveCleanExecute(current.history, call.name, call.arguments || '{}')
       try {
         if (call.name === LOAD_TOOLS_NAME) {
-          const { loaded, unknown } = resolveLoadToolNames(parseArgs(call.arguments).names, tools)
+          const { loaded, unknown, groups } = resolveLoadToolNames(parseArgs(call.arguments).names, tools)
           for (const name of loaded) loadedTools.add(name)
           refreshSentTools()
+          const listed = Object.keys(groups).length > 0
           output = JSON.stringify({
-            status: loaded.length ? 'passed' : 'failed',
+            status: loaded.length || listed ? 'passed' : 'failed',
             loaded: loaded.map(shortToolName),
+            ...(listed ? { group_tools: groups } : {}),
             ...(unknown.length ? { unknown } : {}),
-            next_step: loaded.length ? '这些工具的完整参数已加入，下一轮直接调用' : '名字不在可加载目录里',
+            next_step: loaded.length
+              ? '这些工具的完整参数已加入，下一轮直接调用'
+              : listed
+                ? '用 names 填要用的工具名加载，或直接调用'
+                : '名字不在可加载目录里',
           })
-          failed = loaded.length === 0
+          failed = loaded.length === 0 && !listed
         }
         if (!output && call.name === 'fs_read') {
           const binaryNotice = binaryReadNotice(String(parseArgs(call.arguments).path ?? ''))
@@ -1531,7 +1602,9 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
     let emptyAnswers = 0
     let textAnswerNudge = ''
     let stopCause = ''
+    let roundLimitHit = false
     let roundThinking = ''
+    const localModel = task.budget.preset === 'local' || providerConfig.type === 'ollama'
 
     const loopOnce = async (): Promise<'done' | 'again' | 'stopped' | 'stalled'> => {
       // Fresh lean context each outer attempt — do not keep stacking prior LLM turns.
@@ -1549,6 +1622,8 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
         maxRounds: maxRoundsFor(task!),
         signal: options.signal,
         compactAfterRounds: 6,
+        // A long late-task prompt can take a local model minutes before its first token.
+        idleTimeoutMs: localModel ? 600_000 : 180_000,
         ...(providerConfig.type === 'ollama' ? { extraBody: { think: false } } : {}),
         onThinking: (text) => {
           roundThinking += text
@@ -1562,7 +1637,7 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
           if (finished || finishStalled || repairStalled || infrastructureBlocked || idleReadRounds >= STALL_LIMIT) return false
           const current = getAgentTask(task!.id)
           if (!current || isTerminalTaskStatus(current.status) || current.status === 'paused') return false
-          if (isTaskBudgetExhausted(current.budget)) return false
+          if (turnBudgetExhausted(current)) return false
           return true
         },
         onUsage: (usage) => {
@@ -1685,10 +1760,14 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
         stopCause = `模型连续 ${idleReadRounds} 轮重复读取已读过的内容，没有调用其它工具`
         return 'stalled'
       }
+      if (result.stopped && turnBudgetExhausted(getAgentTask(task!.id) ?? task!)) {
+        stopCause = 'Token 预算已耗尽（智能体设置的单轮上限）'
+        return 'stalled'
+      }
       if (result.stopped) return 'stopped'
       if (result.hitRoundLimit) {
-        // Round limit: stop. Restarting another fat loop caused multi-M estimates.
-        stopCause = `已用完本任务的 ${maxRoundsFor(task!)} 轮工具调用，模型没有结束任务`
+        // Round limit: hand back to the user. Restarting another fat loop caused multi-M estimates.
+        roundLimitHit = true
         return 'stalled'
       }
       // A turn with neither tool calls nor text is not an answer.
@@ -1720,8 +1799,8 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
     let outerGapHits = 0
     while (state === 'again') {
       task = getAgentTask(task.id) ?? task
-      if (isTaskBudgetExhausted(task.budget)) {
-        return failTask(task, 'Token 预算已耗尽')
+      if (turnBudgetExhausted(task)) {
+        return failTask(task, 'Token 预算已耗尽（智能体设置的单轮上限）')
       }
       const gapSnapshot = evaluateCompletionGate(task).gaps.join('\n')
       if (gapSnapshot && gapSnapshot === outerGapKey) outerGapHits += 1
@@ -1743,16 +1822,29 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
 
     // Only the model ends a task. Every other way out of the loop is the program stopping it.
     if (state === 'done') return await completeTask(task, finishDecision)
+    const edits = summarizeTurnEdits(task)
+    // Running out of rounds is a checkpoint, not a verdict: the user decides whether to go on.
+    if (roundLimitHit || state === 'again') {
+      const note = [
+        `已用完本轮的 ${maxRoundsFor(task)} 次工具调用，任务先暂停`,
+        edits ? `本轮已执行的修改：${edits}` : '',
+        '发送「继续」或点击恢复，智能体会接着做',
+      ]
+        .filter(Boolean)
+        .join('。')
+      const paused = updateAgentTaskRecord(task.id, {
+        status: 'paused',
+        metadata: { ...task.metadata, [TASK_PAUSED_FROM_STATUS_KEY]: 'executing', roundLimitPause: note },
+      })
+      emitTaskPaused(paused, 'executing')
+      logStructured('task-runtime', 'info', `task paused at round limit: ${task.id}`)
+      return paused
+    }
     const gate = evaluateCompletionGate(task)
     const cause =
       stopCause ||
-      (infrastructureBlocked
-        ? 'SketchUp 桥接不可用'
-        : state === 'again'
-          ? `已用完本任务的 ${maxRoundsFor(task)} 轮，模型没有结束任务`
-          : '程序停止了循环，模型没有结束任务')
+      (infrastructureBlocked ? 'SketchUp 桥接不可用' : '程序停止了循环，模型没有结束任务')
 
-    const edits = summarizeTurnEdits(task)
     const reason = [
       `${cause}，任务没有完成`,
       gate.gaps.length ? `仍有缺口：${gate.gaps.join('；')}` : '',
@@ -1767,11 +1859,14 @@ export async function runTaskAgentLoop(taskId: string, options: TaskAgentLoopOpt
   } catch (error) {
     if (error instanceof ProviderError || error instanceof TaskAgentLoopError) {
       const current = getAgentTask(task.id) ?? task
-      if (isTerminalTaskStatus(current.status)) return current
+      // Pause aborts the stream first and sets the status right after; that abort is not a model error.
+      if (isTerminalTaskStatus(current.status) || current.status === 'paused') return current
       const gate = evaluateCompletionGate(current)
       const edits = summarizeTurnEdits(current)
       const reason =
-        error instanceof ProviderError
+        options.signal?.aborted
+          ? ['任务被中断，没有完成', edits ? `本次已执行的修改：${edits}` : ''].filter(Boolean).join('。')
+          : error instanceof ProviderError
           ? [
               `模型服务出错，任务没有完成：${error.message.slice(0, 300)}`,
               gate.gaps.length ? `仍有缺口：${gate.gaps.join('；')}` : '',

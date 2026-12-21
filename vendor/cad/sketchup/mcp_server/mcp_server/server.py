@@ -2980,6 +2980,41 @@ async def create_face(vertices: list[list[float]], layer: str | None = None) -> 
         bridge.disconnect()
 
 
+def _box_payload(spec: dict[str, Any]) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "corner": [float(spec["corner_x"]), float(spec["corner_y"]), float(spec["corner_z"])],
+        "width": float(spec["width"]),
+        "depth": float(spec["depth"]),
+        "height": float(spec["height"]),
+    }
+    for key in ("name", "layer", "material_id"):
+        if spec.get(key):
+            payload[key] = spec[key]
+    if spec.get("parent_id"):
+        from mcp_server.tools.entity_ops import resolve_container_id
+
+        payload["parent_id"] = resolve_container_id(str(spec["parent_id"]))
+    return payload
+
+
+def _send_box(payload: dict[str, Any]) -> dict[str, Any]:
+    bridge = SocketBridge()
+    try:
+        bridge.connect()
+        request = JsonRpcRequest(
+            method="execute_operation",
+            params={
+                "operation_id": f"box_{id(payload)}",
+                "operation_type": "create_box",
+                "payload": payload,
+                "rollback_on_failure": True,
+            }
+        )
+        return bridge.send(request.to_dict())
+    finally:
+        bridge.disconnect()
+
+
 @mcp.tool()
 async def create_box(
     corner_x: float,
@@ -2992,6 +3027,7 @@ async def create_box(
     layer: str | None = None,
     parent_id: str | None = None,
     material_id: str | None = None,
+    boxes: list[dict[str, Any]] | None = None,
 ) -> TextContent:
     """Create a box (as its own group) from a corner and sizes, all in world mm.
 
@@ -3006,41 +3042,36 @@ async def create_box(
         parent_id: put the box inside this group or component (e.g. the door it belongs to);
             the box keeps its world position
         material_id: name of a material already in the model; use apply_material for a new one
+        boxes: more boxes built in the same call, each an object with the same keys as above
+            (e.g. a door leaf, its frame and its handle in one call)
     """
-    bridge = SocketBridge()
-    try:
-        bridge.connect()
-        payload = {
-            "corner": [corner_x, corner_y, corner_z],
-            "width": width,
-            "depth": depth,
-            "height": height,
-        }
-        if name:
-            payload["name"] = name
-        if layer:
-            payload["layer"] = layer
-        if parent_id:
-            from mcp_server.tools.entity_ops import resolve_container_id
-
-            payload["parent_id"] = resolve_container_id(parent_id)
-        if material_id:
-            payload["material_id"] = material_id
-        request = JsonRpcRequest(
-            method="execute_operation",
-            params={
-                "operation_id": f"box_{id(create_box)}",
-                "operation_type": "create_box",
-                "payload": payload,
-                "rollback_on_failure": True,
-            }
-        )
-        response = bridge.send(request.to_dict())
+    first = {
+        "corner_x": corner_x, "corner_y": corner_y, "corner_z": corner_z,
+        "width": width, "depth": depth, "height": height,
+        "name": name, "layer": layer, "parent_id": parent_id, "material_id": material_id,
+    }
+    if not boxes:
+        response = _send_box(_box_payload(first))
         if "error" in response:
             return _json_error(response['error']['message'])
         return _json_ok(response.get("result", {}))
-    finally:
-        bridge.disconnect()
+    results: list[dict[str, Any]] = []
+    for index, spec in enumerate([first, *boxes]):
+        label = spec.get("name") or f"#{index}"
+        try:
+            response = _send_box(_box_payload(spec))
+        except (KeyError, TypeError, ValueError) as exc:
+            results.append({"box": label, "status": "error", "message": f"参数不全或无效: {exc}"})
+            continue
+        if "error" in response:
+            results.append({"box": label, "status": "error", "message": response["error"]["message"]})
+        else:
+            results.append({"box": label, "status": "ok", **response.get("result", {})})
+    failed = sum(1 for item in results if item["status"] == "error")
+    return _json_ok(
+        {"created": len(results) - failed, "failed": failed, "boxes": results},
+        status="ok" if failed == 0 else ("partial" if failed < len(results) else "error"),
+    )
 
 
 @mcp.tool()

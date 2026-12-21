@@ -1,7 +1,7 @@
 # Toolman 发布状态总览
 
 > **版本**：`0.7.0-rc.9.2` · **通道**：`staging` · **更新**：2026-12-20  
-> **保留文档**：[RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md) · [PRODUCTION_CONFIG.md](./PRODUCTION_CONFIG.md) · [RC1_DOGFOOD.md](./RC1_DOGFOOD.md)
+> **保留文档**：[RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md) · [PRODUCTION_CONFIG.md](./PRODUCTION_CONFIG.md)
 
 本文档合并原 Phase/Plan/Status/Kickoff/WAN 签字/缺陷跟踪等工程文档，避免多份重复维护。
 
@@ -17,7 +17,7 @@
 | D4 | 语义搜索 | GA 阶段 Hub 搜索 **全量 Fallback SQLite FTS**，禁止对用户 501 |
 | D5 | 明确不做（开源 RC） | 真实支付结算、QQ/Slack 等第三方 IM 深度集成；其余模块（翻译 / 项目管理 / 助手课堂等）已按产品迭代落地 |
 
-**开源 RC 就绪定义**（个人开发者 / 开源初期）：`pnpm rc1:preflight` 绿 · P0=0 · adhoc 签名 DMG 可安装（Gatekeeper 需右键打开）· README 标明 Beta。
+**开源 RC 就绪定义**（个人开发者 / 开源初期）：`pnpm smoke` 与 CI 绿 · P0=0 · adhoc 签名 DMG 可安装（Gatekeeper 需右键打开）· README 标明 Beta。
 
 **GA 就绪定义**（用户规模达标后）：`RELEASE_CHECKLIST.md` 全勾 · RC2 外测完成 · 跨 NAT 双机签字 · stable OTA · **正式签名包** · README 去 Beta。
 
@@ -29,8 +29,8 @@
 
 | # | 任务 | 状态 | 备注 |
 |---|------|------|------|
-| 0.1 | `pnpm rc1:preflight` 绿 | ✅ | 513 desktop 单测 + knowledge ingest 集成 + smoke 绿 |
-| 0.1 | `pnpm rc1:build` dmg 可安装 | ✅ | adhoc 签名；Gatekeeper 需右键打开 |
+| 0.1 | `pnpm smoke` 与 CI 绿 | ✅ | 513 desktop 单测 + knowledge ingest 集成 + smoke 绿 |
+| 0.1 | `pnpm release:desktop` dmg 可安装 | ✅ | adhoc 签名；Gatekeeper 需右键打开 |
 | 0.2 | TURN 静默注入（Xirsys → `release.env`） | ✅ | 打包时烘焙；启动自动拉 ICE |
 | 0.3 | WAN 跨 NAT 双机签字 | ⏳ | 单机 LAN ✅；跨网待第二台设备 |
 | 0.4 | dogfood ≥7 天 · ≥3 人 | 🔄 | 个人开发者：维护者持续 dogfood |
@@ -54,7 +54,7 @@
 |---|------|------|
 | 2.1 | 覆盖率 → 30% | ✅ |
 | 2.2 | agent-generation smoke | ✅ |
-| 2.3 | p2p-chaos-smoke.sh | ✅ |
+| 2.3 | P2P 弱网冒烟检查 | ✅ |
 | 2.4 | ErrorBoundary Knowledge/Notes | ✅ |
 | 2.5 | workspace 事件写 mutex | ✅ |
 | 2.6 | structured log | ✅ |
@@ -151,35 +151,23 @@
 
 ---
 
-## 7. 维护者下一步（RC10）
+## 7. 维护者下一步
 
 | 优先级 | 动作 | 命令 / 文档 |
 |--------|------|-------------|
-| P0 | 打 tag 并构建分发包 | `git tag v0.2.0-rc.10` → `pnpm rc1:build` |
+| P0 | 打 tag 并推送，GitHub Actions 构建分发包 | `git tag vX.Y.Z-rc.N && git push --tags`（见 [GITHUB_RELEASE.md](./GITHUB_RELEASE.md)） |
 | P0 | 双机验收群组笔记/共享知识库 | dev:p2p:a + dev:p2p:b |
-| P1 | 每日 dogfood + 填 §8 表 | `pnpm rc1:dogfood-day` |
-| P2 | 跨 NAT 双机签字（有设备时） | 本文 §9 |
-| P2 | staging OTA（有 CDN 时） | `pnpm rc1:publish-staging` |
+| P2 | 跨 NAT 双机签字（有设备时） | 本文 §8 |
+
+本地打包：
 
 ```bash
-pnpm rc1:preflight && pnpm rc1:build
-# GitHub Release 上传 apps/desktop/dist/Toolman-0.2.0-rc.10-*.dmg
+pnpm smoke && pnpm release:desktop
 ```
 
 ---
 
-## 8. 每日 Dogfood 记录
-
-| 日期 | 参与者 | 登录 | 对话 | 知识库 | 社区 | 群组 | 备注 |
-|------|--------|------|------|--------|------|------|------|
-| 2026-06-22 | 维护者 | ☐ | ☐ | ☐ | ☐ | ☑ | Kickoff |
-| 2026-06-26 | 维护者 | ☐ | ☐ | ☐ | ☐ | ☑ | LAN 群聊通 · preflight 绿 · 成员重启重连 ✅ |
-| 2026-06-27 | 维护者 | ☑ | ☑ | ☑ | ☑ | ☑ | rc.5 DMG · 全模块正常 |
-| 2026-06-28 | 维护者 | ☑ | ☑ | ☑ | ☑ | ☑ | rc.10：群组笔记归属 · 共享知识库路径/删除 · 流式滚动 · 513 单测 · preflight 绿 |
-
----
-
-## 9. WAN / 跨 NAT 验收
+## 8. WAN / 跨 NAT 验收
 
 **要求**：两台机器处于不同网络（如 Wi‑Fi vs 4G 热点），安装**同一 RC dmg**（含静默 TURN）。
 
@@ -187,7 +175,7 @@ pnpm rc1:preflight && pnpm rc1:build
 
 | 项 | 结果 |
 |----|------|
-| TURN 静默配置（Xirsys） | ✅ `pnpm rc1:build` 烘焙 `release.env` |
+| TURN 静默配置（Xirsys） | ✅ `pnpm release:desktop` 烘焙 `release.env` |
 | 系统诊断 WAN 就绪 | ✅ 设置 → 系统诊断 → P2P |
 | 同机双实例建群/群聊 | ✅ |
 | 成员重启后群主收消息 | ✅ 2026-06-26 复验 |
@@ -207,13 +195,11 @@ pnpm rc1:preflight && pnpm rc1:build
 - [ ] 小文件同步（≤30s）
 - [ ] 可选：换网后 60s 内恢复
 
-10 人场景签字表：[artifacts/RC1_WAN_10PEER_SIGNOFF.md](./artifacts/RC1_WAN_10PEER_SIGNOFF.md)
-
 ---
 
-## 10. 缺陷跟踪
+## 9. 缺陷跟踪
 
-**RC 退出门禁**：P0 = 0 · 全部 P1 有 workaround 或排期 · 见 [RC1_DOGFOOD.md §7](./RC1_DOGFOOD.md)
+**RC 退出门禁**：P0 = 0 · 全部 P1 有 workaround 或排期
 
 | 级别 | 定义 |
 |------|------|
@@ -228,16 +214,15 @@ pnpm rc1:preflight && pnpm rc1:build
 | 参与者 | 1（维护者） |
 
 主表列头：`ID · 标题 · 严重度 · 模块 · 报告人 · 负责人 · 状态 · 版本 · 平台 · 环境 · Workaround`  
-ID 格式：`RC1-NNN`。详细模板见 [RC1_DOGFOOD.md §6](./RC1_DOGFOOD.md)。
+ID 格式：`RC-NNN`。
 
 ---
 
-## 11. 关联文档
+## 10. 关联文档
 
 | 文档 | 用途 |
 |------|------|
 | [RELEASE_CHECKLIST.md](./RELEASE_CHECKLIST.md) | 发布前勾选 |
-| [RC1_DOGFOOD.md](./RC1_DOGFOOD.md) | 内测流程 |
 | [PRODUCTION_CONFIG.md](./PRODUCTION_CONFIG.md) | 环境变量 |
 | [GITHUB_RELEASE.md](./GITHUB_RELEASE.md) | 打包与 CDN |
 | [OTA_RELEASE.md](./OTA_RELEASE.md) | 自动更新 |

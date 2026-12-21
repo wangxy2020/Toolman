@@ -2,16 +2,13 @@
 
 Use this checklist before tagging a Release Candidate or General Availability build.
 
-## RC1 kickoff (internal dogfood)
+## RC kickoff
 
-See **[RC1_DOGFOOD.md](./RC1_DOGFOOD.md)** for the full runbook. Progress: **[RELEASE_STATUS.md](./RELEASE_STATUS.md)**.
+Progress: **[RELEASE_STATUS.md](./RELEASE_STATUS.md)**.
 
-- [ ] `pnpm rc1:preflight` green on release branch
-- [ ] Version is `0.2.0-rc.10` (or current `-rc.N`) in `apps/desktop/package.json`
-- [ ] `pnpm rc1:build` produces adhoc-signed dmg (Gatekeeper: 右键打开；见 README)
-- [ ] Internal distribution list + dedicated `--user-data-dir` instructions sent
-- [ ] Daily dogfood table + defect tracker started (≥ 1 week)
-- [ ] RC1 exit criteria reviewed before RC2
+- [ ] `pnpm smoke` and CI green on release branch
+- [ ] Version is the current `-rc.N` in `apps/desktop/package.json`
+- [ ] `pnpm release:desktop` (or the GitHub Release workflow) produces adhoc-signed dmg (Gatekeeper: 右键打开；见 README)
 
 ## Build & signing
 

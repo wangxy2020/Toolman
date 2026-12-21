@@ -5,13 +5,13 @@
 #   TOOLMAN_P2P_TURN_URL=turn:... \
 #   TOOLMAN_P2P_TURN_USERNAME=toolman \
 #   TOOLMAN_P2P_TURN_CREDENTIAL=secret \
-#   ./scripts/rc1-install-p2p-network.sh
+#   ./scripts/p2p-install-network.sh
 #
 #   # RC1 dogfood profile (default):
-#   ./scripts/rc1-install-p2p-network.sh --profile rc1
+#   ./scripts/p2p-install-network.sh --profile rc1
 #
 #   # Custom userData dir:
-#   ./scripts/rc1-install-p2p-network.sh --user-data-dir "$HOME/Library/Application Support/Toolman-RC1"
+#   ./scripts/p2p-install-network.sh --user-data-dir "$HOME/Library/Application Support/Toolman-RC1"
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -107,19 +107,19 @@ Option A — create a local secrets file (recommended, gitignored):
 
   cp .env.example .env.p2p.turn
   # Edit .env.p2p.turn: set TOOLMAN_P2P_TURN_CREDENTIAL=<staging secret from ops>
-  pnpm rc1:install-p2p-network -- --profile rc1
+  pnpm p2p:install-network -- --profile rc1
 
 Option B — export in the shell:
 
   export TOOLMAN_P2P_TURN_URL='turn:turn.toolman.app:3478?transport=udp'
   export TOOLMAN_P2P_TURN_USERNAME='toolman'
   export TOOLMAN_P2P_TURN_CREDENTIAL='<secret>'
-  pnpm rc1:install-p2p-network
+  pnpm p2p:install-network
 
 Dev P2P dual-instance (same LAN testing):
 
-  pnpm rc1:install-p2p-network -- --user-data-dir /tmp/toolman-node-b
-  pnpm rc1:install-p2p-network -- --user-data-dir /tmp/toolman-p2p-b
+  pnpm p2p:install-network -- --user-data-dir /tmp/toolman-node-b
+  pnpm p2p:install-network -- --user-data-dir /tmp/toolman-p2p-b
 
 Default install target: ~/Library/Application Support/Toolman-RC1 (--profile rc1)
 Normal dev (electron-vite dev): ~/Library/Application Support/Toolman (--profile default)

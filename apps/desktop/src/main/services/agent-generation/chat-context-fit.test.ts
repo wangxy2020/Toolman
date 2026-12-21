@@ -102,6 +102,61 @@ describe('compactChatMessagesForLongToolLoop', () => {
     }
   })
 
+  it('keeps the user request when old tool batches are dropped', () => {
+    const messages: ChatMessage[] = [
+      { role: 'system', content: 'sys' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: '把三层的墙改成 240 厚' },
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+        ],
+      },
+    ]
+    for (let i = 0; i < 30; i += 1) {
+      const id = `call_${i}`
+      messages.push(assistantWithTools(id), toolResult(id, `result-${i}`))
+    }
+
+    const compacted = compactChatMessagesForLongToolLoop(messages, 30)
+    expect(compacted[1]).toEqual({ role: 'user', content: '把三层的墙改成 240 厚\n[图片已省略]' })
+    expect(compacted.filter((m) => m.role === 'tool')).toHaveLength(12)
+    expect(compacted[2]?.role).toBe('assistant')
+  })
+
+  it('drops old tool batches in one block so the kept prefix stays the same for later rounds', () => {
+    const messages: ChatMessage[] = [{ role: 'system', content: 'sys' }]
+    for (let i = 0; i < 21; i += 1) {
+      const id = `call_${i}`
+      messages.push(assistantWithTools(id), toolResult(id, `result-${i}`))
+    }
+    const first = compactChatMessagesForLongToolLoop(messages, 21)
+    expect(first.filter((m) => m.role === 'tool')).toHaveLength(12)
+    first.push(assistantWithTools('call_21'), toolResult('call_21', 'result-21'))
+    const second = compactChatMessagesForLongToolLoop(first, 22)
+    expect(second.slice(0, first.length)).toEqual(first)
+  })
+
+  it('keeps the full-result pointer when a long tool result is cut, and cuts it the same way again', () => {
+    const long = `${'x'.repeat(13_000)}\n…（完整结果共 13000 字符，需要时用 fs_read 读取 .toolman/tasks/t/tool-results/a.txt）`
+    const messages: ChatMessage[] = [{ role: 'system', content: 'sys' }, assistantWithTools('a'), toolResult('a', long)]
+    const once = compactChatMessagesForLongToolLoop(messages, 8)
+    const text = String(once.at(-1)?.content)
+    expect(text.endsWith('fs_read 读取 .toolman/tasks/t/tool-results/a.txt）')).toBe(true)
+    expect(text).toContain('…(已压缩工具输出)')
+    expect(compactChatMessagesForLongToolLoop(once, 9)).toEqual(once)
+  })
+
+  it('honors the caller trim round', () => {
+    const messages: ChatMessage[] = [{ role: 'system', content: 'sys' }]
+    for (let i = 0; i < 24; i += 1) {
+      const id = `call_${i}`
+      messages.push(assistantWithTools(id), toolResult(id, `result-${i}`))
+    }
+    expect(compactChatMessagesForLongToolLoop(messages, 6, 6).filter((m) => m.role === 'tool')).toHaveLength(12)
+    expect(compactChatMessagesForLongToolLoop(messages, 6).filter((m) => m.role === 'tool')).toHaveLength(24)
+  })
+
   it('returns a copy before the trim round so callers can replace the source array', () => {
     const messages: ChatMessage[] = [
       { role: 'system', content: 'sys' },

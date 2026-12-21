@@ -35,6 +35,24 @@ interface HeadlessToolLoopOptions {
   onModelTurn?: (turn: { round: number; text: string; toolCalls: ToolCall[] }) => void
   compactAfterRounds?: number
   extraBody?: Record<string, unknown>
+  /** No stream chunk for this long → the round is retried, then fails. Local models prefill slowly. */
+  idleTimeoutMs?: number
+}
+
+/** Retries per model round for 429 / 5xx / stalled streams before the error reaches the task. */
+const RETRYABLE_ROUND_ATTEMPTS = 3
+const RETRY_DELAYS_MS = [3_000, 10_000]
+
+function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms)
+    function done() {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    signal?.addEventListener('abort', done, { once: true })
+  })
 }
 
 interface HeadlessToolLoopResult {
@@ -66,53 +84,65 @@ export async function runHeadlessToolLoop(options: HeadlessToolLoopOptions): Pro
     if (requestMessages.length === 0) {
       throw new ProviderError('模型请求消息为空，已停止本轮')
     }
-    const roundAbort = new AbortController()
-    const abortRound = () => roundAbort.abort()
-    options.signal?.addEventListener('abort', abortRound)
-    let idleTimer: ReturnType<typeof setTimeout> | undefined
-    const bumpIdle = () => {
-      if (idleTimer) clearTimeout(idleTimer)
-      idleTimer = setTimeout(abortRound, 180_000)
-    }
-    bumpIdle()
-    try {
-      for await (const chunk of gateway.chatStream(options.providerConfig, {
-        model: options.model,
-        messages: requestMessages,
-        tools: options.tools,
-        temperature: options.temperature,
-        maxTokens: options.maxTokens,
-        signal: roundAbort.signal,
-        ...(options.extraBody ? { extraBody: options.extraBody } : {}),
-      })) {
-        bumpIdle()
-        if (chunk.type === 'reasoning-delta' && chunk.text) options.onThinking?.(chunk.text)
-        if (chunk.type === 'text-delta' && chunk.text) {
-          streamedContent += chunk.text
-          options.onText?.(chunk.text)
-        }
-        if (chunk.type === 'error') {
-          throw new ProviderError(chunk.error ?? '模型流式输出失败', true)
-        }
-        if (chunk.type === 'done') {
-          if (chunk.usage && (chunk.usage.total ?? 0) > 0) {
-            reportedUsage = chunk.usage
-            options.onUsage?.(chunk.usage)
+    const idleTimeoutMs = options.idleTimeoutMs ?? 180_000
+    for (let attempt = 1; ; attempt += 1) {
+      streamedContent = ''
+      toolCalls = []
+      reportedUsage = undefined
+      const roundAbort = new AbortController()
+      const abortRound = () => roundAbort.abort()
+      options.signal?.addEventListener('abort', abortRound)
+      let idleTimer: ReturnType<typeof setTimeout> | undefined
+      const bumpIdle = () => {
+        if (idleTimer) clearTimeout(idleTimer)
+        idleTimer = setTimeout(abortRound, idleTimeoutMs)
+      }
+      bumpIdle()
+      try {
+        for await (const chunk of gateway.chatStream(options.providerConfig, {
+          model: options.model,
+          messages: requestMessages,
+          tools: options.tools,
+          temperature: options.temperature,
+          maxTokens: options.maxTokens,
+          signal: roundAbort.signal,
+          ...(options.extraBody ? { extraBody: options.extraBody } : {}),
+        })) {
+          bumpIdle()
+          if (chunk.type === 'reasoning-delta' && chunk.text) options.onThinking?.(chunk.text)
+          if (chunk.type === 'text-delta' && chunk.text) {
+            streamedContent += chunk.text
+            options.onText?.(chunk.text)
           }
-          toolCalls = (chunk.toolCalls ?? []).map((call, index) => ({
-            ...call,
-            id: call.id?.trim() || `call_${round}_${index}_${call.name}`,
-          }))
+          if (chunk.type === 'error') {
+            throw new ProviderError(chunk.error ?? '模型流式输出失败', true)
+          }
+          if (chunk.type === 'done') {
+            if (chunk.usage && (chunk.usage.total ?? 0) > 0) {
+              reportedUsage = chunk.usage
+              options.onUsage?.(chunk.usage)
+            }
+            toolCalls = (chunk.toolCalls ?? []).map((call, index) => ({
+              ...call,
+              id: call.id?.trim() || `call_${round}_${index}_${call.name}`,
+            }))
+          }
         }
+        break
+      } catch (error) {
+        if (options.signal?.aborted) throw new ProviderError('任务已取消')
+        const failure =
+          roundAbort.signal.aborted
+            ? new ProviderError('模型长时间没有返回，已停止本轮', true)
+            : error
+        const retryable = failure instanceof ProviderError && failure.retryable
+        if (!retryable || attempt >= RETRYABLE_ROUND_ATTEMPTS) throw failure
+        await waitForRetry(RETRY_DELAYS_MS[attempt - 1] ?? 10_000, options.signal)
+        if (options.signal?.aborted) throw new ProviderError('任务已取消')
+      } finally {
+        if (idleTimer) clearTimeout(idleTimer)
+        options.signal?.removeEventListener('abort', abortRound)
       }
-    } catch (error) {
-      if (roundAbort.signal.aborted && !options.signal?.aborted) {
-        throw new ProviderError('模型长时间没有返回，已停止本轮', true)
-      }
-      throw error
-    } finally {
-      if (idleTimer) clearTimeout(idleTimer)
-      options.signal?.removeEventListener('abort', abortRound)
     }
 
     // Local providers often omit usage on tool rounds — estimate so the UI is not blank/zero.
@@ -172,7 +202,7 @@ export async function runHeadlessToolLoop(options: HeadlessToolLoopOptions): Pro
     round += 1
     const compactAfter = options.compactAfterRounds ?? 8
     if (round >= compactAfter) {
-      replaceChatMessages(options.messages, compactChatMessagesForLongToolLoop(options.messages, round))
+      replaceChatMessages(options.messages, compactChatMessagesForLongToolLoop(options.messages, round, compactAfter))
     }
   }
 

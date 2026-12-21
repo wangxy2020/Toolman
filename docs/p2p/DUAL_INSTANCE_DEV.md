@@ -62,7 +62,7 @@
 
 ## 3. 启动两个实例
 
-> **不要混用打包版与 dev 脚本。** `Toolman.app`（默认 `~/Library/Application Support/Toolman`）与 `pnpm dev:p2p:b` 属于不同 profile、不同 P2P 设备密钥策略，且代码版本可能不一致，会导致成员名称错乱、群消息无法送达。单机双开请用 **`dev:p2p:a` + `dev:p2p:b`**，或两个隔离的 RC1 profile（见 [RC1_DOGFOOD.md](../engineering/RC1_DOGFOOD.md)）。
+> **不要混用打包版与 dev 脚本。** `Toolman.app`（默认 `~/Library/Application Support/Toolman`）与 `pnpm dev:p2p:b` 属于不同 profile、不同 P2P 设备密钥策略，且代码版本可能不一致，会导致成员名称错乱、群消息无法送达。单机双开请用 **`dev:p2p:a` + `dev:p2p:b`**。
 
 **终端 1 — 用户 A（群主）：**
 

@@ -135,6 +135,20 @@ describe('planner-tool-utils', () => {
     expect(args.position).toBeUndefined()
   })
 
+  it('rewrites corner arrays inside create_box boxes too', () => {
+    const args = normalizePlannerToolArgs(
+      'mcp__sketchup-mcp-server__create_box',
+      {
+        corner_x: 0, corner_y: 0, corner_z: 0, width: 900, depth: 40, height: 2100,
+        boxes: [{ corner: [-30, -10, 0], width: 960, depth: 60, height: 2130, name: '门套' }],
+      },
+      '/tmp',
+    )
+    expect(args.boxes).toEqual([
+      { corner_x: -30, corner_y: -10, corner_z: 0, width: 960, depth: 60, height: 2130, name: '门套' },
+    ])
+  })
+
   it('rewrites create_wall start_point/end_point arrays', () => {
     const args = normalizePlannerToolArgs(
       'create_wall',

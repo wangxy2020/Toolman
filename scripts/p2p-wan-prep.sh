@@ -2,10 +2,10 @@
 # RC1 Phase 0.2 + 0.3 prep: inject TURN network.json and print WAN sign-off steps.
 #
 # Usage:
-#   pnpm rc1:wan-prep                              # uses .env.p2p.turn (staging)
-#   pnpm rc1:wan-prep -- --dev-local               # local docker coturn (LAN tests)
-#   pnpm rc1:wan-prep -- --profile rc1             # Toolman-RC1 profile only
-#   pnpm rc1:wan-prep -- --all-dev-profiles        # RC1 + default + p2p dev dirs
+#   pnpm p2p:wan-prep                              # uses .env.p2p.turn (staging)
+#   pnpm p2p:wan-prep -- --dev-local               # local docker coturn (LAN tests)
+#   pnpm p2p:wan-prep -- --profile rc1             # Toolman-RC1 profile only
+#   pnpm p2p:wan-prep -- --all-dev-profiles        # RC1 + default + p2p dev dirs
 #
 set -euo pipefail
 
@@ -62,7 +62,7 @@ step() {
 install_for_dir() {
   local dir="$1"
   printf 'Installing network.json → %s/p2p/network.json\n' "$dir"
-  bash "$ROOT_DIR/scripts/rc1-install-p2p-network.sh" --user-data-dir "$dir"
+  bash "$ROOT_DIR/scripts/p2p-install-network.sh" --user-data-dir "$dir"
   bash "$ROOT_DIR/scripts/verify-p2p-network-json.sh" "$dir/p2p/network.json"
 }
 
@@ -103,10 +103,10 @@ error: missing $ENV_FILE
 
   cp docs/engineering/templates/env.p2p.turn.example .env.p2p.turn
   # Set TOOLMAN_P2P_TURN_CREDENTIAL from ops (turn.toolman.app staging secret)
-  pnpm rc1:wan-prep
+  pnpm p2p:wan-prep
 
 Or for LAN-only dev test without staging secret:
-  pnpm rc1:wan-prep -- --dev-local
+  pnpm p2p:wan-prep -- --dev-local
 EOF
     exit 1
   fi
@@ -174,7 +174,7 @@ Dev-local note:
   Second instance on the SAME LAN can use:
     pnpm dev:p2p:a   # /tmp/toolman-node-b
     pnpm dev:p2p:b   # /tmp/toolman-p2p-b
-  Re-run: pnpm rc1:wan-prep -- --dev-local --all-dev-profiles
+  Re-run: pnpm p2p:wan-prep -- --dev-local --all-dev-profiles
   This validates TURN config + diagnostics green, NOT true cross-NAT.
 EOF
 fi

@@ -502,13 +502,22 @@ export function rewriteSketchUpToolArgs(
   }
 
   if (shortName === 'create_box') {
-    const corner = asXyz(next.position) ?? asXyz(next.corner)
-    if (corner) {
-      next.corner_x = corner[0]
-      next.corner_y = corner[1]
-      next.corner_z = corner[2]
+    const withCorner = (box: Record<string, unknown>): Record<string, unknown> => {
+      const corner = asXyz(box.position) ?? asXyz(box.corner)
+      if (!corner) return box
+      const { position: _position, corner: _corner, ...rest } = box
+      return { ...rest, corner_x: corner[0], corner_y: corner[1], corner_z: corner[2] }
+    }
+    const top = withCorner(next)
+    if (top !== next) {
       delete next.position
       delete next.corner
+      Object.assign(next, top)
+    }
+    if (Array.isArray(next.boxes)) {
+      next.boxes = next.boxes.map((box) =>
+        box && typeof box === 'object' && !Array.isArray(box) ? withCorner(box as Record<string, unknown>) : box,
+      )
     }
   }
 

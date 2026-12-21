@@ -3,7 +3,7 @@ import type { AuthRegion } from '@toolman/shared'
 import type { TranslateFn } from '../../i18n/useI18n'
 import type { ViewMode } from './types'
 
-export function isCnEmailAccountInput(value: string): boolean {
+function isCnEmailAccountInput(value: string): boolean {
   return value.trim().includes('@')
 }
 

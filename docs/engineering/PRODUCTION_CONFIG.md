@@ -133,7 +133,7 @@ CI 发布构建会校验上述项；缺 P2P 或登录配置时 **Release Desktop
 | 密码 | `openrelayprojectsecret` |
 
 完整模板：[templates/p2p-network.openrelay.json](./templates/p2p-network.openrelay.json)  
-一键安装：`cp docs/engineering/templates/env.p2p.turn.example .env.p2p.turn && pnpm rc1:wan-prep`
+一键安装：`cp docs/engineering/templates/env.p2p.turn.example .env.p2p.turn && pnpm p2p:wan-prep`
 
 ### 自动更新（R1.1）
 

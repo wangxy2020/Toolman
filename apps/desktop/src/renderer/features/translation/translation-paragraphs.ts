@@ -776,24 +776,3 @@ export function withHtmlTextLineBreaks(html: string): string {
     .replace(/<br\s*\/?>\s*<\/(p|div|h[1-6]|li)>/gi, '</$1>')
     .replace(/(?:<br\s*\/?>\s*){2,}/gi, '<br>')
 }
-
-export function joinTranslationParagraphs(paragraphs: string[]): string {
-  // Word lists (one token per paragraph) keep single newlines — one model call, easy alignment.
-  const allSingleLine = paragraphs.every((part) => !part.includes('\n'))
-  return paragraphs.join(allSingleLine ? '\n' : '\n\n')
-}
-
-/**
- * Contrast view: prefer reflowed letter paragraphs, then raw newline splits.
- * Avoid treating a whole pasted page as one block opposite many target paragraphs.
- */
-export function splitContrastParagraphs(text: string): string[] {
-  const normalized = text.replace(/\r\n/g, '\n')
-  if (!normalized.trim()) return ['']
-
-  const display = splitTranslationDisplayParagraphs(normalized)
-  if (display.length > 1) return display
-
-  const raw = splitTranslationParagraphs(normalized)
-  return raw.length > 0 ? raw : ['']
-}

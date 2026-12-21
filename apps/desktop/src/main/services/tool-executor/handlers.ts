@@ -86,7 +86,7 @@ export async function executeToolCall(
       mcpTarget.serverId === 'sketchup-mcp-server'
         ? rewriteSketchUpToolArgs(mcpTarget.toolName, args)
         : args
-    return callMcpServerTool(mcpTarget.serverId, mcpTarget.toolName, toolArgs)
+    return callMcpServerTool(mcpTarget.serverId, mcpTarget.toolName, toolArgs, context.signal)
   }
 
   const resolvedName = LEGACY_FS_ALIASES[toolName] ?? toolName

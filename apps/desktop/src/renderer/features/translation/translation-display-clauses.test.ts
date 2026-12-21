@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   parseClauseDocument,
   resolveDocumentClauseLayout,
+  splitDefinitionItems,
   splitJammedClauseNumbers,
   splitJammedListMarkers,
 } from './translation-display-clauses'
@@ -139,6 +140,30 @@ describe('clause document layout', () => {
       '5.1.1 仅作为被保险标的物时生效；',
       '5.1.2 在以下情况下终止',
     ])
+  })
+
+  it('aligns continuation text and titled definition groups in the clause grid', () => {
+    const page4 = parseClauseDocument(
+      [
+        '作品的；以及这些人的合法继承人。-DARBI 一到三名根据第20.2条指定的个人',
+        '',
+        '1.1.3 日期、测试、期限和完工 -基础日期是指招标最后提交日期的前28天。-开始日期是指根据第8.1条通知的日期。-日指日历日，年指365天',
+      ].join('\n'),
+      { allowSingleClause: true, allowContinuation: true },
+    )
+    expect(page4?.intro).toBe('')
+    expect(page4?.rows).toEqual([
+      { body: ['作品的；以及这些人的合法继承人。', 'DARBI 一到三名根据第20.2条指定的个人'] },
+      {
+        heading: '1.1.3 日期、测试、期限和完工',
+        body: [
+          '基础日期是指招标最后提交日期的前28天。',
+          '开始日期是指根据第8.1条通知的日期。',
+          '日指日历日，年指365天',
+        ],
+      },
+    ])
+    expect(splitDefinitionItems('应编制C-ESMP并提交。')).toEqual(['应编制C-ESMP并提交。'])
   })
 
   it('keeps single-clause and continuation pages in the same clause grid for a clause document', () => {

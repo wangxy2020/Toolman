@@ -27,4 +27,4 @@
 
 ## Out of band from desktop GA
 
-Desktop `RELEASE_STATUS.md` / `rc1:preflight` do **not** gate mobile. Mobile checklist lives here.
+Desktop `RELEASE_STATUS.md` / `pnpm smoke` do **not** gate mobile. Mobile checklist lives here.

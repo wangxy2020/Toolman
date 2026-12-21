@@ -97,6 +97,7 @@ vi.mock('../executor/executor-helpers', () => ({
 
 vi.mock('../task-event.service', () => ({
   emitTaskFinished: vi.fn(),
+  emitTaskPaused: vi.fn(),
   emitTaskReflection: vi.fn(),
   emitTaskStepStarted: vi.fn(),
   emitTaskToolFinished: vi.fn(),
@@ -180,6 +181,40 @@ describe('task agent loop', () => {
   it('caps local tasks so a stalled loop cannot run for hundreds of rounds', () => {
     expect(maxRoundsFor(baseTask())).toBeLessThanOrEqual(20)
     expect(maxRoundsFor(baseTask())).toBeGreaterThanOrEqual(12)
+  })
+
+  it('pauses instead of failing when the round limit runs out', async () => {
+    vi.mocked(runHeadlessToolLoop).mockImplementationOnce(async () => ({
+      rounds: 20,
+      hitRoundLimit: true,
+      finalText: '',
+      stopped: false,
+    }))
+    const result = await runTaskAgentLoop(harness.task!.id)
+    expect(result.status).toBe('paused')
+    expect(result.metadata?.pausedFromStatus).toBe('executing')
+    expect(String(result.metadata?.roundLimitPause)).toContain('继续')
+  })
+
+  it('keeps a task paused when the pause aborts the model stream', async () => {
+    vi.mocked(runHeadlessToolLoop).mockImplementationOnce(async () => {
+      harness.task = { ...(harness.task as AgentTask), status: 'paused' }
+      throw new ProviderError('任务已取消')
+    })
+    const result = await runTaskAgentLoop(harness.task!.id)
+    expect(result.status).toBe('paused')
+  })
+
+  it('counts the token cap per user turn', async () => {
+    harness.task = {
+      ...baseTask(),
+      budget: { ...baseTask().budget, used: { planner: 0, executor: 500_000, reflection: 0, total: 500_000 } },
+      metadata: { turnTokenBaseline: 500_000 },
+    }
+    vi.mocked(runHeadlessToolLoop).mockClear()
+    await runTaskAgentLoop(harness.task.id)
+    expect(runHeadlessToolLoop).toHaveBeenCalled()
+    expect(harness.task?.metadata?.orchestratorFailureReason ?? '').not.toContain('Token 预算')
   })
 
   it('recognizes SketchUp bridge outages that more LLM rounds cannot fix', () => {
@@ -532,6 +567,29 @@ describe('task agent loop', () => {
     const after = toolsToSend(allowed, new Set(loaded))
     expect(names(after)).toContain('mcp__sketchup-mcp-server__search_warehouse')
     expect(after.at(-1)!.function.description).not.toContain('search_warehouse')
+  })
+
+  it('shows narrow tool families as one category and lists them on request', () => {
+    const def = (name: string, description = '') => ({
+      type: 'function' as const,
+      function: { name, description, parameters: {} },
+    })
+    const allowed = [
+      def('mcp__sketchup-mcp-server__create_wall'),
+      def('mcp__sketchup-mcp-server__search_warehouse', '[sketchup] 在 3D Warehouse 搜索模型。返回结果列表'),
+      def('mcp__sketchup-mcp-server__download_from_warehouse'),
+    ]
+    const loader = toolsToSend(allowed, new Set()).at(-1)!.function.description
+    expect(loader).toContain('create_wall')
+    expect(loader).toContain('在线模型库（2 个）')
+    expect(loader).not.toContain('search_warehouse')
+
+    const { loaded, groups } = resolveLoadToolNames(['在线模型库'], allowed)
+    expect(loaded).toEqual([])
+    expect(groups).toEqual({ 在线模型库: ['search_warehouse：在 3D Warehouse 搜索模型', 'download_from_warehouse'] })
+    expect(resolveLoadToolNames(['search_warehouse'], allowed).loaded).toEqual([
+      'mcp__sketchup-mcp-server__search_warehouse',
+    ])
   })
 
   it('points fs_read on a drawing to the parse report instead of returning bytes', () => {

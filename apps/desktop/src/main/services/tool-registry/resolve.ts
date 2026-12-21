@@ -12,16 +12,49 @@ import {
 } from './optional-tool-defs'
 import type { ResolveToolOptions } from './types'
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * Drops what pydantic adds without telling the model anything: `title`, `default: null`, and
+ * `anyOf: [X, {type: null}]` (optional already shows as "not in required"). Sent every round.
+ */
+export function leanSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(leanSchema)
+  if (!isRecord(node)) return node
+  let out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'title' && typeof value === 'string') continue
+    if (key === 'default' && value === null) continue
+    if ((key === 'properties' || key === '$defs' || key === 'definitions') && isRecord(value)) {
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, leanSchema(child)]))
+      continue
+    }
+    out[key] = leanSchema(value)
+  }
+  if (Array.isArray(out.anyOf)) {
+    const alternatives = out.anyOf.filter((item) => !(isRecord(item) && item.type === 'null'))
+    if (alternatives.length === 1 && isRecord(alternatives[0])) {
+      const { anyOf: _anyOf, ...rest } = out
+      out = { ...alternatives[0], ...rest }
+    } else if (alternatives.length !== out.anyOf.length) {
+      out.anyOf = alternatives
+    }
+  }
+  return out
+}
+
 function normalizeToolParameters(schema?: Record<string, unknown>): Record<string, unknown> {
   if (!schema || typeof schema !== 'object') {
     return { type: 'object', properties: {} }
   }
   if (schema.type === 'object') {
-    return schema
+    return leanSchema(schema) as Record<string, unknown>
   }
   return {
     type: 'object',
-    properties: (schema.properties as Record<string, unknown> | undefined) ?? {},
+    properties: (leanSchema(schema.properties) as Record<string, unknown> | undefined) ?? {},
     required: schema.required,
   }
 }

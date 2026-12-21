@@ -9,6 +9,8 @@ export interface ToolExecutionContext {
   assistantId?: string
   memoryEnabled?: boolean
   mcpServerIds?: string[]
+  /** Pause / cancel of the owning task; aborts an in-flight MCP call. */
+  signal?: AbortSignal
 }
 
 export function sandboxFor(context: ToolExecutionContext): FilesystemSandbox {
