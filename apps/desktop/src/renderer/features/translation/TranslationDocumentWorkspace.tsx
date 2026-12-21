@@ -10,6 +10,8 @@ import { clearMeasuredDocumentPageFits } from './useFitDocumentPageContent'
 import { resolveParseBodyAttachFlags } from './document-page-preview-policy'
 import { usePdfPreviewPolicy } from './usePdfPreviewPolicy'
 import { TranslationDocumentPageRow } from './TranslationDocumentPageRow'
+import { resolveDocumentClauseLayout } from './translation-display-clauses'
+import { unjamGfmTableLines } from './translation-display-table'
 import {
   DOCUMENT_PAGE_ZOOM_DEFAULT,
   isPdfPath,
@@ -68,6 +70,28 @@ export const TranslationDocumentWorkspace = forwardRef<
   const bodyLookup = useMemo(
     () => createDocumentPageBodyLookup(activeDocument?.pageSnapshots, pages, activeDocument?.id),
     [activeDocument?.id, activeDocument?.pageSnapshots, pages],
+  )
+  const clauseProfile = useMemo(() => {
+    const entries: Array<{ pageNumber: number; text: string }> = []
+    for (const page of pages) {
+      const body = bodyLookup.get(page.pageNumber)
+      const raw = (
+        body?.plain ||
+        body?.markdown ||
+        page.translatedText ||
+        page.parsedMarkdown ||
+        page.sourceText ||
+        ''
+      ).trim()
+      if (raw) {
+        entries.push({ pageNumber: page.pageNumber, text: unjamGfmTableLines(raw).join('\n') })
+      }
+    }
+    return resolveDocumentClauseLayout(entries)
+  }, [bodyLookup, pages])
+  const clauseLayoutInRange = useMemo(
+    () => (clauseProfile ? { headed: clauseProfile.headed, continuation: true } : undefined),
+    [clauseProfile],
   )
   const handleFitPersist = useCallback(
     (pageNumber: number, fit: DocumentPageFitRecord) => {
@@ -187,6 +211,14 @@ export const TranslationDocumentWorkspace = forwardRef<
             onRemarkOpen={onRemarkOpenPageChange ? handleRemarkOpen : undefined}
             onFitPersist={isPdf ? handleFitPersist : undefined}
             documentId={activeDocument.id}
+            clauseLayout={
+              clauseProfile &&
+              clauseLayoutInRange &&
+              page.pageNumber >= clauseProfile.firstClausePage &&
+              page.pageNumber <= clauseProfile.lastClausePage
+                ? clauseLayoutInRange
+                : undefined
+            }
             />
           )
         })}

@@ -36,6 +36,7 @@ interface Props {
   onRemarkOpen?: (pageNumber: number) => void
   onFitPersist?: (pageNumber: number, fit: DocumentPageFitRecord) => void
   documentId?: string | null
+  clauseLayout?: { headed: boolean; continuation: boolean }
 }
 
 function pageHasDisplayBody(page: DocumentPageState): boolean {
@@ -70,6 +71,7 @@ export const TranslationDocumentPageRow = memo(function TranslationDocumentPageR
   onRemarkOpen,
   onFitPersist,
   documentId = null,
+  clauseLayout,
 }: Props) {
   const rowRef = useRef<HTMLDivElement>(null)
   // Do not sticky-rich neighbors — once a 6–8k OCR page stayed rich off-focus,
@@ -251,6 +253,7 @@ export const TranslationDocumentPageRow = memo(function TranslationDocumentPageR
             onFitPersist={onFitPersist}
             onRetryTranslate={onRetryTranslate}
             documentId={documentId}
+            clauseLayout={clauseLayout}
           />
         </div>
       </section>

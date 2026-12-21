@@ -37,6 +37,7 @@ const DocumentPageCard = memo(function DocumentPageCard({
   onFitPersist,
   onRetryTranslate,
   documentId = null,
+  clauseLayout,
 }: {
   page: DocumentPageState
   totalPages: number
@@ -52,6 +53,8 @@ const DocumentPageCard = memo(function DocumentPageCard({
   onRetryTranslate?: (pageNumber: number) => void
   /** Document id for the per-page fit cache. */
   documentId?: string | null
+  /** Document-level clause grid hints so single-clause and continuation pages align. */
+  clauseLayout?: { headed: boolean; continuation: boolean }
 }) {
   const pageClip = clipToPage
   const { t } = useI18n()
@@ -137,6 +140,7 @@ const DocumentPageCard = memo(function DocumentPageCard({
                 layoutBlocks={
                   mode === 'parse' && !isTranslated ? page.layoutBlocks : undefined
                 }
+                clauseLayout={clauseLayout}
               />
             )
           ) : page.status === 'error' ? (

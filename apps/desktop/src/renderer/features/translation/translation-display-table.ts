@@ -1,3 +1,5 @@
+import { looksLikeClauseDocument } from './translation-display-clauses'
+
 const MONEY_CELL_RE = /^[\d,]+(?:\.\d+)?(?:\s*(?:TZS|USD|EUR|CNY|RMB|元))?$/i
 const HEADER_HINT_RE =
   /项目|金额|索赔|依据|数量|单价|合计|名称|风险|限额|自付|免赔|保额|保险|责任|损失|损害|Item|Amount|Claim|Basis|Description|Qty|Unit|Total|Risk|Limit|Deductible|Excess|Insured|Liability|Property/i
@@ -646,6 +648,85 @@ export function reconstructTranslationTable(text: string): ReconstructedTable | 
       }
     }
   }
+  return reconstructExplicitGfmTable(trimmed)
+}
+
+export function unjamGfmTableLines(text: string): string[] {
+  const out: string[] = []
+  let colCount = 0
+  const pushRow = (cells: string[]) => out.push(`|${cells.join('|')}|`)
+  const pushJammedRows = (cells: string[]) => {
+    let index = 0
+    while (index < cells.length) {
+      pushRow(cells.slice(index, index + colCount))
+      index += colCount
+      if (cells[index] === '') index += 1
+    }
+  }
+  for (const rawLine of text.replace(/\r\n/g, '\n').split('\n')) {
+    const line = rawLine.trim()
+    if (!line.includes('|')) {
+      colCount = 0
+      out.push(line)
+      continue
+    }
+    const cells = splitPipeCells(line)
+    const sepStart = cells.findIndex((cell) => isSeparatorCell(cell))
+    if (sepStart >= 0) {
+      let sepEnd = sepStart
+      while (sepEnd < cells.length && isSeparatorCell(cells[sepEnd]!)) sepEnd += 1
+      colCount = sepEnd - sepStart
+      const header = cells.slice(0, sepStart)
+      if (header[header.length - 1] === '') header.pop()
+      if (header.length > 0) pushRow(header)
+      pushRow(cells.slice(sepStart, sepEnd))
+      const rest = cells.slice(sepEnd)
+      if (rest[0] === '') rest.shift()
+      pushJammedRows(rest)
+    } else if (colCount > 0 && cells.length >= colCount * 2) {
+      pushJammedRows(cells)
+    } else {
+      out.push(line)
+    }
+  }
+  return out
+}
+
+/**
+ * Fallback for explicit GFM tables (`|...|` + `|---|---|` + rows) whose header row
+ * does not match invoice/schedule keywords (e.g. contract clause continuation tables).
+ */
+function reconstructExplicitGfmTable(text: string): ReconstructedTable | null {
+  const lines = unjamGfmTableLines(text)
+  for (let index = 0; index < lines.length - 1; index += 1) {
+    const headerLine = lines[index]!
+    const sepLine = lines[index + 1]!
+    if (!headerLine.includes('|') || !sepLine.includes('|')) continue
+    const sepCells = splitPipeCells(sepLine)
+    if (sepCells.length < 2 || !sepCells.every((cell) => isSeparatorCell(cell))) continue
+    const headerCells = splitPipeCells(headerLine)
+    if (headerCells.length < 2) continue
+    const colCount = Math.max(headerCells.length, sepCells.length)
+    const pad = (row: string[]) =>
+      Array.from({ length: colCount }, (_, col) => row[col] ?? '')
+    const rows: string[][] = []
+    let cursor = index + 2
+    while (cursor < lines.length) {
+      const rowLine = lines[cursor]!
+      if (!rowLine.includes('|')) break
+      const rowCells = splitPipeCells(rowLine)
+      if (rowCells.length === 0 || rowCells.every((cell) => isSeparatorCell(cell))) break
+      rows.push(pad(rowCells))
+      cursor += 1
+    }
+    if (rows.length === 0) continue
+    return {
+      intro: lines.slice(0, index).join('\n').trim(),
+      headers: pad(headerCells),
+      rows,
+      outro: lines.slice(cursor).join('\n').trim(),
+    }
+  }
   return null
 }
 
@@ -663,6 +744,8 @@ function looksLikeTranslationTable(text: string, markdown?: string): boolean {
 export function usesDenseTablePageFit(text: string, markdown?: string): boolean {
   const body = (markdown ?? text).trim()
   if (!body || !looksLikeTranslationTable(body)) return false
+  // Clause pages render as prose clauses, not a grid — keep the prose 字号.
+  if (looksLikeClauseDocument(unjamGfmTableLines(body).join('\n'))) return false
   const withoutGrid = body
     .replace(/<table\b[\s\S]*?<\/table>/gi, ' ')
     .replace(/^\s*\|.*\|\s*$/gm, ' ')

@@ -5,9 +5,11 @@ import {
   isNumericDisplayCell,
   isTotalDisplayRow,
   listItemsNestUnderNumberedSection,
-  resolveTranslationListItemDepth,
-  resolveTranslationTableLayoutClass,
+  resolveTranslationListDepths,
+  resolveTranslationTableColumnWidths,
+  translationTableHeaderIsLabelRow,
 } from './translation-display-blocks'
+import { looksLikeClauseListLine } from './translation-display-clauses'
 import { layoutBlockStyle, prepareGeometryLayoutBlocks } from './pdf-layout-geometry'
 
 interface Props {
@@ -19,6 +21,8 @@ interface Props {
    * the PDF-matched box. OCR / scan pages omit this and keep flow layout.
    */
   layoutBlocks?: PdfLayoutBlock[]
+  /** Document-level clause grid hints so single-clause and continuation pages align. */
+  clauseLayout?: { headed: boolean; continuation: boolean }
 }
 
 /**
@@ -31,6 +35,7 @@ export const TranslationDocumentTranslatedText = memo(function TranslationDocume
   text,
   fontLocale = 'en',
   layoutBlocks,
+  clauseLayout,
 }: Props) {
   const localeClass =
     fontLocale === 'zh'
@@ -110,40 +115,105 @@ export const TranslationDocumentTranslatedText = memo(function TranslationDocume
     )
   }
 
-  const blocks = buildTranslationDisplayBlocks(text)
+  const blocks = buildTranslationDisplayBlocks(
+    text,
+    clauseLayout?.continuation ? { allowSingleClause: true, allowContinuation: true } : undefined,
+  )
 
   return (
     <div className={['tm-translation-doc-page-card-text', localeClass].join(' ')}>
       {blocks.map((block, index) => {
+        if (block.type === 'clauses') {
+          const withHeadings = Boolean(clauseLayout?.headed) || block.rows.some((row) => row.heading)
+          return (
+            <div
+              key={index}
+              className={[
+                'tm-doc-clauses',
+                withHeadings ? 'tm-doc-clauses--headed' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
+              {block.rows.map((row, rowIndex) => {
+                if (row.title) {
+                  return (
+                    <div key={rowIndex} className="tm-doc-clause-title">
+                      {row.title}
+                    </div>
+                  )
+                }
+                const depths = resolveTranslationListDepths(row.body)
+                const startsSection = Boolean(row.heading) && rowIndex > 0
+                const rowClass = startsSection ? ' tm-doc-clause--section-start' : ''
+                return (
+                  <div key={rowIndex} className={`tm-doc-clause${rowClass}`}>
+                    {withHeadings ? (
+                      <div className="tm-doc-clause-heading">{row.heading ?? ''}</div>
+                    ) : null}
+                    <div className="tm-doc-clause-number">{row.number ?? ''}</div>
+                    <div className="tm-doc-clause-body">
+                      {row.body.map((line, lineIndex) =>
+                        looksLikeClauseListLine(line) ? (
+                          <p
+                            key={lineIndex}
+                            className={`tm-doc-clause-item tm-doc-clause-item--depth-${Math.max(1, depths[lineIndex] ?? 1)}`}
+                          >
+                            {line}
+                          </p>
+                        ) : (
+                          <p key={lineIndex} className="tm-doc-clause-para">
+                            {line}
+                          </p>
+                        ),
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )
+        }
         if (block.type === 'table') {
-          const layoutClass = resolveTranslationTableLayoutClass(block.headers, block.rows)
+          const showHeader = translationTableHeaderIsLabelRow(block.headers)
+          const bodyRows = showHeader ? block.rows : [block.headers, ...block.rows]
+          const columnWidths = resolveTranslationTableColumnWidths(block.headers, block.rows)
           return (
             <div key={index} className="tm-translation-doc-table-wrap">
               <table
                 className={[
                   'tm-translation-doc-table',
                   'tm-translation-doc-table--flow',
-                  layoutClass,
+                  columnWidths.length > 0 ? 'tm-translation-doc-table--sized' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
               >
-                <thead>
-                  <tr>
-                    {block.headers.map((cell, cellIndex) => (
-                      <th
-                        key={cellIndex}
-                        className={
-                          isNumericDisplayCell(cell) ? 'tm-translation-doc-table-cell--num' : undefined
-                        }
-                      >
-                        {cell}
-                      </th>
+                {columnWidths.length > 0 ? (
+                  <colgroup>
+                    {columnWidths.map((width, colIndex) => (
+                      <col key={colIndex} style={{ width: `${width}%` }} />
                     ))}
-                  </tr>
-                </thead>
+                  </colgroup>
+                ) : null}
+                {showHeader ? (
+                  <thead>
+                    <tr>
+                      {block.headers.map((cell, cellIndex) => (
+                        <th
+                          key={cellIndex}
+                          className={
+                            isNumericDisplayCell(cell) ? 'tm-translation-doc-table-cell--num' : undefined
+                          }
+                        >
+                          {cell}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                ) : null}
                 <tbody>
-                  {block.rows.map((row, rowIndex) => (
+                  {bodyRows.map((row, rowIndex) => (
                     <tr
                       key={rowIndex}
                       className={isTotalDisplayRow(row) ? 'tm-translation-doc-table-row--total' : undefined}
@@ -178,12 +248,13 @@ export const TranslationDocumentTranslatedText = memo(function TranslationDocume
         }
         if (block.type === 'list') {
           const nestArabic = listItemsNestUnderNumberedSection(blocks, index)
+          const depths = resolveTranslationListDepths(block.items, {
+            nestArabicUnderSection: nestArabic,
+          })
           return (
             <ul key={index} className="tm-translation-doc-page-list">
               {block.items.map((item, itemIndex) => {
-                const depth = resolveTranslationListItemDepth(item, {
-                  nestArabicUnderSection: nestArabic,
-                })
+                const depth = depths[itemIndex] ?? 0
                 return (
                   <li
                     key={itemIndex}

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { reconstructTranslationTable } from './translation-display-table'
 import {
   buildTranslationDisplayBlocks,
+  resolveTranslationListDepths,
   resolveTranslationListItemDepth,
-  resolveTranslationTableLayoutClass,
+  resolveTranslationTableColumnWidths,
+  translationTableHeaderIsLabelRow,
 } from './translation-display-blocks'
 import {
   reflowTranslationDisplayLines,
@@ -260,17 +262,32 @@ describe('translation display layout', () => {
     expect(buildTranslationDisplayBlocks(letter).some((block) => block.type === 'table')).toBe(false)
   })
 
-  it('marks Extensions/Sub-limits grids as desc-limit for column widths', () => {
+  it('sizes table columns from content: amounts stay narrow, descriptions take the rest', () => {
+    const widths = resolveTranslationTableColumnWidths(
+      ['项目', '限额'],
+      [
+        ['罢工、暴动和民事骚乱', '2,725,000,000'],
+        ['桩基础和挡土墙工程包含在内 72小时事件包含在内 维护访问承保包含在内 交叉责任条款包含在内', '1,000,000,000'],
+        ['附加条款102', '包括'],
+      ],
+    )
+    expect(widths).toHaveLength(2)
+    expect(widths[0]!).toBeGreaterThan(70)
+    expect(widths[1]!).toBeGreaterThan(10)
+    expect(Math.round(widths[0]! + widths[1]!)).toBe(100)
+  })
+
+  it('shows a header row only when it reads like column labels', () => {
+    expect(translationTableHeaderIsLabelRow(['Claim Item', 'Amount Claimed (TZS)'])).toBe(true)
+    expect(translationTableHeaderIsLabelRow(['', '1.9.2', '除被雇主接管外，承包商的所有文档均由承包商保管和维护。'])).toBe(false)
+    expect(translationTableHeaderIsLabelRow(['Strike, Riots', '2,725,000,000'])).toBe(false)
+  })
+
+  it('reads (c) after (b) and (i) after (h) as letters, not roman numerals', () => {
     expect(
-      resolveTranslationTableLayoutClass(
-        ['Item', 'Limit'],
-        [
-          ['Strike, Riots and Civil Commotion', '2,725,000,000'],
-          ['Cross Liability Clause', 'Included'],
-          ['Loss minimisation expenses', '500,000,000 any one occurrence and in aggregate'],
-        ],
-      ),
-    ).toBe('tm-translation-doc-table--desc-limit')
+      resolveTranslationListDepths(['（a）协议书', '（b）接受函', '（c）谈判纪要', '（h）数量清单', '（i）图表']),
+    ).toEqual([1, 1, 1, 1, 1])
+    expect(resolveTranslationListDepths(['(i) inspection', '(ii) testing'])).toEqual([2, 2])
   })
 
   it('keeps letter prose that was jammed between claim pipe rows', () => {
@@ -353,5 +370,27 @@ describe('translation display layout', () => {
     const table2 = reconstructTranslationTable(physical)
     expect(table2?.headers).toHaveLength(4)
     expect(table2?.rows?.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('rebuilds jammed GFM clause tables into clause rows', () => {
+    const jammed = [
+      '| |4.20.3|雇主应按照规范中说明的详细信息，免费提供免费材料。|',
+      '|---|---|---|',
+      '| |4.20.4|经过此目视检查后，免费材料由承包商保管。| |4.21 进度报告|4.21.1|除非SCC另有规定，否则每月进度报告应由承包商编制。| | |4.21.2|报告将持续到完工为止。| | |4.21.3|每份报告应包括进度图表。|',
+    ].join('\n')
+    const blocks = buildTranslationDisplayBlocks(jammed)
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0]?.type).toBe('clauses')
+    if (blocks[0]?.type === 'clauses') {
+      expect(
+        blocks[0].rows.map((row) => [row.heading ?? '', row.number ?? '', row.body.join(' ')]),
+      ).toEqual([
+        ['', '4.20.3', '雇主应按照规范中说明的详细信息，免费提供免费材料。'],
+        ['', '4.20.4', '经过此目视检查后，免费材料由承包商保管。'],
+        ['4.21 进度报告', '4.21.1', '除非SCC另有规定，否则每月进度报告应由承包商编制。'],
+        ['', '4.21.2', '报告将持续到完工为止。'],
+        ['', '4.21.3', '每份报告应包括进度图表。'],
+      ])
+    }
   })
 })

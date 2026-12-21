@@ -16,6 +16,7 @@ import { LocalFilePathLink } from './LocalFilePathLink'
 import { sanitizeAssistantMarkdown } from './sanitize-assistant-markdown'
 import { normalizeMarkdownHtmlLineBreaksOutsideTables } from './markdown-html-breaks'
 import { prepareStreamingMarkdown } from './streaming-markdown'
+import { rehypeKatexTextWrap } from './rehype-katex-text-wrap'
 import type { CodeStyle, MessageSettings } from './message-settings'
 import { presentPmPlanMarkdownForDisplay } from '@toolman/shared'
 import { usePlanProjectDisplayName } from './PlanProjectDisplayNameContext'
@@ -83,7 +84,7 @@ export function MessageMarkdown({
   const rehypePlugins = useMemo(
     () =>
       settings.mathEngine === 'katex'
-        ? [rehypeHighlight, rehypeKatex]
+        ? [rehypeHighlight, rehypeKatex, rehypeKatexTextWrap]
         : [rehypeHighlight],
     [settings.mathEngine],
   )

@@ -12,9 +12,18 @@ import {
   normalizeTranslationSectionHeadingLine,
   splitTranslationDisplayParagraphs,
 } from './translation-paragraphs'
-import { looksLikeMoneyCell, reconstructTranslationTable } from './translation-display-table'
+import {
+  looksLikeMoneyCell,
+  reconstructTranslationTable,
+  unjamGfmTableLines,
+} from './translation-display-table'
 import { resolveDisplayPageRegions } from './translation-display-page-regions'
 import { LETTER_META_ROW_SEP } from './latin-word-spacing'
+import {
+  parseClauseDocument,
+  type ParseClauseDocumentOptions,
+  type TranslationClauseRow,
+} from './translation-display-clauses'
 
 type TranslationHeadingLevel = 1 | 2 | 3
 
@@ -30,6 +39,7 @@ type TranslationDisplayBlock =
   | { type: 'page-header'; text: string }
   | { type: 'page-footer'; text: string }
   | { type: 'table'; headers: string[]; rows: string[][] }
+  | { type: 'clauses'; rows: TranslationClauseRow[] }
 
 function resolveLetterMetaEmphasis(line: string): TranslationMetaEmphasis {
   const trimmed = line.trim()
@@ -117,6 +127,29 @@ export function resolveTranslationListItemDepth(
   }
   if (/^\d{1,2}[.、．)]\s+/.test(trimmed)) return 0
   return 0
+}
+
+const LIST_ALPHA = 'abcdefghijklmnopqrstuvwxyz'
+
+/**
+ * Depths for a whole list. `(c)` after `(b)` and `(i)` after `(h)` are letters,
+ * not roman numerals — single-item depth alone cannot tell them apart.
+ */
+export function resolveTranslationListDepths(
+  items: string[],
+  options?: { nestArabicUnderSection?: boolean },
+): (0 | 1 | 2 | 3)[] {
+  let prevLetter: string | null = null
+  return items.map((item) => {
+    const letter = /^(?:[-*+•]\s+)?[（(]?\s*([a-z])\s*[）).]/i.exec(item.trim())?.[1]?.toLowerCase()
+    if (letter && prevLetter && LIST_ALPHA.indexOf(letter) === LIST_ALPHA.indexOf(prevLetter) + 1) {
+      prevLetter = letter
+      return 1
+    }
+    const depth = resolveTranslationListItemDepth(item, options)
+    prevLetter = depth === 1 ? (letter ?? prevLetter) : null
+    return depth
+  })
 }
 
 /** True when a recent numbered section heading should nest following arabic list items. */
@@ -334,9 +367,17 @@ function coalesceAdjacentLists(blocks: TranslationDisplayBlock[]): TranslationDi
   return merged
 }
 
-function buildBodyDisplayBlocks(text: string): TranslationDisplayBlock[] {
+function buildBodyDisplayBlocks(
+  text: string,
+  clauseOptions?: ParseClauseDocumentOptions,
+): TranslationDisplayBlock[] {
   const trimmed = text.trim()
   if (!trimmed) return []
+
+  const clauses = parseClauseDocument(unjamGfmTableLines(trimmed).join('\n'), clauseOptions)
+  if (clauses) {
+    return [...blocksFromProse(clauses.intro), { type: 'clauses', rows: clauses.rows }]
+  }
 
   const table = reconstructTranslationTable(trimmed)
   if (table) {
@@ -353,7 +394,10 @@ function buildBodyDisplayBlocks(text: string): TranslationDisplayBlock[] {
 }
 
 /** Turn translated/parsed plain text into letter-like blocks (paragraphs, headings, tables). */
-export function buildTranslationDisplayBlocks(text: string): TranslationDisplayBlock[] {
+export function buildTranslationDisplayBlocks(
+  text: string,
+  clauseOptions?: ParseClauseDocumentOptions,
+): TranslationDisplayBlock[] {
   const trimmed = text.trim()
   if (!trimmed) return []
 
@@ -361,12 +405,12 @@ export function buildTranslationDisplayBlocks(text: string): TranslationDisplayB
   if (regions.header || regions.footer) {
     return [
       ...(regions.header ? [{ type: 'page-header' as const, text: regions.header }] : []),
-      ...buildBodyDisplayBlocks(regions.body),
+      ...buildBodyDisplayBlocks(regions.body, clauseOptions),
       ...(regions.footer ? [{ type: 'page-footer' as const, text: regions.footer }] : []),
     ]
   }
 
-  return buildBodyDisplayBlocks(trimmed)
+  return buildBodyDisplayBlocks(trimmed, clauseOptions)
 }
 
 export function isNumericDisplayCell(cell: string): boolean {
@@ -377,50 +421,70 @@ export function isTotalDisplayRow(row: string[]): boolean {
   return /合计|总计|Total/i.test(row[0] ?? '')
 }
 
-function averageCellLength(cells: string[]): number {
-  if (cells.length === 0) return 0
-  return cells.reduce((sum, cell) => sum + Array.from(cell.trim()).length, 0) / cells.length
+/** Visual width: CJK / full-width glyphs take two Latin columns. */
+function displayWidth(text: string): number {
+  let width = 0
+  for (const ch of text) width += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60]/.test(ch) ? 2 : 1
+  return width
 }
 
-function looksLikeShortLimitCell(cell: string): boolean {
-  const text = cell.trim()
-  if (!text) return true
-  if (looksLikeMoneyCell(text)) return true
-  if (/^\d{1,3}(?:,\d{3})+/.test(text)) return true
-  if (/^(Included|不承保|包括|Not\s+Insured|索赔的\d+%|\d+%\s*of\s+claim)/i.test(text)) {
-    return true
+function longestUnbreakable(text: string): number {
+  // CJK breaks anywhere; Latin words / amounts do not.
+  return Math.max(0, ...text.split(/[\s\u3400-\u9fff]+/).map((word) => word.length))
+}
+
+/** Latin columns that fit one line of a page-width table at page 字号. */
+const TABLE_LINE_WIDTH = 96
+
+/**
+ * Column widths (%) derived from cell content: short columns (numbers,
+ * amounts, labels) fit their text, long-text columns share the remaining width.
+ */
+export function resolveTranslationTableColumnWidths(headers: string[], rows: string[][]): number[] {
+  const colCount = Math.max(headers.length, ...rows.map((row) => row.length))
+  if (colCount < 2) return []
+  // Header labels wrap; only their longest word constrains the column.
+  const bodyRows = rows.length > 0 ? rows : [headers]
+  const stats = Array.from({ length: colCount }, (_, index) => {
+    const cells = bodyRows.map((row) => (row[index] ?? '').trim()).filter(Boolean)
+    const widths = cells.map(displayWidth)
+    const max = Math.max(1, ...widths)
+    const avg = widths.length > 0 ? widths.reduce((sum, w) => sum + w, 0) / widths.length : 1
+    const header = (headers[index] ?? '').trim()
+    const minWord = Math.max(1, longestUnbreakable(header), ...cells.map(longestUnbreakable))
+    return { max, avg, minWord }
+  })
+  const natural = stats.reduce((sum, stat) => sum + stat.max, 0)
+  let raw: number[]
+  if (natural <= TABLE_LINE_WIDTH) {
+    raw = stats.map((stat) => stat.max + 2)
+  } else {
+    const compactCap = TABLE_LINE_WIDTH * 0.22
+    const compact = stats.map((stat) => stat.max <= compactCap)
+    const compactSum = stats.reduce((sum, stat, i) => sum + (compact[i] ? stat.max + 2 : 0), 0)
+    const flexSpace = Math.max(TABLE_LINE_WIDTH - compactSum, TABLE_LINE_WIDTH * 0.4)
+    const flexWeights = stats.map((stat, i) => (compact[i] ? 0 : stat.avg + stat.max * 0.25))
+    const flexTotal = flexWeights.reduce((sum, w) => sum + w, 0) || 1
+    raw = stats.map((stat, i) =>
+      compact[i] ? stat.max + 2 : Math.max((flexWeights[i]! / flexTotal) * flexSpace, stat.minWord + 2),
+    )
   }
-  return Array.from(text).length <= 36
+  const floor = stats.map((stat) => Math.min(stat.minWord + 2, TABLE_LINE_WIDTH * 0.3))
+  raw = raw.map((w, i) => Math.max(w, floor[i]!, 4))
+  const total = raw.reduce((sum, w) => sum + w, 0)
+  return raw.map((w) => Math.round((w / total) * 1000) / 10)
 }
 
-/** Long description + short limit/status (Extensions / Sub-limits). */
-function looksLikeDescLimitTable(headers: string[], rows: string[][]): boolean {
-  if (headers.length !== 2 || rows.length < 2) return false
-  const col1 = rows.map((row) => row[0] ?? '')
-  const col2 = rows.map((row) => row[1] ?? '')
-  const shortLimits = col2.filter((cell) => looksLikeShortLimitCell(cell)).length
-  if (shortLimits >= Math.ceil(rows.length * 0.45)) return true
-  return averageCellLength(col1) >= averageCellLength(col2) * 1.2
-}
-
-/** Risk / limit / deductible style grids. */
-function looksLikeScheduleThreeColTable(headers: string[], rows: string[][]): boolean {
-  if (headers.length !== 3 || rows.length < 1) return false
-  const joined = `${headers.join(' ')} ${rows.map((row) => row.join(' ')).join(' ')}`
-  if (/风险|限额|自付|免赔|Risk|Limit|Deductible|Excess|Insured/i.test(joined)) return true
-  const col2 = rows.map((row) => row[1] ?? '')
-  const col3 = rows.map((row) => row[2] ?? '')
-  const moneyish =
-    [...col2, ...col3].filter((cell) => looksLikeMoneyCell(cell) || looksLikeShortLimitCell(cell)).length
-  return moneyish >= Math.max(2, rows.length)
-}
-
-/** Extra layout class so column % match content (desc vs limit, not label vs prose). */
-export function resolveTranslationTableLayoutClass(
-  headers: string[],
-  rows: string[][],
-): string {
-  if (looksLikeDescLimitTable(headers, rows)) return 'tm-translation-doc-table--desc-limit'
-  if (looksLikeScheduleThreeColTable(headers, rows)) return 'tm-translation-doc-table--schedule-3'
-  return ''
+/** Header row is shown as `<th>` only when it reads like column labels. */
+export function translationTableHeaderIsLabelRow(headers: string[]): boolean {
+  const cells = headers.map((cell) => cell.trim())
+  if (!cells.some(Boolean)) return false
+  return cells.every(
+    (cell) =>
+      !cell ||
+      (displayWidth(cell) <= 40 &&
+        !looksLikeMoneyCell(cell) &&
+        !/^\d+(?:\.\d+)+$/.test(cell) &&
+        !/[。；;]$/.test(cell)),
+  )
 }

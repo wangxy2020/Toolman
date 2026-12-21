@@ -2949,6 +2949,80 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
   margin-top: 0.15em;
 }
 
+/* Contract clauses: section title | clause number | body, one grid per page. */
+.tm-doc-clauses {
+  display: grid;
+  grid-template-columns: minmax(2.6em, max-content) minmax(0, 1fr);
+  column-gap: 0.9em;
+  row-gap: 0.55em;
+  width: 100%;
+  margin: 0 0 0.75em;
+}
+
+.tm-doc-clauses:last-child {
+  margin-bottom: 0;
+}
+
+.tm-doc-clauses--headed {
+  grid-template-columns: minmax(5em, 23%) minmax(2.6em, max-content) minmax(0, 1fr);
+}
+
+.tm-doc-clause {
+  display: contents;
+}
+
+.tm-doc-clause-title {
+  grid-column: 1 / -1;
+  margin-top: 0.7em;
+  font-size: 1.05em;
+  font-weight: 700;
+}
+
+.tm-doc-clause-title:first-child {
+  margin-top: 0;
+}
+
+.tm-doc-clause--section-start > * {
+  margin-top: 0.6em;
+}
+
+.tm-doc-clause-heading {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.tm-doc-clause-number {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-doc-clause-body {
+  min-width: 0;
+}
+
+.tm-doc-clause-para,
+.tm-doc-clause-item {
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.tm-doc-clause-body > * + * {
+  margin-top: 0.3em;
+}
+
+/* Hanging indent: wrapped lines align after the (a) / (i) marker. */
+.tm-doc-clause-item {
+  padding-left: 2em;
+  text-indent: -2em;
+}
+
+.tm-doc-clause-item--depth-2,
+.tm-doc-clause-item--depth-3 {
+  padding-left: 4em;
+}
+
 .tm-translation-doc-page-footnote {
   margin: 0.9em 0 0;
   padding-top: 0.55em;
@@ -3191,7 +3265,7 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
   width: auto;
 }
 
-/* 3-col Contract Data (Item / Sub-Clause / Entry): balanced, content-friendly. */
+/* 3-col Contract Data / Clauses (Title / Sub-Clause / Body): wide body column. */
 .tm-translation-doc-markdown table:has(tr > :nth-child(3):last-child),
 .tm-translation-doc-table:has(tr > :nth-child(3):last-child) {
   table-layout: fixed;
@@ -3201,19 +3275,19 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
   :is(th, td):nth-child(1),
 .tm-translation-doc-table:has(tr > :nth-child(3):last-child):not(.tm-translation-doc-table--sn-first)
   :is(th, td):nth-child(1) {
-  width: 30%;
+  width: 22%;
   max-width: none;
 }
 
 .tm-translation-doc-markdown table:has(tr > :nth-child(3):last-child) :is(th, td):nth-child(2),
 .tm-translation-doc-table:has(tr > :nth-child(3):last-child) :is(th, td):nth-child(2) {
-  width: 18%;
+  width: 13%;
   max-width: none;
 }
 
 .tm-translation-doc-markdown table:has(tr > :nth-child(3):last-child) :is(th, td):nth-child(3),
 .tm-translation-doc-table:has(tr > :nth-child(3):last-child) :is(th, td):nth-child(3) {
-  width: 52%;
+  width: 65%;
   max-width: none;
 }
 
@@ -3276,8 +3350,17 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
 }
 
 .tm-translation-doc-table.tm-translation-doc-table--flow :is(th, td) {
-  width: auto !important;
   max-width: none;
+}
+
+/* Column widths come from <colgroup> (content-measured), not nth-child guesses. */
+.tm-translation-doc-table.tm-translation-doc-table--sized {
+  table-layout: fixed;
+}
+
+.tm-translation-doc-table.tm-translation-doc-table--sized :is(th, td) {
+  width: auto !important;
+  max-width: none !important;
 }
 
 .tm-translation-doc-table-cell--num {
@@ -9386,6 +9469,7 @@ html.theme-dark .tm-dedup-error {
 
 .tm-messages-virtuoso [data-virtuoso-scroller] {
   background: var(--tm-bg);
+  overflow-x: hidden !important;
 }
 
 .tm-messages-turn {
@@ -9430,6 +9514,8 @@ html.theme-dark .tm-dedup-error {
 
 .tm-stream-body {
   margin-left: var(--tm-stream-indent);
+  min-width: 0;
+  max-width: calc(100% - var(--tm-stream-indent));
 }
 
 .tm-stream-avatar {
@@ -9564,6 +9650,7 @@ html.theme-dark .tm-dedup-error {
   flex-direction: column;
   gap: 10px;
   width: 100%;
+  min-width: 0;
 }
 
 .tm-stream-cursor {
@@ -9585,8 +9672,24 @@ html.theme-dark .tm-dedup-error {
 /* Markdown message rendering */
 .tm-md {
   width: 100%;
+  min-width: 0;
   line-height: 1.7;
   color: var(--tm-text);
+  overflow-wrap: break-word;
+}
+
+/* KaTeX renders each formula chunk as a nowrap inline-block; a long \text{…} sentence
+   would otherwise be one line wider than the message column. */
+.tm-md .katex .base:has(.mord.text) {
+  width: auto;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.tm-md .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .tm-md--concise :is(p, ul, ol) {
