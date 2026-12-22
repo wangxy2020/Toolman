@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   IpcChannel,
+  UI_ASK_SELECTION_CHANNEL,
   type Assistant,
   type KnowledgeBase,
   type P2pWorkspace,
@@ -201,6 +202,31 @@ export function useChatPageInterop(deps: {
     },
     [activeAssistant?.id, chat, notes.notes, setActiveView],
   )
+
+  const handleAskSelection = useCallback(
+    (text: string) => {
+      const trimmed = text.trim()
+      if (!trimmed) return
+      setAgentPrefillAttachments(null)
+      setAgentPrefillText(trimmed)
+      setChatPrefillRevision((value) => value + 1)
+      setActiveView('agent')
+      if (!chat.activeSessionId) {
+        void chat.createSession(activeAssistant?.id)
+      }
+    },
+    [activeAssistant?.id, chat, setActiveView],
+  )
+
+  useEffect(() => {
+    return window.api.subscribe(UI_ASK_SELECTION_CHANNEL, (payload) => {
+      const text =
+        payload && typeof payload === 'object' && 'text' in payload && typeof (payload as { text?: unknown }).text === 'string'
+          ? (payload as { text: string }).text
+          : ''
+      handleAskSelection(text)
+    })
+  }, [handleAskSelection])
 
   const handleChatWithKnowledgeFiles = useCallback(
     async (items: KnowledgeFilePanelItem[], knowledgeBase?: KnowledgeBase | null) => {

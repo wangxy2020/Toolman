@@ -4,7 +4,7 @@ export const notesPageZhCN = {
   fallbackNotebook: '笔记',
   emptyHint: '选择左侧笔记，或点击笔记本名称旁的 + 新建笔记。',
   header: {
-    chatWithNote: '带着这篇笔记聊天',
+    chatWithNote: '去提问',
     addToKnowledge: '添加到知识库',
     exportMarkdown: '导出 Markdown',
     printPdf: '打印 / PDF',

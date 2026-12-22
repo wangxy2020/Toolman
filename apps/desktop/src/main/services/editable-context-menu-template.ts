@@ -11,8 +11,9 @@ type EditableContextMenuParams = {
   }
 }
 
-type EditableContextMenuItem =
-  | { role: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'; enabled: boolean }
+export type EditableContextMenuItem =
+  | { role: 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'; label: string; enabled: boolean }
+  | { action: 'askSelection'; label: string; enabled: boolean }
   | { type: 'separator' }
 
 export function shouldAttachEditableContextMenu(contentsUrl: string): boolean {
@@ -24,24 +25,31 @@ export function buildEditableContextMenuTemplate(
   params: EditableContextMenuParams,
 ): EditableContextMenuItem[] | null {
   const flags = params.editFlags ?? {}
+  const hasSelection = Boolean(params.selectionText?.trim())
 
   if (params.isEditable) {
-    return [
-      { role: 'undo', enabled: Boolean(flags.canUndo) },
-      { role: 'redo', enabled: Boolean(flags.canRedo) },
+    const items: EditableContextMenuItem[] = [
+      { role: 'undo', label: '撤销', enabled: Boolean(flags.canUndo) },
+      { role: 'redo', label: '重做', enabled: Boolean(flags.canRedo) },
       { type: 'separator' },
-      { role: 'cut', enabled: Boolean(flags.canCut) },
-      { role: 'copy', enabled: Boolean(flags.canCopy) },
-      { role: 'paste', enabled: Boolean(flags.canPaste) },
+      { role: 'cut', label: '剪切', enabled: Boolean(flags.canCut) },
+      { role: 'copy', label: '复制', enabled: Boolean(flags.canCopy) },
+      { role: 'paste', label: '粘贴', enabled: Boolean(flags.canPaste) },
       { type: 'separator' },
-      { role: 'selectAll', enabled: Boolean(flags.canSelectAll) },
+      { role: 'selectAll', label: '全选', enabled: Boolean(flags.canSelectAll) },
     ]
+    if (hasSelection) {
+      items.push({ type: 'separator' }, { action: 'askSelection', label: '去提问', enabled: true })
+    }
+    return items
   }
 
-  if (params.selectionText?.trim()) {
+  if (hasSelection) {
     return [
-      { role: 'copy', enabled: flags.canCopy !== false },
-      { role: 'selectAll', enabled: Boolean(flags.canSelectAll) },
+      { role: 'copy', label: '复制', enabled: flags.canCopy !== false },
+      { role: 'selectAll', label: '全选', enabled: Boolean(flags.canSelectAll) },
+      { type: 'separator' },
+      { action: 'askSelection', label: '去提问', enabled: true },
     ]
   }
 

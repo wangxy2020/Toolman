@@ -472,6 +472,8 @@ export const NOTES_MOBILE_SYNC_CHANNEL = 'notes:mobile-sync' as const
 export const COMMUNITY_FEDERATED_CATALOG_CHANNEL = 'community:federated:catalog:update' as const
 export const COMMUNITY_YJS_UPDATE_CHANNEL = 'community:yjs:update' as const
 
+export const UI_ASK_SELECTION_CHANNEL = 'ui:ask-selection'
+
 export const SUBSCRIBE_CHANNELS = [
   IpcChannel.MessageStream,
   IpcChannel.MessageSessionReload,
@@ -483,6 +485,7 @@ export const SUBSCRIBE_CHANNELS = [
   IpcChannel.KnowledgeFileDedupStream,
   APP_UPDATE_STATUS_CHANNEL,
   NOTES_MOBILE_SYNC_CHANNEL,
+  UI_ASK_SELECTION_CHANNEL,
   COMMUNITY_FEDERATED_CATALOG_CHANNEL,
   COMMUNITY_YJS_UPDATE_CHANNEL,
   ...P2P_PUSH_CHANNELS,

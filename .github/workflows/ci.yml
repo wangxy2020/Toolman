@@ -156,7 +156,8 @@ jobs:
 
   p2p-native-macos:
     if: github.event_name == 'pull_request' || !startsWith(github.event.head_commit.message, 'v0.')
-    runs-on: macos-latest
+    runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
 

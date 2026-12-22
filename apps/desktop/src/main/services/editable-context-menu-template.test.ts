@@ -27,18 +27,18 @@ describe('editable context menu', () => {
         },
       }),
     ).toEqual([
-      { role: 'undo', enabled: true },
-      { role: 'redo', enabled: false },
+      { role: 'undo', label: '撤销', enabled: true },
+      { role: 'redo', label: '重做', enabled: false },
       { type: 'separator' },
-      { role: 'cut', enabled: true },
-      { role: 'copy', enabled: true },
-      { role: 'paste', enabled: true },
+      { role: 'cut', label: '剪切', enabled: true },
+      { role: 'copy', label: '复制', enabled: true },
+      { role: 'paste', label: '粘贴', enabled: true },
       { type: 'separator' },
-      { role: 'selectAll', enabled: true },
+      { role: 'selectAll', label: '全选', enabled: true },
     ])
   })
 
-  it('offers copy for selected text outside inputs', () => {
+  it('offers copy and ask-selection for selected text outside inputs', () => {
     expect(
       buildEditableContextMenuTemplate({
         isEditable: false,
@@ -46,9 +46,20 @@ describe('editable context menu', () => {
         editFlags: { canCopy: true, canSelectAll: true },
       }),
     ).toEqual([
-      { role: 'copy', enabled: true },
-      { role: 'selectAll', enabled: true },
+      { role: 'copy', label: '复制', enabled: true },
+      { role: 'selectAll', label: '全选', enabled: true },
+      { type: 'separator' },
+      { action: 'askSelection', label: '去提问', enabled: true },
     ])
+  })
+
+  it('includes ask-selection when editable fields also have selected text', () => {
+    const items = buildEditableContextMenuTemplate({
+      isEditable: true,
+      selectionText: 'selected note text',
+      editFlags: { canCopy: true },
+    })
+    expect(items?.at(-1)).toEqual({ action: 'askSelection', label: '去提问', enabled: true })
   })
 
   it('does not steal custom list/file context menus', () => {
