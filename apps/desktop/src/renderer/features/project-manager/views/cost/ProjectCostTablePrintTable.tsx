@@ -25,7 +25,7 @@ import type { ProjectCostTablePanelState } from './useProjectCostTablePanel'
 
 type CostDisplayEntry = ProjectCostTablePanelState['displayEntries'][number]
 
-type Cell = { text: ReactNode; kind?: 'num' | 'wrap' | 'center' }
+type Cell = { text: ReactNode; kind?: 'num' | 'wrap' | 'name' | 'center' }
 
 const BLANK: Cell = { text: '' }
 
@@ -71,7 +71,7 @@ export const ProjectCostTablePrintTable: FC<{ state: ProjectCostTablePanelState 
     ...(vis.subproject ? [{ text: costColumnLabel('subproject') }] : []),
     ...(vis.sectionalWork ? [{ text: costColumnLabel('sectionalWork') }] : []),
     ...(vis.code ? [{ text: costColumnLabel('code'), kind: 'center' as const }] : []),
-    ...(vis.name ? [{ text: costColumnLabel('name') }] : []),
+    ...(vis.name ? [{ text: costColumnLabel('name'), kind: 'name' as const }] : []),
     ...(vis.featureDescription ? [{ text: costColumnLabel('featureDescription') }] : []),
     ...(vis.unit ? [{ text: costColumnLabel('unit'), kind: 'center' as const }] : []),
     ...(vis.quantity ? [num(costColumnLabel('quantity'))] : []),
@@ -96,7 +96,7 @@ export const ProjectCostTablePrintTable: FC<{ state: ProjectCostTablePanelState 
     if (vis.subproject) cells.push({ text: row.subproject ?? '' })
     if (vis.sectionalWork) cells.push({ text: row.sectionalWork ?? '' })
     if (vis.code) cells.push({ text: row.code ?? '', kind: 'center' })
-    if (vis.name) cells.push({ text: row.name ?? '', kind: 'wrap' })
+    if (vis.name) cells.push({ text: row.name ?? '', kind: 'name' })
     if (vis.featureDescription) cells.push({ text: row.featureDescription ?? '', kind: 'wrap' })
     if (vis.unit) cells.push({ text: row.unit, kind: 'center' })
     if (vis.quantity) cells.push(num(formatPmDecimalDisplay(row.quantity, { blankZero: true })))
@@ -163,7 +163,7 @@ export const ProjectCostTablePrintTable: FC<{ state: ProjectCostTablePanelState 
     if (vis.subproject) cells.push({ text: sectionSubproject })
     if (vis.sectionalWork) cells.push({ text: sectionLabel })
     if (vis.code) cells.push({ text: isTop ? entry.row.code : entry.summary.code, kind: 'center' })
-    if (vis.name) cells.push({ text: isSummaryView ? nameValue : sectionLabel, kind: 'wrap' })
+    if (vis.name) cells.push({ text: isSummaryView ? nameValue : sectionLabel, kind: 'name' })
     if (vis.featureDescription) cells.push({ text: isSummaryView ? featureValue : '', kind: 'wrap' })
     if (vis.unit) cells.push({ text: isTop ? '' : (databaseSectionCurrencies[sectionKey] ?? ''), kind: 'center' })
     if (vis.quantity) cells.push(BLANK)

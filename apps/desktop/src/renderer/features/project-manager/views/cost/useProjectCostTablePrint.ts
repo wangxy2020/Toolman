@@ -40,8 +40,10 @@ export function useProjectCostTablePrint(args: {
     const table = printRootRef.current?.querySelector('table')
     if (table) {
       table.style.zoom = ''
+      table.style.width = ''
       const width = table.scrollWidth
       if (width > PRINT_CONTENT_WIDTH_PX) {
+        table.style.width = `${width}px`
         table.style.zoom = String(Math.floor((PRINT_CONTENT_WIDTH_PX / width) * 1000) / 1000)
       }
     }

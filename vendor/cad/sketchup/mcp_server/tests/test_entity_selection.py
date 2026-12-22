@@ -94,6 +94,38 @@ def test_no_ids_and_no_filters_is_an_error(monkeypatch):
     assert "entity_ids" in result["message"]
 
 
+def test_parent_alone_is_refused_without_all_contents(monkeypatch):
+    def fake_send(operation_type, payload):
+        raise AssertionError(f"must not reach SketchUp: {operation_type}")
+
+    monkeypatch.setattr(entity_ops, "_send_operation", fake_send)
+    for coro in (
+        server.create_group(name="吊顶_011", parent_id="10869"),
+        server.delete_entity(parent_id="10869"),
+        server.set_layer(layer="Walls", parent_id="10869"),
+        server.move_into_group(target_id="1", parent_id="10869"),
+    ):
+        result = _run(coro)
+        assert result["status"] == "error"
+        assert "all_contents" in result["message"]
+
+
+def test_parent_alone_with_all_contents_takes_everything(monkeypatch):
+    sent = []
+
+    def fake_send(operation_type, payload):
+        sent.append((operation_type, payload))
+        if operation_type == "query_entities":
+            return {"entities": [{"entityID": "11", "name": "墙_1", "parent": "01_结构"}, {"entityID": "12", "name": "地面_1", "parent": "01_结构"}]}
+        return {"status": "success", "entity_ids": ["99"]}
+
+    monkeypatch.setattr(entity_ops, "_send_operation", fake_send)
+    result = _run(server.create_group(name="全部", parent_id="10869", all_contents=True))
+
+    assert sent[-1] == ("create_group", {"entity_ids": ["11", "12"], "name": "全部"})
+    assert result["selected_ids"] == ["11", "12"]
+
+
 def test_a_bridge_that_ignores_parent_id_is_reported(monkeypatch):
     def fake_send(operation_type, payload):
         if operation_type == "query_entities":

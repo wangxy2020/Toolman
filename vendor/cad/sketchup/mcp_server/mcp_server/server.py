@@ -5667,6 +5667,7 @@ def _ids_or_selection(
     layer: str | None,
     name_contains: str | None,
     entity_type: str | None,
+    all_contents: bool = False,
 ) -> tuple[list[str], dict[str, Any]]:
     """Explicit ids win; otherwise the filters pick the direct contents of parent_id."""
     ids = [str(i) for i in entity_ids or [] if str(i).strip()]
@@ -5680,6 +5681,14 @@ def _ids_or_selection(
     if not any([parent_id, layer, name_contains, entity_type]):
         raise ValueError(
             "pass entity_ids, or select by parent_id / layer / name_contains / entity_type"
+        )
+    if parent_id and not any([layer, name_contains, entity_type]) and not all_contents:
+        raise ValueError(
+            f"parent_id only limits where the selection looks; it is not where a new group goes. "
+            f"parent_id alone would take everything inside {parent_id}, so pass all_contents=true if "
+            f"that is meant, or narrow it with name_contains / layer / entity_type "
+            f"(e.g. parent_id={parent_id!r}, name_contains=\"吊顶\"), or pass entity_ids. "
+            "A group always needs members: SketchUp cannot keep an empty group"
         )
     from mcp_server.tools.entity_ops import select_entity_ids
 
@@ -5719,21 +5728,27 @@ async def delete_entity(
     layer: str | None = None,
     name_contains: str | None = None,
     entity_type: str | None = None,
+    all_contents: bool = False,
 ) -> TextContent:
     """Delete entities (nested ones included). The result lists deleted ids and not_deleted (missing, or gone with a deleted parent).
+
+    Deleting a group deletes everything inside it. To delete a group itself, pass its id in entity_ids.
 
     Args:
         entity_ids: ids to delete.
         parent_id / layer / name_contains / entity_type: instead of entity_ids (the last three
             not together with them), act on every entity directly inside parent_id (id or exact name; the
-            model's top level when omitted) that matches all given filters; parent_id alone
-            takes everything inside that group. E.g. parent_id="01_结构", name_contains="墙".
-            The result's ``selected_names`` lists what was picked.
+            model's top level when omitted) that matches all given filters.
+            E.g. parent_id="01_结构", name_contains="墙". The result's ``selected_names`` lists what was picked.
+        all_contents: with parent_id and no other filter, delete everything inside that group
+            (the group itself stays). Without it, parent_id alone is refused.
     """
     from mcp_server.tools.entity_ops import dumps_result, delete_entity as _delete
 
     try:
-        ids, selection = _ids_or_selection(entity_ids, parent_id, layer, name_contains, entity_type)
+        ids, selection = _ids_or_selection(
+            entity_ids, parent_id, layer, name_contains, entity_type, all_contents
+        )
         result = _with_selection(_delete(entity_ids=ids), selection)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
@@ -5748,6 +5763,7 @@ async def set_layer(
     from_layer: str | None = None,
     name_contains: str | None = None,
     entity_type: str | None = None,
+    all_contents: bool = False,
 ) -> TextContent:
     """Assign entities to a layer/tag (creates the layer if missing).
 
@@ -5756,13 +5772,17 @@ async def set_layer(
         entity_ids: ids to move to the layer.
         parent_id / from_layer / name_contains / entity_type: instead of entity_ids (not together
             with them), pick every entity directly inside parent_id (id or exact name; the model's top level when omitted) matching
-            all given filters (parent_id alone takes everything inside); from_layer matches the current layer.
+            all given filters; from_layer matches the current layer.
             The result's ``selected_names`` lists what was picked.
+        all_contents: with parent_id and no other filter, take everything inside that group.
+            Without it, parent_id alone is refused.
     """
     from mcp_server.tools.entity_ops import dumps_result, set_layer as _set_layer
 
     try:
-        ids, selection = _ids_or_selection(entity_ids, parent_id, from_layer, name_contains, entity_type)
+        ids, selection = _ids_or_selection(
+            entity_ids, parent_id, from_layer, name_contains, entity_type, all_contents
+        )
         result = _with_selection(_set_layer(entity_ids=ids, layer=layer), selection)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
@@ -5777,28 +5797,34 @@ async def create_group(
     layer: str | None = None,
     name_contains: str | None = None,
     entity_type: str | None = None,
+    all_contents: bool = False,
 ) -> TextContent:
     """Group existing entities under a named group (select + Make Group in SketchUp).
 
-    Members must share one parent. Entities inside a group become a sub-group of that
-    group (a second-level group), and the members move (no copies are left behind).
-    The result's ``parent`` is where the new group sits. Example: all walls of group
-    01_结构 into a sub-group 013_墙 -> create_group(name="013_墙", parent_id="01_结构", name_contains="墙")
-    or layer="Walls".
+    A group is made from its members; SketchUp cannot hold an empty group. Members must
+    share one parent, and the new group sits in that parent: members inside 01_结构 become
+    a sub-group of 01_结构 (a second-level group). The members move (no copies are left
+    behind). The result's ``parent`` is where the new group sits. Example: the ceilings of
+    group 01_结构 into a sub-group 吊顶_011 ->
+    create_group(name="吊顶_011", parent_id="01_结构", name_contains="吊顶").
 
     Args:
         name: name of the new group.
         entity_ids: ids of the members (not the parent group's id).
         parent_id / layer / name_contains / entity_type: instead of entity_ids (the last three
-            not together with them), act on every entity directly inside parent_id (id or exact name; the
-            model's top level when omitted) that matches all given filters; parent_id alone
-            takes everything inside that group. E.g. parent_id="01_结构", name_contains="墙".
+            not together with them), the members are every entity directly inside parent_id
+            (id or exact name; the model's top level when omitted) that matches all given filters.
+            parent_id is where the members are looked up, not a destination.
             The result's ``selected_names`` lists what was picked.
+        all_contents: with parent_id and no other filter, wrap everything inside that group.
+            Without it, parent_id alone is refused.
     """
     from mcp_server.tools.entity_ops import create_group as _group, dumps_result
 
     try:
-        ids, selection = _ids_or_selection(entity_ids, parent_id, layer, name_contains, entity_type)
+        ids, selection = _ids_or_selection(
+            entity_ids, parent_id, layer, name_contains, entity_type, all_contents
+        )
         result = _with_selection(_group(entity_ids=ids, name=name), selection)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
@@ -5825,6 +5851,7 @@ async def move_into_group(
     layer: str | None = None,
     name_contains: str | None = None,
     entity_type: str | None = None,
+    all_contents: bool = False,
 ) -> TextContent:
     """Move groups/components into another group or component (the Outliner drag).
 
@@ -5838,14 +5865,18 @@ async def move_into_group(
         entity_ids: ids to move.
         parent_id / layer / name_contains / entity_type: instead of entity_ids (the last three
             not together with them), act on every entity directly inside parent_id (id or exact name; the
-            model's top level when omitted) that matches all given filters; parent_id alone
-            takes everything inside that group. E.g. parent_id="01_结构", name_contains="墙".
+            model's top level when omitted) that matches all given filters. parent_id is where they
+            are looked up; target_id is where they go. E.g. parent_id="01_结构", name_contains="墙".
             The result's ``selected_names`` lists what was picked.
+        all_contents: with parent_id and no other filter, move everything inside that group.
+            Without it, parent_id alone is refused.
     """
     from mcp_server.tools.entity_ops import dumps_result, move_into_group as _move_into
 
     try:
-        ids, selection = _ids_or_selection(entity_ids, parent_id, layer, name_contains, entity_type)
+        ids, selection = _ids_or_selection(
+            entity_ids, parent_id, layer, name_contains, entity_type, all_contents
+        )
         result = _with_selection(_move_into(entity_ids=ids, target_id=target_id), selection)
         return TextContent(type="text", text=dumps_result(result))
     except Exception as exc:  # noqa: BLE001
