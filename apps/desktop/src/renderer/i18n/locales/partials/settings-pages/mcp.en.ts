@@ -33,8 +33,7 @@ export const settingsPagesMcpEn = {
       installFailed: 'Install failed: {{message}}',
       statusInstalled: 'SuBridge installed',
       statusMissing: 'SuBridge not installed in SketchUp Plugins',
-      skillHint:
-        'Enabling the SketchUp skill does not turn this MCP on; enable it here separately (off by default).',
+      skillHint: 'Enable it here separately (off by default).',
     },
     test: {
       success: 'Connected{{toolCount}}{{serverName}}',
@@ -71,7 +70,7 @@ export const settingsPagesMcpEn = {
         'excel-mcp-server':
           'Excel prefers .xlsx; .xls converts to xlsx for review/cell edits/highlights (style-preserving at cell level; full workbook rewrite is not bit-exact; Node.js 20+)',
         'sketchup-mcp-server':
-          'SketchUp interior/space modeling. Requires SketchUp 2021+, SuBridge (use Install / Update SuBridge), and uv; disabled by default. If Bridge does not auto-start after code changes, open SketchUp → Extensions → Developer → Ruby Console and run: load \'su_bridge/lib/su_bridge.rb\' then SuBridge.start.',
+          'Interior/space modeling in SketchUp. Requires SketchUp 2021+, SuBridge, and uv.',
         dify: 'Search Dify knowledge bases (built-in)',
         hub: 'Unified gateway that aggregates all MCP tools (built-in)',
         'local-db': 'Access local PostgreSQL database',

@@ -175,8 +175,7 @@ function defaultSketchupMcpServerPreset(): McpServerConfig {
   return {
     id: SKETCHUP_MCP_SERVER_ID,
     name: 'SketchUp MCP',
-    description:
-      'SketchUp 室内/空间建模（需本机 SketchUp + SuBridge + uv；默认关闭。Bridge 需手动启动时：扩展 → 开发人员 → Ruby 控制台执行 load \'su_bridge/lib/su_bridge.rb\'；SuBridge.start）',
+    description: '在 SketchUp 中做室内/空间建模，需 SketchUp 2021+、SuBridge 与 uv。',
     type: 'stdio',
     enabled: isDefaultEnabledMcpServer(SKETCHUP_MCP_SERVER_ID),
     command: 'uv',

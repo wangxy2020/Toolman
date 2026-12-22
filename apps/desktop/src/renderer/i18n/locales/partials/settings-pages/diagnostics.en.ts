@@ -171,6 +171,7 @@ export const settingsPagesDiagnosticsEn = {
     title: 'About',
     tagline: 'An AI assistant built for creators',
     githubAriaLabel: 'Open Toolman repository on GitHub',
+    giteeAriaLabel: 'Open Toolman repository on Gitee',
     licenseHint: 'GNU Affero General Public License v3.0 or later',
     autoUpdate: 'Automatic updates',
     autoUpdateHint: 'When enabled, checks and downloads updates automatically and installs on quit.',
@@ -179,7 +180,7 @@ export const settingsPagesDiagnosticsEn = {
     links: {
       docs: 'Documentation',
       changelog: 'Changelog',
-      website: 'Website',
+      website: 'Web Version',
       license: 'Open-source license',
       thirdParty: 'Third-party notices',
       feedback: 'Feedback',

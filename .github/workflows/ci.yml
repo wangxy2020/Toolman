@@ -155,7 +155,12 @@ jobs:
         run: pnpm --filter @toolman/desktop test
 
   p2p-native-macos:
-    if: github.event_name == 'pull_request' || !startsWith(github.event.head_commit.message, 'v0.')
+    # 发布推送（备份提交以 v0. 开头、版本号 bump 提交以 chore: bump version 开头）时
+    # 跳过本 job，避免与 Release Desktop 的 build-macos 争抢 macOS runner
+    if: >-
+      github.event_name == 'pull_request'
+      || (!startsWith(github.event.head_commit.message, 'v0.')
+        && !startsWith(github.event.head_commit.message, 'chore: bump version'))
     runs-on: macos-15
     timeout-minutes: 45
     steps:

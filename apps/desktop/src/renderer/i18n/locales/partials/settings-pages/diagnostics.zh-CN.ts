@@ -167,6 +167,7 @@ export const settingsPagesDiagnosticsZhCN = {
     title: '关于我们',
     tagline: '一款为创造者而生的 AI 助手',
     githubAriaLabel: '在 GitHub 打开 Toolman 仓库',
+    giteeAriaLabel: '在 Gitee 打开 Toolman 仓库',
     licenseHint: 'GNU Affero General Public License v3.0 或更高版本',
     autoUpdate: '自动更新',
     autoUpdateHint: '开启后将自动检查并下载更新，退出应用时安装。',
@@ -175,7 +176,7 @@ export const settingsPagesDiagnosticsZhCN = {
     links: {
       docs: '帮助文档',
       changelog: '更新日志',
-      website: '官方网站',
+      website: '网页版',
       license: '开源许可证',
       thirdParty: '第三方组件声明',
       feedback: '意见反馈',

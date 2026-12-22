@@ -4,7 +4,7 @@ import { useI18n } from '../../i18n/useI18n'
 import { recordProvenanceBeacon } from '../../lib/record-provenance-beacon'
 import { SettingsToggle } from './SettingsShared'
 import { AboutJoinUsModal } from './AboutJoinUsModal'
-import { TOOLMAN_GITHUB_URL, ABOUT_EXTERNAL_LINK_URLS } from './about-settings.constants'
+import { TOOLMAN_GITHUB_URL, TOOLMAN_GITEE_URL, ABOUT_EXTERNAL_LINK_URLS } from './about-settings.constants'
 import { useAppUpdate } from './useAppUpdate'
 
 const ABOUT_LINK_IDS = [
@@ -30,6 +30,14 @@ function LinkRowIcon() {
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
       <polyline points="14 2 14 8 20 8" />
+    </svg>
+  )
+}
+
+function IconGitee({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.63c0 .327.266.592.593.592h5.63c.982 0 1.778-.796 1.778-1.778v-.296a.593.593 0 0 0-.592-.593h-4.15a.592.592 0 0 1-.592-.592v-1.482a.593.593 0 0 1 .593-.592h6.815c.327 0 .593.265.593.592v3.408a4 4 0 0 1-4 4H5.926a.593.593 0 0 1-.593-.593V9.778a4.444 4.444 0 0 1 4.445-4.444h8.296Z" />
     </svg>
   )
 }
@@ -95,15 +103,26 @@ export function AboutSettingsPanel() {
       <div className="tm-about-card">
         <div className="tm-about-card-header">
           <h2 className="tm-about-card-title">{t('settings.about.title')}</h2>
-          <button
-            type="button"
-            className="tm-about-icon-btn tm-about-icon-btn--github"
-            title="GitHub"
-            aria-label={t('settings.about.githubAriaLabel')}
-            onClick={() => openExternal(TOOLMAN_GITHUB_URL)}
-          >
-            <IconGithub size={24} />
-          </button>
+          <div className="tm-about-card-header-actions">
+            <button
+              type="button"
+              className="tm-about-icon-btn tm-about-icon-btn--gitee"
+              title="Gitee"
+              aria-label={t('settings.about.giteeAriaLabel')}
+              onClick={() => openExternal(TOOLMAN_GITEE_URL)}
+            >
+              <IconGitee size={20} />
+            </button>
+            <button
+              type="button"
+              className="tm-about-icon-btn tm-about-icon-btn--github"
+              title="GitHub"
+              aria-label={t('settings.about.githubAriaLabel')}
+              onClick={() => openExternal(TOOLMAN_GITHUB_URL)}
+            >
+              <IconGithub size={24} />
+            </button>
+          </div>
         </div>
 
         <div className="tm-about-hero">
@@ -127,7 +146,7 @@ export function AboutSettingsPanel() {
         </div>
 
         {showStatusHint ? <p className="tm-about-update-status">{updateStatusHint}</p> : null}
-        {status?.error && status.phase !== 'error' ? (
+        {status?.error && status.phase !== 'error' && status.enabled ? (
           <p className="tm-about-update-hint">{status.error}</p>
         ) : null}
 

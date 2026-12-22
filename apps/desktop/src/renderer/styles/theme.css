@@ -14793,6 +14793,22 @@ html.theme-dark .tm-agent-workdir-browse {
   cursor: pointer;
 }
 
+.tm-about-card-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tm-about-icon-btn--gitee {
+  width: 40px;
+  height: 40px;
+  color: #c71d23;
+}
+
+.tm-about-icon-btn--gitee:hover {
+  background: var(--tm-hover);
+}
+
 .tm-about-icon-btn--github {
   width: 40px;
   height: 40px;

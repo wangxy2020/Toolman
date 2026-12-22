@@ -116,9 +116,13 @@ export function McpServerRow({
       </div>
       {hasBody ? (
         <div className="tm-mcp-server-body">
-          {description ? <div className="tm-mcp-server-desc">{description}</div> : null}
-          {isSketchup ? (
-            <div className="tm-mcp-server-desc">{t('settings.mcp.cadBridge.skillHint')}</div>
+          {description || isSketchup ? (
+            <div className="tm-mcp-server-desc">
+              {description}
+              {isSketchup
+                ? `${description ? ' ' : ''}${t('settings.mcp.cadBridge.skillHint')}`
+                : null}
+            </div>
           ) : null}
           {bridgeStatusLabel ? <div className="tm-mcp-server-test">{bridgeStatusLabel}</div> : null}
           {cmdLine ? <div className="tm-mcp-server-cmd">{cmdLine}</div> : null}
