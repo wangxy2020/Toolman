@@ -199,3 +199,53 @@ jobs:
         env:
           TOOLMAN_UPDATE_CHANNEL: ${{ inputs.channel }}
         run: bash scripts/verify-update-feed.sh "$TOOLMAN_UPDATE_FEED_URL" "$TOOLMAN_UPDATE_CHANNEL" darwin arm64
+
+  sync-gitee:
+    needs: [publish-github-release]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Sync code and tag to Gitee via SSH
+        env:
+          GITEE_SSH_KEY: ${{ secrets.GITEE_SSH_KEY }}
+          GITEE_REPO: git@gitee.com:wangxy9527/toolman.git
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$GITEE_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -T 10 gitee.com >> ~/.ssh/known_hosts
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git remote add gitee "$GITEE_REPO" || git remote set-url gitee "$GITEE_REPO"
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes" git push gitee HEAD:refs/heads/main --follow-tags
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          path: release-artifacts
+
+      - name: Flatten artifacts for Gitee upload
+        run: |
+          mkdir -p release-upload
+          find release-artifacts -type f \( -name '*.dmg' -o -name '*-Portable.exe' -o -name '*-manifest.json' \) -exec cp {} release-upload/ \;
+          ls -la release-upload/
+
+      - name: Create Gitee Release and upload assets
+        uses: nICEnnnnnnnLee/action-gitee-release@master
+        with:
+          gitee_action: create_release
+          gitee_owner: wangxy9527
+          gitee_repo: toolman
+          gitee_token: ${{ secrets.GITEE_TOKEN }}
+          gitee_tag_name: ${{ github.ref_name }}
+          gitee_release_name: Toolman ${{ github.ref_name }}
+          gitee_release_body: "Synced from GitHub Release ${{ github.ref_name }}"
+          gitee_target_commitish: main
+          gitee_files: |
+            release-upload/*
+          gitee_upload_retry_times: 3
