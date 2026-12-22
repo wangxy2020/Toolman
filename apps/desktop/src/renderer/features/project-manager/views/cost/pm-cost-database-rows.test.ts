@@ -659,6 +659,50 @@ describe('mergeMeteringFetchRows', () => {
     })
   })
 
+  it('rebuilds polluted practice rows from the price list by 子项目+分部工程+编码', () => {
+    const makePrice = (sectionalWork: string, code: string, name: string, quantity: number, unitPrice: number) => {
+      const row = createEmptyCostRow(0, 'comprehensive', null, 'proj-1')
+      row.code = code
+      row.name = name
+      row.subproject = 'Iringa'
+      row.sectionalWork = sectionalWork
+      row.quantity = quantity
+      row.unitPrice = unitPrice
+      return row
+    }
+    const price = [
+      makePrice('Schedule1', '3.1', '400 kV bus bar disconnector', 12, 38676),
+      makePrice('Schedule3', '3.1', 'Design of Gantries', 1, 110608),
+      makePrice('Schedule4', '3.1', '400 kV bus bar disconnector', 12, 13448175),
+    ]
+    // Schedule1 carries the Schedule4 rate, Schedule3 carries the Schedule4 row, Schedule4 is lost.
+    const pollutedS1 = { ...price[0]!, id: 'keep-s1', unitPrice: 13448175 }
+    const pollutedS3 = {
+      ...price[0]!,
+      id: 'keep-s3',
+      sectionalWork: 'Schedule3',
+      quantity: 12,
+      unitPrice: 13448175,
+    }
+    const fetched = createEmptyCostRow(0, 'budgetQuota', null, 'proj-1')
+    fetched.code = '3.1'
+    fetched.subproject = 'Iringa'
+    fetched.sectionalWork = 'Schedule1'
+    fetched.ipcAmounts = { '5': 464112 }
+
+    const next = mergeMeteringFetchRows([pollutedS1, pollutedS3], [fetched], price)
+
+    expect(
+      next.map((row) => [row.sectionalWork, row.code, row.name, row.quantity, row.unitPrice]),
+    ).toEqual([
+      ['Schedule1', '3.1', '400 kV bus bar disconnector', 12, 38676],
+      ['Schedule3', '3.1', 'Design of Gantries', 1, 110608],
+      ['Schedule4', '3.1', '400 kV bus bar disconnector', 12, 13448175],
+    ])
+    expect(next[0]).toMatchObject({ id: 'keep-s1', ipcAmounts: { '5': 464112 } })
+    expect(next[1]?.id).toBe('keep-s3')
+  })
+
   it('uses the synced price list as the base when practice rows are empty', () => {
     const price = createEmptyCostRow(0, 'comprehensive', null, 'proj-1')
     price.code = '1.1'

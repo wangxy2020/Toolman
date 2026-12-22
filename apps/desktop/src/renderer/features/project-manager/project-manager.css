@@ -5743,6 +5743,90 @@ button.tm-pm-gantt-col-menu-action:disabled {
   }
 }
 
+/*
+ * Cost table print: a full, non-virtualized table portaled to <body> while printing.
+ * On screen it sits off-canvas at the printable width so it can be measured and zoomed
+ * to fit one landscape page wide.
+ */
+.tm-pm-cost-print-root {
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  width: 277mm;
+  visibility: hidden;
+  pointer-events: none;
+  background: #fff;
+  color: #111;
+}
+
+.tm-pm-cost-print-table {
+  width: 100%;
+  table-layout: auto;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-family: system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 7.5pt;
+  line-height: 1.25;
+}
+
+.tm-pm-cost-print-table thead {
+  display: table-header-group;
+}
+
+.tm-pm-cost-print-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.tm-pm-cost-print-th,
+.tm-pm-cost-print-td {
+  border: 0.5pt solid #bbb;
+  padding: 1.5px 3px;
+  vertical-align: middle;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.tm-pm-cost-print-th {
+  background: #f2f2f2;
+  font-weight: 600;
+  white-space: normal;
+  text-align: center;
+}
+
+.tm-pm-cost-print-td--num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tm-pm-cost-print-td--center {
+  text-align: center;
+}
+
+.tm-pm-cost-print-td--wrap {
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.tm-pm-cost-print-summary .tm-pm-cost-print-td {
+  background: #f7f7f7;
+  font-weight: 600;
+}
+
+@media print {
+  body.tm-pm-cost-printing > #root {
+    display: none !important;
+  }
+
+  body.tm-pm-cost-printing .tm-pm-cost-print-root {
+    position: static;
+    left: auto;
+    width: 100%;
+    visibility: visible;
+  }
+}
+
 /* Cost list page shell (table reuses resource-table chrome; columns differ). */
 .tm-pm-cost-table-page {
   display: flex;

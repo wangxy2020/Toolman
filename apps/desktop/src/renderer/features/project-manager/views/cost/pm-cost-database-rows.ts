@@ -277,6 +277,39 @@ function indexPriceListByTriple(
   return byExact
 }
 
+/**
+ * Price-list rows are the source of truth for 子项目 / 分部工程 / 编码 and contract fields.
+ * Existing rows only contribute their id and locally entered metering values when the
+ * full triple matches; rows whose triple is not in the price list are dropped, and
+ * price-list rows missing from the table are restored.
+ */
+function rebaseMeteringRowsOnPriceList(
+  existing: readonly PmCostRow[],
+  priceList: readonly PmCostRow[],
+): PmCostRow[] {
+  const existingByKey = new Map<string, PmCostRow>()
+  const keyless: PmCostRow[] = []
+  for (const row of existing) {
+    const key = meteringFetchMatchKey(row)
+    if (!key) {
+      keyless.push(row)
+      continue
+    }
+    if (!existingByKey.has(key)) existingByKey.set(key, row)
+  }
+  const rebased = priceList.map((price) => {
+    const prev = existingByKey.get(meteringFetchMatchKey(price))
+    if (!prev) return { ...price }
+    return {
+      ...applyPriceListContractFields(prev, price),
+      code: price.code,
+      sectionalWork: price.sectionalWork,
+      subproject: price.subproject,
+    }
+  })
+  return [...rebased, ...keyless]
+}
+
 /** Overlay 本期 / 往期 / IPC amounts onto the current table by item+schedule+lot. */
 export function mergeMeteringFetchRows(
   existing: readonly PmCostRow[],
@@ -285,11 +318,9 @@ export function mergeMeteringFetchRows(
 ): PmCostRow[] {
   const byPrice = indexPriceListByTriple(priceList)
   const base =
-    existing.length > 0
-      ? existing
-      : priceList.length > 0
-        ? priceList
-        : []
+    priceList.length > 0
+      ? rebaseMeteringRowsOnPriceList(existing, priceList)
+      : existing
   if (base.length === 0) {
     // No price list to anchor contract rates — do not present metering unitPrice as 单价.
     return sanitizeMeteringCatalogRows(

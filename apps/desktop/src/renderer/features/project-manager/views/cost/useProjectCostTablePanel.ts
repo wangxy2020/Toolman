@@ -218,7 +218,13 @@ export function useProjectCostTablePanel({
     editingProject, rows, rowsRef, summaryRows, dirty, applyCatalogRows: load.applyCatalogRows,
     cleanFingerprintRef, onProjectsChange, setSaving, setStatusFeedback, t,
   })
-  const { handlePrint } = useProjectCostTablePrint({ editingProject, t })
+  const { handlePrint, printing, printRootRef } = useProjectCostTablePrint({
+    editingProject,
+    printTitle: viewFilter === 'meteringTable'
+      ? t('projectManagerPage.costTable.views.meteringTable')
+      : t('projectManagerPage.costTable.printTitle'),
+    t,
+  })
   const rowsApi = useProjectCostTableRows({
     canEdit, addType: view.addType, viewFilter, sectionFilter, viewApplicable,
     selectedId, setSelectedId, setDirty, setSummaryRows, updateRows: load.updateRows,
@@ -345,7 +351,7 @@ export function useProjectCostTablePanel({
 
   return buildProjectCostTablePanelState({
     panelRootRef, tableScrollRef, headerPinInnerRef, hTrackRef, contextMenuRef, formulaInputRef,
-    isPractice, isDatabase, isAllScope, editingProject, canEdit, practiceScopeId,
+    printing, printRootRef, isPractice, isDatabase, isAllScope, editingProject, canEdit, practiceScopeId,
     totalPriceColumnLabel: selection.totalPriceColumnLabel, costColumnLabel, autoColWidths, rowHeights,
     rows, dirty, byId: view.byId, childrenByParentId: view.childrenByParentId,
     selectedRow: view.selectedRow, sectionalOptions: view.sectionalOptions,

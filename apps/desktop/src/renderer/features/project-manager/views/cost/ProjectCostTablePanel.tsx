@@ -1,5 +1,6 @@
 import type { FC } from 'react'
 import { useCallback } from 'react'
+import { createPortal } from 'react-dom'
 
 import { useI18n } from '../../../../i18n/useI18n'
 import { ProjectCostMenuBar, type CostMenuAction } from './ProjectCostMenuBar'
@@ -7,6 +8,7 @@ import { ProjectCostTableBody } from './ProjectCostTableBody'
 import { ProjectCostTableDialogs } from './ProjectCostTableDialogs'
 import { ProjectCostTableHeader } from './ProjectCostTableHeader'
 import { ProjectCostTableMenus } from './ProjectCostTableMenus'
+import { ProjectCostTablePrintTable } from './ProjectCostTablePrintTable'
 import {
   useProjectCostTablePanel,
   type ProjectCostTablePanelProps,
@@ -208,6 +210,15 @@ const ProjectCostTablePanel: FC<Props> = (props) => {
         </div>
       </footer>
       )}
+
+      {state.printing && canEdit && !showReservedView
+        ? createPortal(
+            <div ref={state.printRootRef} className="tm-pm-cost-print-root">
+              <ProjectCostTablePrintTable state={state} />
+            </div>,
+            document.body,
+          )
+        : null}
 
       {showReservedView ? null : <ProjectCostTableMenus state={state} />}
       <ProjectCostTableDialogs panelProps={props} state={state} />
