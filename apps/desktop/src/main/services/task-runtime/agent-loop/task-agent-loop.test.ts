@@ -551,15 +551,16 @@ describe('task agent loop', () => {
     ])
     expect(first.at(-1)!.function.description).toContain('search_warehouse')
     expect(first.at(-1)!.function.description).toContain('toolman_floorplan_parse_pipeline')
-    expect(names(toolsToSend(allowed, new Set(), true))).toEqual([
+    const fp = toolsToSend(allowed, new Set(), true)
+    expect(names(fp)).toEqual([
       'toolman_finish_task',
       'toolman_floorplan_parse_pipeline',
-      'bash',
       'mcp__sketchup-mcp-server__create_group',
       'mcp__sketchup-mcp-server__apply_material',
       'mcp__sketchup-mcp-server__execute_project_model',
       LOAD_TOOLS_NAME,
     ])
+    expect(fp.at(-1)!.function.description).toContain('bash')
 
     const { loaded, unknown } = resolveLoadToolNames(['search_warehouse', 'nope'], allowed)
     expect(loaded).toEqual(['mcp__sketchup-mcp-server__search_warehouse'])
@@ -567,6 +568,41 @@ describe('task agent loop', () => {
     const after = toolsToSend(allowed, new Set(loaded))
     expect(names(after)).toContain('mcp__sketchup-mcp-server__search_warehouse')
     expect(after.at(-1)!.function.description).not.toContain('search_warehouse')
+  })
+
+  it('keeps floorplan pipeline tools resident only when the SketchUp MCP toolset is available', () => {
+    const def = (name: string, description = '') => ({
+      type: 'function' as const,
+      function: { name, description, parameters: {} },
+    })
+    const localFloorplan = [
+      def('toolman_floorplan_parse_pipeline'),
+      def('toolman_floorplan_model_pipeline'),
+      def('toolman_read_design_model'),
+      def('toolman_correct_interpretation'),
+    ]
+    const names = (tools: ReturnType<typeof toolsToSend>) => tools.map((tool) => tool.function.name)
+
+    const withoutMcp = toolsToSend(localFloorplan, new Set(), true)
+    expect(names(withoutMcp)).toEqual([
+      'toolman_read_design_model',
+      'toolman_correct_interpretation',
+      LOAD_TOOLS_NAME,
+    ])
+    expect(withoutMcp.at(-1)!.function.description).toContain('toolman_floorplan_model_pipeline')
+
+    const withMcp = toolsToSend(
+      [...localFloorplan, def('mcp__sketchup-mcp-server__execute_project_model')],
+      new Set(),
+      true,
+    )
+    expect(names(withMcp)).toEqual([
+      'toolman_floorplan_parse_pipeline',
+      'toolman_floorplan_model_pipeline',
+      'toolman_read_design_model',
+      'toolman_correct_interpretation',
+      'mcp__sketchup-mcp-server__execute_project_model',
+    ])
   })
 
   it('shows narrow tool families as one category and lists them on request', () => {

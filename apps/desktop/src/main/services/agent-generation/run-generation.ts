@@ -192,6 +192,7 @@ export async function runGeneration(opts: RunGenerationOptions): Promise<void> {
       generationBlocks,
       [assistantMessageId, userMessageId],
       toolHint,
+      { memoryEnabled: sendOptions?.memoryEnabled },
     )
 
     const { resolveComputerUseEnabled } = await import('../computer-use/computer-use-gate')

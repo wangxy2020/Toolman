@@ -790,6 +790,27 @@ const FLOORPLAN_SKETCHUP_TOOLS = new Set([
   'capture_design',
 ])
 
+/** Local pipeline tools that only work through the SketchUp MCP import/execute tools. */
+const FLOORPLAN_PIPELINE_LOCAL_TOOLS = new Set<string>([
+  RECIPE_TOOL_NAMES.parsePipeline,
+  RECIPE_TOOL_NAMES.modelPipeline,
+])
+
+/** Local design_model file tools; meaningful for parse-only work even without SketchUp MCP. */
+const FLOORPLAN_FILE_LOCAL_TOOLS = new Set<string>([
+  RECIPE_TOOL_NAMES.readModel,
+  RECIPE_TOOL_NAMES.correct,
+])
+
+/** Short names only the SketchUp MCP toolset provides; their presence means it is enabled and connected. */
+const SKETCHUP_MCP_MARKER_TOOLS = new Set([
+  'get_scene_info',
+  'execute_project_model',
+  'import_source_pipeline',
+  'import_floorplan_to_model',
+  'verify_scene_against_design_model',
+])
+
 /**
  * Tools whose schemas go to the model this round: the scene tools, finish/skill/file reading,
  * the floorplan tools while floorplan work is open, anything already loaded, and a loader whose
@@ -803,12 +824,21 @@ export function toolsToSend(
 ): ToolDefinition[] {
   const sent: ToolDefinition[] = []
   const rest: ToolDefinition[] = []
+  // The agent is general-purpose: pipeline schemas are only resident when the SketchUp MCP
+  // toolset is actually in the allowed list. Without it they can only fail, so they stay in
+  // the loadable catalog (still callable, just not re-sent every round).
+  const sketchupMcpAvailable = allowed.some((tool) =>
+    SKETCHUP_MCP_MARKER_TOOLS.has(shortToolName(tool.function.name)),
+  )
+  const pipelineCore = floorplanOpen && sketchupMcpAvailable
   for (const tool of allowed) {
     const name = tool.function.name
     const short = shortToolName(name)
     const core = name.includes('__')
-      ? SCENE_TOOLS.has(short) || (floorplanOpen && FLOORPLAN_SKETCHUP_TOOLS.has(short))
-      : ALWAYS_SENT_LOCAL_TOOLS.has(name) || floorplanOpen
+      ? SCENE_TOOLS.has(short) || (pipelineCore && FLOORPLAN_SKETCHUP_TOOLS.has(short))
+      : ALWAYS_SENT_LOCAL_TOOLS.has(name) ||
+        (floorplanOpen && FLOORPLAN_FILE_LOCAL_TOOLS.has(name)) ||
+        (pipelineCore && FLOORPLAN_PIPELINE_LOCAL_TOOLS.has(name))
     if (core || loaded.has(name)) sent.push(tool)
     else rest.push(tool)
   }

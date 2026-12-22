@@ -2343,7 +2343,7 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
   /* Continuous in page width (no window-size steps): ~11px at a 430px page, ~20px at 1080px. */
   font-size: clamp(10px, calc(4.5px + 1.5cqi), 20px);
   line-height: 1.45;
-  padding: clamp(10px, 2.8cqi, 28px) calc(clamp(10px, 2.8cqi, 28px) + 2px);
+  padding: clamp(14px, 3.6cqi, 36px) clamp(24px, 7.5cqi, 64px);
   /* No right-pane scrollbars — dense pages shrink via the per-page fit scale. */
   overflow: hidden;
   /* Dense OCR updates must not scroll-anchor the clip box to the bottom. */
@@ -2354,7 +2354,7 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
 .tm-translation-doc-page-card-body--fit-table {
   font-size: clamp(9px, calc(4px + 1.4cqi), 18px);
   line-height: 1.35;
-  padding: clamp(8px, 2.3cqi, 24px) calc(clamp(8px, 2.3cqi, 24px) + 2px);
+  padding: clamp(10px, 2.8cqi, 28px) clamp(18px, 5.5cqi, 48px);
 }
 
 .tm-translation-doc-fit {
@@ -2613,7 +2613,7 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 10px clamp(24px, 7.5cqi, 64px);
   border-bottom: 1px solid var(--tm-border-light);
   color: var(--tm-text-secondary);
   font-size: 12px;
@@ -2627,7 +2627,7 @@ html.theme-dark .tm-translation-doc-row--paired .tm-translation-doc-page-card {
 
 .tm-translation-doc-page-card-body {
   flex: 1 1 auto;
-  padding: 16px 18px 20px;
+  padding: 20px clamp(24px, 7.5cqi, 64px) 24px;
   overflow: visible;
 }
 
